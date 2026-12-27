@@ -11,6 +11,9 @@ on:
 
 jobs:
   release:
+    # This fork publishes Windows and Android together with a shared latest.json.
+    # A Windows-only tag build would overwrite that manifest.
+    if: github.repository != 'Skolastico/ynotv'
     permissions:
       contents: write
       id-token: write

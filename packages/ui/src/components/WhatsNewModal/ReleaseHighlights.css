@@ -1,0 +1,11 @@
+.release-highlights {
+  margin: 0;
+  padding-inline-start: 1.15em;
+  list-style: disc;
+  font-size: .94rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.release-highlights li + li { margin-block-start: .65em; }
+.release-highlights li::marker { color: var(--accent-primary, #00d4ff); }

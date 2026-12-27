@@ -4,15 +4,17 @@
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6?logo=typescript)](https://www.typescriptlang.org)
 [![License](https://img.shields.io/badge/License-AGPL%20v3-green.svg)](./LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows-blue)](./README.md)
-![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/tbeezy/ynotv/total)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Android%20TV-blue)](https://github.com/Skolastico/ynotv/releases/latest)
+![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/Skolastico/ynotv/total)
 [![Chat Server](https://img.shields.io/badge/chat-discord-7289da.svg)](https://discord.gg/e5eGa5QETB)
 
-A feature-rich, open source IPTV player for Windows built on [Tauri v2](https://tauri.app) and [mpv](https://mpv.io). 
+An open source IPTV player for Windows and Android TV.
 
 ## Skolastico edition
 
-This fork of ynoTV 2.5.7 adds a native [Android TV app](android-tv/README.md), [PC to TV account transfer](docs/tv-link.md), [playback optimizations](docs/efficiency.md) and [live game alerts](docs/match-alerts.md). The upstream download links below refer to the original project.
+[Download the latest release](https://github.com/Skolastico/ynotv/releases/latest) and choose the Windows x64 installer (`.exe`) or the [Android TV app](android-tv/README.md) (`.apk`). Install this edition once to receive future update prompts from **Skolastico/ynotv**. Both apps ask before installing.
+
+This fork adds [PC to TV account transfer](docs/tv-link.md), [playback optimizations](docs/efficiency.md) and [live game alerts](docs/match-alerts.md). See the [release checklist](docs/releasing.md) for signing and publishing both apps.
 
 ### Follow a game while watching another channel
 

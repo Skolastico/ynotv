@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.6.0
+
+- Follow live scores while watching another channel.
+- Send saved accounts to a paired Android TV.
+- Get app updates from Skolastico/ynotv.
+
 ## v2.5.7
 
 ### Added

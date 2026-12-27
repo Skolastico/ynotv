@@ -124,7 +124,7 @@
 .whats-new-content {
   padding: 24px 28px;
   overflow-y: auto;
-  flex: 1;
+  flex: 0 1 auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
 }
@@ -144,94 +144,6 @@
 
 .whats-new-content::-webkit-scrollbar-thumb:hover {
   background: rgba(0, 212, 255, 0.4);
-}
-
-.whats-new-intro {
-  margin-bottom: 24px;
-}
-
-.whats-new-intro p {
-  margin: 0;
-  font-size: 0.95rem;
-  line-height: 1.55;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.whats-new-changelog {
-  background: rgba(0, 0, 0, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.04);
-  border-radius: 12px;
-  padding: 20px;
-}
-
-/* Changelog Markdown Styling */
-.whats-new-changelog h1 {
-  display: none; /* Hide top level "# Changelog" heading as we have our own header */
-}
-
-.whats-new-changelog h2 {
-  margin: 24px 0 12px 0;
-  font-size: 1.15rem;
-  font-weight: 700;
-  color: #ffffff;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  padding-bottom: 6px;
-}
-
-.whats-new-changelog h2:first-of-type {
-  margin-top: 0;
-}
-
-.whats-new-changelog h3 {
-  margin: 18px 0 8px 0;
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: #00d4ff;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-}
-
-.whats-new-changelog p {
-  margin: 0 0 10px 0;
-  font-size: 0.875rem;
-  line-height: 1.55;
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.whats-new-changelog ul {
-  margin: 0 0 16px 0;
-  padding-left: 18px;
-}
-
-.whats-new-changelog li {
-  margin-bottom: 8px;
-  font-size: 0.875rem;
-  line-height: 1.55;
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.whats-new-changelog li:last-child {
-  margin-bottom: 0;
-}
-
-.whats-new-changelog strong {
-  color: #ffffff;
-  font-weight: 600;
-}
-
-.whats-new-changelog code {
-  background: rgba(255, 255, 255, 0.08);
-  padding: 2px 5px;
-  border-radius: 4px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.75rem;
-  color: #e2e8f0;
-}
-
-.whats-new-changelog hr {
-  border: 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  margin: 16px 0;
 }
 
 .whats-new-footer {

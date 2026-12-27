@@ -1,7 +1,6 @@
 import { DialogSurface } from '../common/DialogSurface';
 import { useTranslation } from 'react-i18next';
-import ReactMarkdown from 'react-markdown';
-import changelogContent from '@root/CHANGELOG.md?raw';
+import { ReleaseHighlights } from './ReleaseHighlights';
 import './WhatsNewModal.css';
 
 interface WhatsNewModalProps {
@@ -31,12 +30,7 @@ export function WhatsNewModal({ isOpen, onClose, version }: WhatsNewModalProps) 
         </div>
 
         <div className="whats-new-content" tabIndex={0}>
-          <div className="whats-new-intro">
-            <p>{t('welcome')}</p>
-          </div>
-          <div className="whats-new-changelog">
-            <ReactMarkdown>{changelogContent}</ReactMarkdown>
-          </div>
+          <ReleaseHighlights />
         </div>
 
         <div className="whats-new-footer">

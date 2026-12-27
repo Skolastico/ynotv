@@ -44,6 +44,7 @@ public class MainActivity extends ComponentActivity implements SourceDialogs.Act
     private Playback playback;
     private SportsCalendar calendar;
     private GameAlerts alerts;
+    private TvUpdates updates;
     private final Set<String> favorites = new HashSet<>();
     private final List<String> recent = new ArrayList<>();
     private String query = "";
@@ -71,6 +72,7 @@ public class MainActivity extends ComponentActivity implements SourceDialogs.Act
         super.onCreate(saved);
         setContentView(R.layout.home);
         alerts = new GameAlerts(this, createSportsClient());
+        updates = new TvUpdates(this);
         // Keep the launch color on the window only until content is attached. Some TV
         // renderers preserve the old frame when switching between transparent panels.
         findViewById(android.R.id.content).setBackgroundColor(getColor(R.color.screen_background));
@@ -509,6 +511,7 @@ public class MainActivity extends ComponentActivity implements SourceDialogs.Act
     @Override protected void onStart() {
         super.onStart();
         alerts.start();
+        if (!BuildConfig.DEBUG) updates.start();
         link.start();
         ui.post(tick);
         if (inCalendar()) calendar.open();
@@ -516,6 +519,7 @@ public class MainActivity extends ComponentActivity implements SourceDialogs.Act
 
     @Override protected void onStop() {
         alerts.stop();
+        updates.stop();
         link.stop();
         if (inCalendar()) calendar.pause();
         if (playback.active()) exit();
@@ -525,6 +529,7 @@ public class MainActivity extends ComponentActivity implements SourceDialogs.Act
 
     @Override protected void onDestroy() {
         alerts.destroy();
+        updates.destroy();
         link.destroy();
         stopGuide();
         cancelSearch();

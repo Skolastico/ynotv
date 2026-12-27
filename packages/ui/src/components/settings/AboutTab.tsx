@@ -4,10 +4,9 @@ import { getVersion } from '@tauri-apps/api/app';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
-import ReactMarkdown from 'react-markdown';
+import { ReleaseHighlights } from '../WhatsNewModal/ReleaseHighlights';
 import './PlaybackTab.css'; // Reuse existing tab styles
 import './AboutTab.css';
-import changelogContent from '@root/CHANGELOG.md?raw';
 
 import iconMidnight4b from '../../assets/app-icons/midnight-4b.png';
 import iconMidnight4a from '../../assets/app-icons/midnight-4a.png';
@@ -175,14 +174,14 @@ export function AboutTab() {
           <div className="about-links" style={{ marginBottom: '24px', display: 'flex', gap: '16px' }}>
             <button
               className="sync-btn"
-              onClick={() => openLink('https://github.com/tbeezy/ynotv')}
+              onClick={() => openLink('https://github.com/Skolastico/ynotv')}
               style={{ maxWidth: '140px' }}
             >
               GitHub
             </button>
             <button
               className="sync-btn"
-              onClick={() => openLink('https://tbeezy.github.io/ynotvdoc/')}
+              onClick={() => openLink('https://github.com/Skolastico/ynotv#readme')}
               style={{ maxWidth: '140px' }}
             >
               {i18n.t('settings:about.documentation')}
@@ -289,10 +288,6 @@ export function AboutTab() {
 
           <div className="about-section" style={{ marginTop: '24px', borderTop: '1px solid var(--surface-border)', paddingTop: '24px' }}>
             <h4 style={{ margin: '0 0 12px 0', fontSize: '1rem' }}>{i18n.t('settings:about.updatesTitle')}</h4>
-            <p style={{ margin: '0 0 16px 0', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-              {i18n.t('settings:about.updatesDescription')}
-            </p>
-
             <button
               className="sync-btn"
               onClick={handleCheckForUpdates}
@@ -304,23 +299,11 @@ export function AboutTab() {
 
           <div className="about-section" style={{ marginTop: '24px', borderTop: '1px solid var(--surface-border)', paddingTop: '24px' }}>
             <h4 style={{ margin: '0 0 12px 0', fontSize: '1rem' }}>{i18n.t('settings:about.changelog')}</h4>
-            <div
-              className="changelog-content"
-              style={{
-                margin: '0',
-                padding: '12px',
-                backgroundColor: 'var(--bg-tertiary)',
-                borderRadius: '6px',
-                border: '1px solid var(--surface-border)',
-                color: 'var(--text-primary)',
-                fontSize: '0.8125rem',
-                lineHeight: '1.5',
-                maxHeight: '300px',
-                overflow: 'auto'
-              }}
-            >
-              <ReactMarkdown>{changelogContent}</ReactMarkdown>
-            </div>
+            <ReleaseHighlights />
+            <button className="sync-btn" style={{ marginTop: 16 }}
+              onClick={() => openLink('https://github.com/Skolastico/ynotv/blob/main/CHANGELOG.md')}>
+              {i18n.t('settings:about.changelog')} · GitHub
+            </button>
           </div>
         </div>
       </div>

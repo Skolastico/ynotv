@@ -1,17 +1,19 @@
 # ynoTV for Android TV
 
-Version 0.4.0 is a native Android TV and Google TV preview for Android 6.0 or later. The interface and player controls open in English, regardless of the TV language. Program titles, channel names and sports data retain the wording supplied by their providers.
+ynoTV runs on Android TV and Google TV with Android 6.0 or later. The interface and player controls open in English, regardless of the TV language. Program titles, channel names and sports data retain the wording supplied by their providers.
 
 The Android project is based on [ynoTV 2.5.7 for Windows](https://github.com/tbeezy/ynotv/tree/6ebb41cb755fc1ecfd47fe4ef54369469429e8c8). It uses the project icon and follows the desktop Stalker and sports adapters. It builds independently of Tauri. See the accompanying AGPL-3.0 license.
 
 ## Install and try it
 
-1. Open `ynoTV-0.4.0-preview.apk` on your Android TV or Google TV device. If a file manager needs permission to install this app, grant it for the installation and then turn it off. Developers with an already authorized ADB connection can use `adb install -r ynoTV-0.4.0-preview.apk`.
+1. Download the APK from [Skolastico/ynotv](https://github.com/Skolastico/ynotv/releases/latest) and open it on your TV. If a file manager needs permission to install this app, grant it for the installation and then turn it off. With an authorized ADB connection you can use `adb install -r ynoTV-2.6.0-android-tv.apk` for version 2.6.0.
 2. If you have a previous preview signed with the same key, install this update over it. The package name, signing certificate and encrypted playlist format are compatible. Uninstalling clears your saved data.
 3. Choose **Test video** to check playback without a subscription. The bundled original H.264 test signal loops every eight seconds without audio. Press **Back** to return.
 4. Choose **Sports calendar** to see events without adding a source, or choose **Add source** to load your own live channels.
 
 To receive scores over another stream, open **Sports calendar**, select a live or upcoming match, then choose **Follow game**. The match shows **Following** in the calendar. Open it again and choose **Unfollow** to stop. Alerts appear for six seconds without moving focus. The app remembers your selections on this TV and checks the scoreboard while the app is open. Multiple plays can be combined into one score update. No phone or notification permission is required.
+
+From 2.6.0, the app checks this fork for updates on startup and every six hours while open. When a new APK is available, choose **Update** on the home screen. If Android asks for permission, allow ynoTV as an installation source and choose **Update** again. The app checks the download, package name, version and signing certificate before opening the Android installer.
 
 No subscriptions, TV channels or credentials are included. Use sources you have permission to access.
 
