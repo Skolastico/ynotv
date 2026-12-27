@@ -1,0 +1,54 @@
+<resources>
+    <string name="touch_sports">Sports</string>
+    <string name="touch_back">Back</string>
+    <string name="touch_leagues">Leagues</string>
+    <string name="touch_hint">Tap to play · Hold for program details</string>
+    <string name="touch_empty">Tap a star to add a favorite.</string>
+    <string name="touch_schedule">Tap a game for details and alerts.</string>
+    <string name="touch_date">EEE, MMM d</string>
+    <string name="touch_retry">%1$s\nTap to retry.</string>
+    <string name="touch_pip">Picture-in-picture</string>
+    <string name="touch_pip_denied">Picture-in-picture is unavailable. Check your device settings.</string>
+    <string name="touch_prev">Previous channel</string>
+    <string name="touch_next">Next channel</string>
+    <string name="touch_light">Brightness %1$d%%</string>
+    <string name="touch_volume">Player volume %1$d%%</string>
+    <string name="touch_tablet_hint">Select a channel for details · Tap Watch channel to play</string>
+    <string name="touch_intro">Connect an Xtream account, Stalker portal or M3U playlist to start watching.</string>
+    <string name="touch_choices">Choose a group</string>
+    <string name="touch_star">Add %1$s to favorites</string>
+    <string name="touch_unstar">Remove %1$s from favorites</string>
+    <string name="touch_unfilled">☆</string>
+    <style name="Action.Touch">
+        <item name="android:layout_height">48dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:paddingLeft">12dp</item>
+        <item name="android:paddingRight">12dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+    <style name="TouchIcon" parent="Action.Touch">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
+        <item name="android:tint">#D8E9FC</item>
+    </style>
+    <style name="Theme.YnoTV.Touch">
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:statusBarColor">@color/screen_background</item>
+        <item name="android:navigationBarColor">@color/screen_background</item>
+        <item name="android:alertDialogTheme">@style/TVDialog.Touch</item>
+    </style>
+    <style name="TVDialog.Touch">
+        <item name="android:windowMinWidthMinor">90%</item>
+        <item name="android:buttonBarButtonStyle">@style/DialogAction.Touch</item>
+    </style>
+    <style name="DialogAction.Touch">
+        <item name="android:minWidth">48dp</item>
+        <item name="android:paddingLeft">9dp</item>
+        <item name="android:paddingRight">9dp</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+</resources>

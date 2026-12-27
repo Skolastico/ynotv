@@ -4,9 +4,9 @@
 
 On Windows, open **Sports** and select the bell on a game or in the game details. **Live Now → Following** lists the games selected on this device. Select a game in that list to remove it. You can also use its bell again.
 
-On Android TV, open **Sports calendar**, select a game and choose **Follow game**. Return to the player. Open the match again and choose **Unfollow** to stop alerts.
+Open **Sports calendar** on Android TV or **Sports** on phones and tablets. Select a game and choose **Follow game**. Return to the player. Open the match again and choose **Unfollow** to stop alerts.
 
-The selection is local to the device and persists across app restarts. Sending a TV account does not send game selections. With the app open, the notice appears over the current stream for six seconds without taking focus. Android TV stops checking scores when the activity stops. The Windows app uses an in-app notice, so it needs a visible window for you to see the alert. Neither app requires a system notification permission.
+The selection is local to the device and persists across app restarts. Sending a TV account does not send game selections. With the app open, the notice appears over the current stream for six seconds without taking focus. Android suspends alerts in picture-in-picture and stops checking scores when the activity stops. The Windows app uses an in-app notice, so it needs a visible window for you to see the alert. Neither app requires a system notification permission.
 
 ## What to expect
 

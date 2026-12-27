@@ -1,7 +1,7 @@
 [package]
 name = "ynotv"
-version = "2.6.0"
-description = "Live TV, sports alerts and Android TV account transfer."
+version = "2.7.0"
+description = "Live TV, sports alerts and Android account transfer."
 authors = ["tbeezy"]
 edition = "2021"
 

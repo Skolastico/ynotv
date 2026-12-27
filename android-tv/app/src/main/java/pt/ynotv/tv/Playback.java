@@ -49,6 +49,7 @@ import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 public final class Playback {
     public interface Events {
         void skip(int direction);
+        default boolean canSkip() { return false; }
         void exit();
         void ready(Channel channel);
         String subtitle(Channel channel);
@@ -56,6 +57,8 @@ public final class Playback {
 
     private final Activity activity;
     private final FrameLayout container;
+    private TouchPlayback touch;
+    private boolean mini;
     private final Events events;
     private ExoPlayer player;
     private PlayerView view;
@@ -233,10 +236,12 @@ public final class Playback {
         info.setOrientation(LinearLayout.VERTICAL);
         info.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[] {0xE6000000, 0x99000000, Color.TRANSPARENT}));
-        info.setPadding(dp(44), dp(26), dp(44), dp(40));
-        title = label(24, Color.WHITE);
+        boolean mobile = !DeviceUi.television(activity) && container instanceof PlayerHost;
+        if (mobile) info.setPadding(dp(62), dp(9), dp(158), dp(22));
+        else info.setPadding(dp(44), dp(26), dp(44), dp(40));
+        title = label(mobile ? 17 : 24, Color.WHITE);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        subtitle = label(16, 0xFF78D9FF);
+        subtitle = label(mobile ? 13 : 16, 0xFF78D9FF);
         subtitle.setPadding(0, dp(4), 0, 0);
         info.addView(title);
         info.addView(subtitle);
@@ -247,6 +252,12 @@ public final class Playback {
         error.setBackgroundColor(0xD9000000);
         error.setPadding(dp(32), dp(18), dp(32), dp(18));
         container.addView(error, new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER));
+        if (mobile) {
+            ((PlayerHost) container).touch = touch = new TouchPlayback(activity, container, player, events);
+            error.setOnClickListener(v -> {
+                if (retry && active() && resolving == null) play(channel, portal);
+            });
+        }
         view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
             if (visibility == View.VISIBLE && active()) showInfo();
         });
@@ -265,7 +276,19 @@ public final class Playback {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }
 
+    void miniature(boolean enabled) {
+        mini = enabled;
+        if (enabled) {
+            view.hideController();
+            info.animate().cancel();
+            info.setVisibility(View.INVISIBLE);
+            if (touch != null) touch.hide();
+        } else showInfo();
+    }
+
     private void showInfo() {
+        if (mini) return;
+        if (touch != null) touch.show(events.canSkip());
         title.setText(channel.name);
         String detail = events.subtitle(channel);
         subtitle.setText(detail);
@@ -283,7 +306,7 @@ public final class Playback {
         view.setKeepScreenOn(false);
         view.setUseController(false);
         showInfo();
-        error.setText(activity.getString(R.string.retry, reason));
+        error.setText(activity.getString(touch == null ? R.string.retry : R.string.touch_retry, reason));
         error.setVisibility(View.VISIBLE);
     }
 
@@ -409,6 +432,11 @@ public final class Playback {
         resolver = null;
         portal = null;
         channel = null;
+        mini = false;
+        if (touch != null) {
+            touch.close();
+            ((PlayerHost) container).touch = touch = null;
+        }
         consumedKey = KeyEvent.KEYCODE_UNKNOWN;
         info.animate().cancel();
         view.setKeepScreenOn(false);

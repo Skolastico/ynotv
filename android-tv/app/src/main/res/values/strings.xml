@@ -27,7 +27,7 @@
     <string name="stream_ended">The stream has ended.</string>
     <string name="playback_error">Could not play this channel.</string>
     <string name="server_error">Could not connect to the server.</string>
-    <string name="format_error">This TV does not support the channel format.</string>
+    <string name="format_error">This device does not support the channel format.</string>
     <string name="link_failed">The portal could not open this channel.</string>
     <string name="portal_denied">Access denied. Check the portal, registered MAC and subscription.</string>
     <string name="portal_empty">This portal returned no playable live channels.</string>
@@ -63,7 +63,7 @@
     <string name="edit_portal">Edit portal and MAC</string>
     <string name="replace_source">Replace source</string>
     <string name="remove_source">Remove source</string>
-    <string name="remove_title">Remove this source from the TV?</string>
+    <string name="remove_title">Remove this source from this device?</string>
     <string name="remove_warning">Your favorites and viewing history will also be cleared.</string>
     <string name="cancel">Cancel</string>
     <string name="remove">Remove</string>
@@ -98,15 +98,15 @@
     <string name="sports">Sports calendar</string>
     <string name="desktop_accounts">Accounts from PC</string>
     <string name="pc_pair">Pair with PC</string>
-    <string name="pc_code">On your PC, open Settings → Sources → Android TV. Enter this TV address and the code within 5 minutes.\n\n%1$s\n\n%2$s</string>
+    <string name="pc_code">On your PC, open Settings → Sources → Android. Enter this device address and the code within 5 minutes.\n\n%1$s\n\n%2$s</string>
     <string name="pc_forget">Disconnect PC</string>
-    <string name="pc_forget_note">Stop receiving updates from this PC? Saved accounts will stay on this TV.</string>
+    <string name="pc_forget_note">Stop receiving updates from this PC? Saved accounts will stay on this device.</string>
     <string name="pc_local">Return to local library</string>
     <string name="pc_active">%1$s (in use)</string>
     <string name="pc_choose">Load the latest account sent by your PC? Each account keeps its own favourites and history.</string>
-    <string name="pc_remove">Remove this account, its channels, favourites and history from this TV? To stop future updates, also turn off automatic sending on the PC.</string>
+    <string name="pc_remove">Remove this account, its channels, favourites and history from this device? To stop future updates, also turn off automatic sending on the PC.</string>
     <string name="pc_use">Use account</string>
-    <string name="pc_error">Could not access accounts. Check the storage on this TV.</string>
+    <string name="pc_error">Could not access accounts. Check the storage on this device.</string>
     <string name="pc_offline">Check your local network and reopen this menu.</string>
     <string name="pc_received">Account saved in Accounts from PC</string>
     <string name="follow_game">Follow game</string>

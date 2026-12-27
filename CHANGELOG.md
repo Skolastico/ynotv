@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.7.0
+
+- One Android app for TVs, phones and tablets.
+- Touch controls, landscape playback and picture-in-picture on supported devices.
+- Pair Windows with an Android device to send accounts.
+
 ## v2.6.0
 
 - Follow live scores while watching another channel.

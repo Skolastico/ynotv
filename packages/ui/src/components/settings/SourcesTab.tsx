@@ -2057,7 +2057,7 @@ export function SourcesTab({
       <SettingsSubTabs label={i18n.t('settings:tabs.sources')}
         active={activeSubTab} onChange={setActiveSubTab} items={[
           { id: 'source', label: i18n.t('settings:sources.tabs.source') },
-          ...(navigator.platform.startsWith('Win') ? [{ id: 'android_tv' as const, label: 'Android TV' }] : []),
+          ...(navigator.platform.startsWith('Win') ? [{ id: 'android_tv' as const, label: 'Android' }] : []),
           { id: 'epg', label: i18n.t('settings:sources.tabs.epg') },
           { id: 'refresh', label: i18n.t('settings:sources.tabs.refresh') },
           { id: 'stalker_prefs', label: i18n.t('settings:sources.tabs.stalkerPrefs') },

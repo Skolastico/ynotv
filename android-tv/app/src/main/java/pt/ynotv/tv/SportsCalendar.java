@@ -62,10 +62,12 @@ final class SportsCalendar {
     private Dialog dialog;
     private int selected;
     private boolean focusEvents;
+    private final boolean touch;
 
     SportsCalendar(Activity activity, View root, Actions actions, SportsClient client, GameAlerts alerts) {
         this.alerts = alerts;
         this.host = activity;
+        touch = !DeviceUi.television(activity);
         this.root = root;
         this.actions = actions;
         loader = new ScheduleLoader(client);
@@ -106,7 +108,23 @@ final class SportsCalendar {
         });
         edit.setOnClickListener(v -> editLeagues());
         root.findViewById(R.id.sports_back).setOnClickListener(v -> actions.closeCalendar());
-        date.setOnClickListener(v -> dialog = new MonthDialog(host, day, this::chooseDate).show());
+        if (touch) {
+            heading.setOnClickListener(v -> {
+                String[] names = new String[options.getCount()];
+                for (int i=0; i<names.length; i++) names[i] = options.getItem(i);
+                dialog = new AlertDialog.Builder(host).setTitle(R.string.touch_leagues)
+                        .setSingleChoiceItems(names, selected, (d,i) -> {
+                            d.dismiss();
+                            chooseLeague(i);
+                        }).show();
+            });
+            ((AdaptiveColumn) root).onResize((width, height) -> columns(width >= DeviceUi.dp(host, 600)));
+            date.setOnClickListener(v -> {
+                dialog = new android.app.DatePickerDialog(host, (picker, y, m, d) ->
+                        chooseDate(LocalDate.of(y,m+1,d)), day.getYear(), day.getMonthValue()-1, day.getDayOfMonth());
+                dialog.show();
+            });
+        } else date.setOnClickListener(v -> dialog = new MonthDialog(host, day, this::chooseDate).show());
         root.findViewById(R.id.prev_day).setOnClickListener(v -> chooseDate(day.minusDays(1)));
         root.findViewById(R.id.next_day).setOnClickListener(v -> chooseDate(day.plusDays(1)));
         root.findViewById(R.id.today).setOnClickListener(v -> chooseDate(LocalDate.now(zone)));
@@ -117,6 +135,12 @@ final class SportsCalendar {
                 return (rows.isEmpty() ? leagues : events).requestFocus();
             });
         }
+    }
+
+    private void columns(boolean rail) {
+        leagues.setVisibility(rail ? VISIBLE : GONE);
+        local.setVisibility(rail ? VISIBLE : GONE);
+        DeviceUi.picker(heading, !rail);
     }
 
     boolean visible() { return root.getVisibility() == VISIBLE; }
@@ -167,7 +191,7 @@ final class SportsCalendar {
     }
 
     private void startLoading(boolean clear) {
-        date.setText(day.format(DATE));
+        date.setText(day.format(touch ? DateTimeFormatter.ofPattern(host.getString(R.string.touch_date), Locale.ENGLISH) : DATE));
         date.setContentDescription(host.getString(R.string.show_calendar, day.format(DATE)));
         local.setText(host.getString(R.string.time_zone, zone.getId().replace('_', ' ')));
         if (clear) {
@@ -216,7 +240,7 @@ final class SportsCalendar {
         empty.setText(loading ? R.string.sports_loading : failed ? R.string.sports_failed
                 : incomplete ? R.string.sports_partial : R.string.sports_empty);
         note.setText(loading ? R.string.sports_loading : incomplete && !rows.isEmpty()
-                ? R.string.sports_partial : R.string.sports_help);
+                ? R.string.sports_partial : touch ? R.string.touch_schedule : R.string.sports_help);
     }
 
     private void editLeagues() {
@@ -287,6 +311,7 @@ final class SportsCalendar {
         @Override public View getView(int i, View reuse, ViewGroup parent) {
             TextView label = reuse == null ? (TextView) host.getLayoutInflater().inflate(
                     R.layout.group, parent, false) : (TextView) reuse;
+            if (touch) label.getLayoutParams().height = DeviceUi.dp(host, 50);
             label.setText(getItem(i));
             label.setTextColor(i == selected ? 0xff89e0ff : 0xfff5f8ff);
             label.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0,
@@ -312,7 +337,7 @@ final class SportsCalendar {
         @Override public long getItemId(int i) { return i; }
         @Override public View getView(int i, View view, ViewGroup parent) {
             if (view == null) {
-                view = host.getLayoutInflater().inflate(R.layout.event, parent, false);
+                view = host.getLayoutInflater().inflate(touch ? R.layout.touch_event : R.layout.event, parent, false);
                 view.setTag(new Holder(view));
             }
             Holder line = (Holder) view.getTag();

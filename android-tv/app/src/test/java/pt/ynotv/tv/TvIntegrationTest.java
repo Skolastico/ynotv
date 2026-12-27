@@ -409,6 +409,34 @@ public class TvIntegrationTest {
         }
     }
 
+    @Test @Config(qualifiers="sw360dp-w360dp-h800dp-port-mdpi")
+    public void phoneCanFollowFromCalendarAndOpenChannelByTouch() throws Exception {
+        try (var controller = start()) {
+            TestActivity a = controller.get();
+            waitForWelcome(a);
+            assertFalse(DeviceUi.television(a));
+            importPortal(a);
+            a.findViewById(R.id.sports).performClick();
+            waitForGames(a);
+            UniversalLayoutTest.render(a, 360, 760, "phone-games");
+            ListView events = a.findViewById(R.id.events);
+            assertTrue(events.getWidth() >= 320);
+            events.performItemClick(events.getChildAt(1), 1, 1);
+            Button follow = ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_NEUTRAL);
+            assertEquals("Follow game", follow.getText().toString());
+            liveScore.set(2);
+            follow.performClick();
+            a.findViewById(R.id.sports_back).performClick();
+            ListView channels = a.findViewById(R.id.channels);
+            channels.performItemClick(channels.getChildAt(0), 0, 0);
+            TextView notice = a.findViewById(R.id.game_alert);
+            waitFor("New goal", notice::isShown);
+            assertTrue(notice.getText().toString().contains("2 – 1"));
+            assertTrue(a.watching());
+            a.exit();
+        }
+    }
+
     @Test public void followShowsGoalOverAnotherStreamAndUnfollowStopsUpdates() throws Exception {
         try (var controller = start()) {
             TestActivity a = controller.get();

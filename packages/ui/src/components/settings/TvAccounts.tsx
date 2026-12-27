@@ -64,8 +64,8 @@ export function TvAccounts({ sources }: { sources: Source[] }) {
       setStatus(result);
       setAddress(result.host || '');
       setCode('');
-      if (action === 'test') setNotice(t('TV connected.', 'TV ligada.'));
-      if (action === 'send') setNotice(t('Saved on the TV.', 'Conta guardada na TV.'));
+      if (action === 'test') setNotice(t('Device connected.', 'Dispositivo ligado.'));
+      if (action === 'send') setNotice(t('Saved on the device.', 'Conta guardada no dispositivo.'));
     } catch (error) {
       setProblem(String(error));
     } finally {
@@ -74,13 +74,13 @@ export function TvAccounts({ sources }: { sources: Source[] }) {
   }
 
   const errors: Record<string, string> = {
-    address: t('Enter the local IPv4 address shown on your TV.', 'Introduz o endereço IPv4 local apresentado na TV.'),
+    address: t('Enter the local IPv4 address shown on your Android device.', 'Introduz o endereço IPv4 local apresentado no dispositivo.'),
     code: t('Enter all 32 characters of the code.', 'Introduz os 32 caracteres do código.'),
-    offline: t('Open ynoTV on the same network and check the TV address.', 'Abre a ynoTV na mesma rede e verifica o endereço da TV.'),
+    offline: t('Open ynoTV on the same network and check the device address.', 'Abre a ynoTV na mesma rede e verifica o endereço do dispositivo.'),
     authentication: status.host
       ? t('Check the address or disconnect and pair again on both devices.', 'Confirma o endereço ou desliga e volta a emparelhar nos dois dispositivos.')
-      : t('Check the code or request a new one on the TV.', 'Confirma o código ou pede um novo na TV.'),
-    limit: t('TV account limit reached. Remove an account or send fewer at once.', 'Limite atingido. Remove uma conta na TV ou envia menos de cada vez.'),
+      : t('Check the code or request a new one on the device.', 'Confirma o código ou pede um novo no dispositivo.'),
+    limit: t('Device account limit reached. Remove an account or send fewer at once.', 'Limite atingido. Remove uma conta no dispositivo ou envia menos de cada vez.'),
     invalid: t('Check the account URL and credentials in Sources.', 'Confirma o endereço e os dados da conta nas fontes.'),
     storage: t('Could not access saved data. Check storage on both devices.', 'Não foi possível aceder aos dados. Verifica o armazenamento nos dois dispositivos.'),
   };
@@ -92,26 +92,26 @@ export function TvAccounts({ sources }: { sources: Source[] }) {
   return (
     <section className="settings-section tv-accounts" aria-busy={busy}>
       <div className="section-header">
-        <h3>{paired ? 'Android TV · ' + status.host : t('Pair an Android TV', 'Emparelhar uma Android TV')}</h3>
+        <h3>{paired ? 'Android · ' + status.host : t('Pair an Android device', 'Emparelhar um dispositivo Android')}</h3>
         {(paired || problem === 'storage') && <button className="sync-btn" disabled={busy}
-          onClick={() => setConfirmForget(!confirmForget)}>{t('Forget TV', 'Esquecer TV')}</button>}
+          onClick={() => setConfirmForget(!confirmForget)}>{t('Forget device', 'Esquecer dispositivo')}</button>}
       </div>
       {confirmForget && <div className="tv-forget">
-        <p>{t('Stop all automatic sends? Accounts already on the TV will stay there.',
-          'Parar todos os envios automáticos? As contas já guardadas na TV vão permanecer lá.')}</p>
+        <p>{t('Stop all automatic sends? Accounts already on the device will stay there.',
+          'Parar todos os envios automáticos? As contas já guardadas no dispositivo vão permanecer lá.')}</p>
         <button className="sync-btn" onClick={() => setConfirmForget(false)}>{t('Cancel', 'Cancelar')}</button>
-        <button className="add-btn" onClick={() => void run('forget')}>{t('Forget TV', 'Esquecer TV')}</button>
+        <button className="add-btn" onClick={() => void run('forget')}>{t('Forget device', 'Esquecer dispositivo')}</button>
       </div>}
       <p>{paired
-        ? t('Keep ynoTV open on the TV to receive accounts. Choose one in Accounts from PC when you want to switch.',
-          'Mantém a ynoTV aberta na TV para receber contas. Escolhe uma em “Accounts from PC” quando quiseres mudar.')
-        : t('On the TV, open Add source or My source, then Accounts from PC → Pair with PC. Connect both devices to the same network.',
-          'Na TV, abre “Add source” ou “My source” e escolhe “Accounts from PC” → “Pair with PC”. Liga os dois dispositivos à mesma rede.')}</p>
+        ? t('Keep ynoTV open on the device to receive accounts. Choose one in Accounts from PC when you want to switch.',
+          'Mantém a ynoTV aberta no dispositivo para receber contas. Escolhe uma em “Accounts from PC” quando quiseres mudar.')
+        : t('On Android TV, a phone or a tablet, open Add source or My source, then Accounts from PC → Pair with PC. Connect both devices to the same network.',
+          'Na Android TV, no telemóvel ou no tablet, abre “Add source” ou “My source” e escolhe “Accounts from PC” → “Pair with PC”. Liga os dois dispositivos à mesma rede.')}</p>
       <form className="tv-address" autoComplete="off" onSubmit={event => {
         event.preventDefault();
         void (paired ? run('test', { host: address }) : run('pair', { host: address, code }));
       }}>
-        <label>{t('TV address', 'Endereço da TV')}
+        <label>{t('Device address', 'Endereço do dispositivo')}
           <input required value={address} maxLength={15} spellCheck={false} inputMode="decimal" placeholder="192.168.1.20"
             onChange={event => setAddress(event.target.value)} />
         </label>
@@ -120,7 +120,7 @@ export function TvAccounts({ sources }: { sources: Source[] }) {
             onChange={event => setCode(event.target.value)} placeholder="ABCD 1234 …" />
         </label>}
         <button type="submit" className="add-btn" disabled={busy}>{paired
-          ? t('Test and save', 'Testar e guardar') : t('Pair TV', 'Emparelhar TV')}</button>
+          ? t('Test and save', 'Testar e guardar') : t('Pair device', 'Emparelhar dispositivo')}</button>
       </form>
       {error && <p role="alert">{errors[error] || errors.offline}</p>}
       <div role="status">{notice}</div>

@@ -54,7 +54,8 @@ public class MainActivity extends ComponentActivity implements SourceDialogs.Act
     private Guide guide = Guide.empty();
     private List<Channel> visible = Collections.emptyList();
     private int group, playing = -1, searchVersion;
-    private boolean importing, fromCalendar;
+    private boolean importing, fromCalendar, television;
+    private int previousOrientation;
     private long guideUpdated;
 
     @Override protected void attachBaseContext(Context base) {
@@ -69,8 +70,11 @@ public class MainActivity extends ComponentActivity implements SourceDialogs.Act
     LibraryStore createStore() { return new LibraryStore(this); }
 
     @Override protected void onCreate(Bundle saved) {
+        television = DeviceUi.television(this);
+        if (!television) setTheme(R.style.Theme_YnoTV_Touch);
         super.onCreate(saved);
-        setContentView(R.layout.home);
+        setContentView(television ? R.layout.home : R.layout.touch_home);
+        if (!television) DeviceUi.insets(this);
         alerts = new GameAlerts(this, createSportsClient());
         updates = new TvUpdates(this);
         // Keep the launch color on the window only until content is attached. Some TV
@@ -83,6 +87,7 @@ public class MainActivity extends ComponentActivity implements SourceDialogs.Act
 
         dialogs = new SourceDialogs(this, this);
         library = new LibraryView(this, this);
+        if (!television) DeviceUi.library(this, library);
         PlayerHost playerHost = findViewById(R.id.player);
         playerHost.playback = playback = new Playback(this, playerHost, this);
         View.OnClickListener options = v -> {
@@ -150,7 +155,9 @@ public class MainActivity extends ComponentActivity implements SourceDialogs.Act
     }
 
     private void status(int message, boolean busy) {
-        ((TextView) findViewById(R.id.status)).setText(message);
+        TextView status = findViewById(R.id.status);
+        status.setTag(message);
+        status.setText(!television && message == R.string.hint ? library.touchHint() : message);
         findViewById(R.id.busy).setVisibility(busy ? View.VISIBLE : View.GONE);
     }
 
@@ -438,6 +445,14 @@ public class MainActivity extends ComponentActivity implements SourceDialogs.Act
 
     private void startVideo(Channel channel) {
         findViewById(R.id.homeContent).setVisibility(View.INVISIBLE);
+        if (!television && !playback.active()) {
+            previousOrientation = getRequestedOrientation();
+            DeviceUi.video(this, true);
+            if (getResources().getConfiguration().smallestScreenWidthDp < 600
+                    && (android.os.Build.VERSION.SDK_INT < 24 || !isInMultiWindowMode())) {
+                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            }
+        }
         playback.play(channel, channel.isPortal() ? portal : null);
         ui.removeCallbacks(tick);
         ui.post(tick);
@@ -448,6 +463,8 @@ public class MainActivity extends ComponentActivity implements SourceDialogs.Act
         playing = index;
         startVideo(visible.get(index));
     }
+
+    @Override public boolean canSkip() { return playing >= 0 && visible.size() > 1; }
 
     @Override public void skip(int direction) {
         if (playing < 0 || visible.size() < 2) return;
@@ -468,6 +485,10 @@ public class MainActivity extends ComponentActivity implements SourceDialogs.Act
 
     @Override public void exit() {
         playback.close();
+        if (!television) {
+            DeviceUi.video(this, false);
+            if (getRequestedOrientation() != previousOrientation) setRequestedOrientation(previousOrientation);
+        }
         findViewById(R.id.homeContent).setVisibility(View.VISIBLE);
         ui.removeCallbacks(tick);
         ui.post(tick);
@@ -507,6 +528,16 @@ public class MainActivity extends ComponentActivity implements SourceDialogs.Act
             } else ui.postDelayed(this, 60_000L - System.currentTimeMillis() % 60_000L);
         }
     };
+
+    @Override public void onPictureInPictureModeChanged(boolean mini, Configuration config) {
+        super.onPictureInPictureModeChanged(mini, config);
+        if (!television && playback != null && playback.active()) {
+            playback.miniature(mini);
+            if (mini) alerts.stop();
+            else alerts.start();
+            if (!mini) DeviceUi.video(this, true);
+        }
+    }
 
     @Override protected void onStart() {
         super.onStart();

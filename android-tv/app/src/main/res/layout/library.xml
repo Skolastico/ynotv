@@ -1,12 +1,12 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/library" android:layout_width="match_parent" android:layout_height="0dp" android:baselineAligned="false"
     android:layout_weight="1" android:layout_marginTop="20dp" android:visibility="gone">
-    <LinearLayout style="@style/Column" android:layout_width="0dp" android:layout_weight="22">
+    <LinearLayout android:id="@+id/group_pane" style="@style/Column" android:layout_width="0dp" android:layout_weight="22">
         <TextView style="@style/Label.Kicker" android:text="@string/library"/>
         <ListView android:id="@+id/groups" style="@style/Rows"
             android:nextFocusRight="@id/channels" android:nextFocusUp="@id/search"/>
     </LinearLayout>
-    <LinearLayout style="@style/Column" android:layout_width="0dp" android:layout_weight="42"
+    <LinearLayout android:id="@+id/station_pane" style="@style/Column" android:layout_width="0dp" android:layout_weight="42"
         android:layout_marginStart="15dp" android:layout_marginEnd="19dp">
         <TextView android:id="@+id/heading" style="@style/Label.Kicker"/>
         <ListView android:id="@+id/channels" style="@style/Rows" android:nextFocusLeft="@id/groups"

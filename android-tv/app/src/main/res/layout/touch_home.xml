@@ -1,0 +1,65 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@id/shell"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <pt.ynotv.tv.AdaptiveColumn android:id="@id/homeContent" style="@style/Column" android:orientation="vertical" android:layout_width="match_parent"
+        android:paddingLeft="16dp" android:paddingRight="16dp"
+        android:paddingTop="8dp" android:paddingBottom="8dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="52dp"
+            android:gravity="center_vertical" android:baselineAligned="false">
+            <ImageView android:layout_width="34dp" android:layout_height="34dp"
+                android:src="@drawable/tv_icon" android:contentDescription="@null"/>
+            <TextView style="@style/Label" android:text="@string/app_name" android:layout_marginStart="6dp"
+                android:textSize="21sp" android:textStyle="bold" android:letterSpacing="-0.03"
+                android:layout_width="0dp" android:layout_weight="1"/>
+            <Button style="@style/Action.Touch" android:id="@id/sports" android:text="@string/touch_sports"/>
+            <LinearLayout android:id="@id/tools" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:visibility="gone">
+                <ImageButton android:id="@id/search" style="@style/TouchIcon"
+                    android:src="@drawable/touch_search" android:contentDescription="@string/search"/>
+                <ImageButton android:id="@id/manage" style="@style/TouchIcon"
+                    android:src="@drawable/touch_manage" android:contentDescription="@string/my_list"/>
+            </LinearLayout>
+            <TextView android:id="@id/clock" style="@style/Label.Caption" android:layout_marginStart="16dp"
+                android:visibility="gone"/>
+        </LinearLayout>
+        <Button android:id="@id/update_app" style="@style/Action.Touch" android:text="@string/update_app"
+            android:layout_width="match_parent" android:layout_marginTop="6dp" android:visibility="gone"/>
+        <ScrollView android:id="@id/welcome" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1" android:visibility="gone"
+            android:fillViewport="true" android:scrollbars="none">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:gravity="center" android:paddingTop="16dp"
+                android:paddingBottom="20dp">
+                <pt.ynotv.tv.SignalArt android:id="@id/signal" android:layout_width="match_parent"
+                    android:layout_height="200dp" android:importantForAccessibility="no"/>
+                <TextView style="@style/Label.Kicker" android:text="@string/welcome_label" android:layout_marginTop="12dp"/>
+                <TextView style="@style/Label" android:text="@string/welcome_title" android:textStyle="bold"
+                    android:textSize="32sp" android:letterSpacing="-0.035" android:layout_marginTop="6dp"/>
+                <TextView style="@style/Label.Caption" android:text="@string/touch_intro" android:maxLines="4"
+                    android:textSize="16sp" android:gravity="center" android:layout_marginTop="12dp"
+                    android:lineSpacingExtra="4dp" android:maxWidth="350dp"/>
+                <Button android:id="@id/add" style="@style/Action.Touch" android:text="@string/add_list"
+                    android:background="@drawable/touch_primary" android:textColor="#081B38" android:layout_width="match_parent"
+                    android:layout_marginTop="26dp" android:textSize="17sp" android:layout_height="54dp"/>
+                <Button android:id="@id/demo" style="@style/Action.Touch" android:text="@string/test_video"
+                    android:layout_width="match_parent" android:layout_marginTop="10dp" android:layout_height="54dp"/>
+            </LinearLayout>
+        </ScrollView>
+        <include layout="@layout/library"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center" android:paddingTop="6dp" android:paddingBottom="4dp">
+            <ProgressBar android:id="@id/busy" style="?android:attr/progressBarStyleSmall"
+                android:layout_width="18dp" android:layout_height="18dp" android:layout_marginEnd="8dp"/>
+            <TextView android:id="@id/status" style="@style/Label.Caption" android:textSize="13sp"
+                android:gravity="center" android:maxLines="3" android:text="@string/opening"/>
+        </LinearLayout>
+    </pt.ynotv.tv.AdaptiveColumn>
+    <ViewStub android:id="@id/calendar_stub" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:layout="@layout/touch_sports" android:inflatedId="@id/calendar_screen"/>
+    <pt.ynotv.tv.PlayerHost android:id="@id/player" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="#000000" android:visibility="gone"/>
+    <TextView android:id="@id/game_alert" android:layout_width="wrap_content" android:maxWidth="410dp"
+        android:layout_height="wrap_content" android:layout_gravity="top|center_horizontal" android:layout_margin="14dp"
+        android:padding="14dp" android:maxLines="4" android:ellipsize="end" android:background="@drawable/game_notice"
+        android:textColor="#F5F8FF" android:textSize="16sp" android:textStyle="bold"
+        android:accessibilityLiveRegion="polite" android:visibility="gone"/>
+</FrameLayout>

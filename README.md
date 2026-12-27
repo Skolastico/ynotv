@@ -1,6 +1,6 @@
 # <img src="packages/app/src-tauri/icons/64x64.png" width="36" height="36" alt=""> ynoTV · Skolastico edition
 
-An open-source IPTV player for **Windows and Android TV**. Set up your accounts on your PC, choose one on your TV and follow live scores while watching another channel.
+An open-source IPTV player for **Windows, Android TV, phones and tablets**. Send accounts from your PC, choose one on your Android device and follow live scores while watching another channel.
 
 Bring your own M3U playlist, Xtream Codes account or Stalker portal (MAC address). No channels or subscriptions are included.
 
@@ -9,24 +9,36 @@ Bring your own M3U playlist, Xtream Codes account or Stalker portal (MAC address
 | Device | File to download | Guide |
 | --- | --- | --- |
 | Windows x64 | `*-windows-x64-setup.exe` | [Install and verify](docs/windows.md) |
-| Android TV or Google TV (Android 6+) | `*-android-tv.apk` | [Install on TV](android-tv/README.md#install-and-try-it) |
+| Android TV, Google TV, phones and tablets (Android 6+) | `*-android-tv.apk` | [Install on Android](android-tv/README.md#install-and-try-it) |
+
+**One APK for all Android devices.** The filename keeps the `android-tv` suffix so existing TVs can find the update.
 
 ## What Skolastico added
 
 This fork builds on [tbeezy’s ynoTV 2.5.7](https://github.com/tbeezy/ynotv/tree/6ebb41cb755fc1ecfd47fe4ef54369469429e8c8). The original Windows app already had live scores, a score overlay and casting.
 
-- **[Native Android TV app](android-tv/README.md)** — Watch directly on the TV with the PC switched off. Use the remote to browse favorites, recent channels and the now-and-next guide. Pick a game in the sports calendar to find a channel in your library.
-- **[PC-to-TV account transfer](android-tv/README.md#receive-accounts-from-windows)** — Pair once on your local network. Choose **Send now** or **Automatic** for each Xtream, Stalker or online M3U source. The TV saves it without switching away from what’s playing.
-- **[Alerts for individual games](docs/match-alerts.md)** — Select the bell in **Sports** on Windows or **Follow game** on TV. Get a brief alert for goals, points and the final score over another stream. Coverage depends on the competition.
+- **[Native Android app](android-tv/README.md)** — Watch with the PC switched off. Browse favorites, recent channels and the guide. Pick a game in Sports to find a channel in your library.
+- **[Controls for each screen](android-tv/README.md#touch-controls)** — Navigate by remote on a TV, tap to play on a phone or browse side by side on a tablet. Swipe for brightness and volume, or switch to picture-in-picture on supported devices.
+- **[PC-to-Android account transfer](android-tv/README.md#receive-accounts-from-windows)** — Pair once on your local network. Choose **Send now** or **Automatic** for each Xtream, Stalker or online M3U source. Android saves it without switching away from what’s playing.
+- **[Alerts for individual games](docs/match-alerts.md)** — Select the bell in **Sports** on Windows or **Follow game** on Android. Get a brief alert for goals, points and the final score over another stream. Coverage depends on the competition.
 - **Windows navigation** — The main menu adapts to narrow windows. Settings use grouped tabs, and the release dialog shows three highlights with the full history available in **About**.
 - **Startup, search and channel switching** — Windows loads screens on demand, searches large guides in batches and keeps your latest channel choice when requests finish out of order.
-- **Playback and memory** — Both apps skip redraws for hidden controls. Windows limits how much live video it reads ahead when timeshift is off. Android TV uses a smaller buffer on low-memory devices.
+- **Playback and memory** — Both apps skip redraws for hidden controls. Windows limits how much live video it reads ahead when timeshift is off. Android uses a smaller buffer on low-memory devices.
 
 Install this edition once on each device. Both apps check **Skolastico/ynotv** for updates and ask before installing.
 
 | Windows · Following a game | Android TV · Channel guide |
 | :---: | :---: |
 | ![Windows Sports view with the bell enabled for Boston at Chicago](docs/screenshots/windows-sports.png) | ![Android TV channel list with favorites and current and next programs](docs/screenshots/android-tv-guide.png) |
+
+<details>
+<summary><strong>Phone and tablet screenshots</strong></summary>
+
+| Phone · Live scores | Tablet · Channel guide |
+| :---: | :---: |
+| <img src="docs/screenshots/android-phone-sports.png" width="210" alt="Phone sports calendar with six matches and a live score"> | <img src="docs/screenshots/android-tablet-guide.png" width="670" alt="Tablet showing groups, channels and program details side by side"> |
+
+</details>
 
 *Screenshots use demo data.* [More Windows screenshots](docs/windows.md#screenshots-from-the-original-windows-app)
 
@@ -43,7 +55,7 @@ Install this edition once on each device. Both apps check **Skolastico/ynotv** f
 | **Integrations** | Connect Stremio, Nuvio or Jellyfin, track viewing with Trakt or Simkl, and share playback status on Discord. |
 | **Controls and appearance** | Customize keyboard shortcuts, use a gamepad or phone remote, and choose from 24 languages and 40+ themes. |
 
-The Android TV app focuses on live TV and sports. DVR, multiview and the VOD library are Windows features.
+The Android app focuses on live TV and sports. DVR, multiview and the VOD library are Windows features.
 
 <details>
 <summary><strong>Performance measurements</strong> · Search, channel switching and memory</summary>
@@ -61,4 +73,4 @@ Local channel switching improved, while the public HLS test was slightly slower.
 
 </details>
 
-[Windows guide](docs/windows.md) · [Android TV guide](android-tv/README.md) · [Credits](docs/credits.md) · [AGPL-3.0](LICENSE)
+[Windows guide](docs/windows.md) · [Android guide](android-tv/README.md) · [Credits](docs/credits.md) · [AGPL-3.0](LICENSE)

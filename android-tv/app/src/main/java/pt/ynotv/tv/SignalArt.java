@@ -14,20 +14,29 @@ import android.view.View;
 public final class SignalArt extends View {
     private final Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path wave = new Path();
-    private final Shader halo = new RadialGradient(724, 260, 440,
-            new int[]{0xff184582, 0xff102850, 0xff080f1d}, null, Shader.TileMode.CLAMP);
+    private final boolean touch;
+    private final Shader halo;
     private final Shader ink = new LinearGradient(398, 0, 960, 0,
             new int[]{0x004569d2, 0xff4987ff, 0xff90f5ff, 0xff3277fb},
             new float[]{0f, .34f, .63f, 1f}, Shader.TileMode.CLAMP);
 
-    public SignalArt(Context context, AttributeSet attrs) { super(context, attrs); }
+    public SignalArt(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        touch = !DeviceUi.television(context);
+        halo = new RadialGradient(touch ? 708 : 724, touch ? 264 : 260, touch ? 254 : 440,
+                new int[]{0xff184582, 0xff102850, 0xff080f1d}, null, Shader.TileMode.CLAMP);
+    }
 
     @Override protected void onDraw(Canvas canvas) {
         canvas.save();
-        canvas.scale(getWidth() / 960f, getHeight() / 540f);
+        if (touch) {
+            float scale = Math.min(getWidth()/540f, getHeight()/518f);
+            canvas.translate(getWidth()/2f-708*scale, getHeight()/2f-264*scale);
+            canvas.scale(scale, scale);
+        } else canvas.scale(getWidth() / 960f, getHeight() / 540f);
         brush.setShader(halo);
         brush.setStyle(Paint.Style.FILL);
-        canvas.drawRect(0, 0, 960, 540, brush);
+        canvas.drawRect(0, 0, touch ? 1000 : 960, 540, brush);
         brush.setShader(null);
         brush.setStyle(Paint.Style.STROKE);
         brush.setStrokeWidth(1);

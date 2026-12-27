@@ -45,9 +45,15 @@ final class LibraryView {
     private Set<String> favorites;
     private int group = -1;
     private int selected;
+    private final boolean touch;
+    private boolean showDetails;
+    private final Actions actions;
 
     LibraryView(Activity host, Actions actions) {
         this.host = host;
+        this.actions = actions;
+        touch = !DeviceUi.television(host);
+        showDetails = !touch;
         groups = host.findViewById(R.id.groups);
         channels = host.findViewById(R.id.channels);
         empty = host.findViewById(R.id.empty);
@@ -64,18 +70,45 @@ final class LibraryView {
         progress = host.findViewById(R.id.progress);
         next = host.findViewById(R.id.next);
 
+        if (touch) {
+            heading.setOnClickListener(v -> {
+                if (data == null) return;
+                new android.app.AlertDialog.Builder(host).setTitle(R.string.touch_choices)
+                        .setSingleChoiceItems(data.categories.toArray(new String[0]), group,
+                                (d, i) -> { d.dismiss(); actions.chooseGroup(i); }).show();
+            });
+            for (View button : new View[]{watch, favorite}) {
+                button.getLayoutParams().height = DeviceUi.dp(host, 48);
+            }
+        }
         groups.setAdapter(left);
         channels.setAdapter(center);
         channels.setEmptyView(empty);
         groups.setOnItemClickListener((parent, view, index, id) -> actions.chooseGroup(index));
-        channels.setOnItemClickListener((parent, view, index, id) -> actions.watch(index));
+        channels.setOnItemClickListener((parent, view, index, id) -> {
+            if (touch && showDetails) {
+                selected = index;
+                update();
+                center.notifyDataSetChanged();
+            } else actions.watch(index);
+        });
         channels.setOnItemLongClickListener((parent, view, index, id) -> {
-            actions.favorite(index);
+            if (touch) {
+                selected = index;
+                update();
+                Channel target = visible.get(index);
+                String text = slot.getText() + "\n" + program.getText()
+                        + (next.getVisibility() == VISIBLE ? "\n" + next.getText() : "");
+                new android.app.AlertDialog.Builder(host).setTitle(target.name).setMessage(text)
+                        .setPositiveButton(R.string.watch, (d, w) -> {
+                            if (index < visible.size() && visible.get(index) == target) actions.watch(index);
+                        }).setNegativeButton(R.string.close, null).show();
+            } else actions.favorite(index);
             return true;
         });
         channels.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View v, int index, long id) {
-                if (index >= 0 && index < visible.size()) {
+                if (!touch && index >= 0 && index < visible.size()) {
                     selected = index;
                     update();
                 }
@@ -123,6 +156,20 @@ final class LibraryView {
         manage.setOnKeyListener(down);
     }
 
+    int touchHint() {
+        return showDetails ? R.string.touch_tablet_hint : R.string.touch_hint;
+    }
+
+    void panes(boolean columns, boolean full) {
+        DeviceUi.picker(heading, !columns);
+        showDetails = full;
+        TextView status = host.findViewById(R.id.status);
+        if (Integer.valueOf(R.string.hint).equals(status.getTag())) status.setText(touchHint());
+        detail.setVisibility(!full ? GONE : visible.isEmpty() ? View.INVISIBLE : VISIBLE);
+        center.notifyDataSetChanged();
+        update();
+    }
+
     void bind(Catalogue data, Set<String> favorites, Guide guide) {
         this.data = data;
         this.favorites = favorites;
@@ -140,11 +187,11 @@ final class LibraryView {
         this.group = group;
         String label = group >= 0 ? data.categories.get(group) : host.getString(R.string.search_label, query);
         heading.setText(host.getString(R.string.heading, rows.size(), label.toUpperCase(Locale.ROOT)));
-        empty.setText(group == Catalogue.FAVORITES ? R.string.favorite_empty
+        empty.setText(group == Catalogue.FAVORITES ? (touch ? R.string.touch_empty : R.string.favorite_empty)
                 : group == Catalogue.HISTORY ? R.string.history_empty : R.string.search_empty);
         left.notifyDataSetChanged();
         center.notifyDataSetChanged();
-        detail.setVisibility(rows.isEmpty() ? View.INVISIBLE : VISIBLE);
+        detail.setVisibility(!showDetails ? GONE : rows.isEmpty() ? View.INVISIBLE : VISIBLE);
         groups.setSelection(Math.max(0, group));
         focus(index);
         update();
@@ -156,8 +203,10 @@ final class LibraryView {
             else groups.requestFocus();
         } else {
             selected = Math.min(visible.size() - 1, Math.max(0, index));
-            channels.requestFocus();
-            channels.setSelection(selected);
+            if (!touch) channels.requestFocus();
+            if (!touch || index == 0 || selected < channels.getFirstVisiblePosition()
+                    || selected > channels.getLastVisiblePosition()) channels.setSelection(selected);
+            if (touch) update();
         }
     }
 
@@ -209,6 +258,7 @@ final class LibraryView {
         @Override public View getView(int i, View convert, ViewGroup parent) {
             TextView label = convert == null ? (TextView) LayoutInflater.from(host).inflate(R.layout.group, parent, false)
                     : (TextView) convert;
+            if (touch) label.getLayoutParams().height = DeviceUi.dp(host, 50);
             label.setText(getItem(i));
             label.setTextColor(i == group ? 0xff89e0ff : 0xffe6eefb);
             return label;
@@ -217,7 +267,7 @@ final class LibraryView {
 
     private static final class Row {
         final TextView title, summary, number;
-        final View star;
+        final TextView star;
         Row(View v) {
             title = v.findViewById(R.id.station);
             number = v.findViewById(R.id.number);
@@ -240,7 +290,18 @@ final class LibraryView {
             row.number.setText(stationNumber.format(data.number(c)));
             row.title.setText(c.name);
             row.summary.setText(subtitle(c));
-            row.star.setVisibility(favorites.contains(data.key(c)) ? VISIBLE : GONE);
+            boolean saved = favorites.contains(data.key(c));
+            if (touch) {
+                row.star.setText(saved ? R.string.favorite_star : R.string.touch_unfilled);
+                row.star.setTextColor(saved ? 0xffffd792 : 0xff9aaec8);
+                row.star.setTextSize(24);
+                row.star.setGravity(android.view.Gravity.CENTER);
+                row.star.getLayoutParams().width = row.star.getLayoutParams().height = DeviceUi.dp(host,48);
+                row.star.setContentDescription(host.getString(saved ? R.string.touch_unstar : R.string.touch_star, c.name));
+                row.star.setOnClickListener(v -> actions.favorite(i));
+                row.star.setFocusable(false);
+                convert.setBackgroundResource(showDetails && selected == i ? R.drawable.detail : 0);
+            } else row.star.setVisibility(saved ? VISIBLE : GONE);
             return convert;
         }
     }
