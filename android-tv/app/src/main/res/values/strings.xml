@@ -98,7 +98,14 @@
     <string name="sports">Sports calendar</string>
     <string name="desktop_accounts">Accounts from PC</string>
     <string name="pc_pair">Pair with PC</string>
-    <string name="pc_code">On your PC, open Settings → Sources → Android. Enter this device address and the code within 5 minutes.\n\n%1$s\n\n%2$s</string>
+    <string name="pc_address">Android IP address</string>
+    <string name="pc_code">Compare these five digits · 60 seconds</string>
+    <string name="pc_help">Confirm only if your PC shows the same five digits. Decline any unexpected request.</string>
+    <string name="pc_ready">On your PC, open Settings → Sources → Android. Choose this device or enter its IP if it is missing.</string>
+    <string name="pc_confirm">Digits match</string>
+    <string name="pc_decline">Decline</string>
+    <string name="pc_waiting">Waiting for confirmation on your PC…</string>
+    <string name="pc_success">PC paired. You can now receive accounts.</string>
     <string name="pc_forget">Disconnect PC</string>
     <string name="pc_forget_note">Stop receiving updates from this PC? Saved accounts will stay on this device.</string>
     <string name="pc_local">Return to local library</string>
@@ -107,7 +114,7 @@
     <string name="pc_remove">Remove this account, its channels, favourites and history from this device? To stop future updates, also turn off automatic sending on the PC.</string>
     <string name="pc_use">Use account</string>
     <string name="pc_error">Could not access accounts. Check the storage on this device.</string>
-    <string name="pc_offline">Check your local network and reopen this menu.</string>
+    <string name="pc_offline">Connect to the same Wi-Fi or wired network as your PC, then reopen this menu.</string>
     <string name="pc_received">Account saved in Accounts from PC</string>
     <string name="follow_game">Follow game</string>
     <string name="unfollow_game">Unfollow</string>

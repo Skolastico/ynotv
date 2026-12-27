@@ -75,6 +75,17 @@ public class SportsClientTest {
         assertEquals("Final", follow.change(parse(MATCH, LEAGUE).get(0)));
     }
 
+    @Test public void badgesStayWithTheirTeamWhenProviderReversesOrder() throws Exception {
+        String game = MATCH.replace("\"Blue\"", "\"Blue\",\"logos\":[{\"href\":\"https://a.espncdn.com/b.png\"}]")
+                .replace("\"Green\"", "\"Green\",\"abbreviation\":\"GRN\",\"id\":\"17\"");
+        SportsEvent match = parse(game, LEAGUE).get(0);
+        assertEquals("GRN", match.homeLabel);
+        assertEquals("Blue", match.awayLabel);
+        assertEquals("https://a.espncdn.com/i/teamlogos/soccer/500/17.png", match.homeLogo);
+        assertEquals("https://a.espncdn.com/b.png", match.awayLogo);
+        assertEquals("2 – 1", match.score);
+    }
+
     @Test public void scoresFollowHomeAwayOrderAndNetworksAreUnique() throws Exception {
         SportsEvent match = parse(MATCH, LEAGUE).get(0);
         assertEquals("Green vs Blue", match.name);

@@ -23,18 +23,24 @@ import static pt.ynotv.tv.Network.text;
 final class SportsEvent {
     final League league;
     final String id, name, home, away, score, status, venue, tournament, phase, period;
+    final String homeLogo, awayLogo, homeLabel, awayLabel;
     final boolean live, finished;
     final long startMillis, endMillis;
     final List<String> networks;
 
     private SportsEvent(League league, String id, String name, String home, String away,
                         String score, String state, String status, String venue, String tournament,
-                        long start, long end, Set<String> networks, String phase, String period) {
+                        long start, long end, Set<String> networks, String phase, String period,
+                        JsonObject homeTeam, JsonObject awayTeam) {
         this.league = league;
         this.id = league.key + "/" + id;
         this.name = name;
         this.home = home;
         this.away = away;
+        homeLabel = first(text(homeTeam, "abbreviation", "shortDisplayName"), home);
+        awayLabel = first(text(awayTeam, "abbreviation", "shortDisplayName"), away);
+        homeLogo = crest(homeTeam, league);
+        awayLogo = crest(awayTeam, league);
         this.score = score;
         this.status = status;
         this.phase = phase;
@@ -114,6 +120,7 @@ final class SportsEvent {
             underway = false;
         }
         JsonArray sides = array(game, "competitors");
+        JsonObject homeTeam = null, awayTeam = null;
         if ("racing".equals(league.sport)) {
             String session = text(child(game, "type"), "abbreviation", "text");
             if (!session.isEmpty()) name += " · " + session;
@@ -124,6 +131,8 @@ final class SportsEvent {
             }
             home = sideName(one);
             away = sideName(two);
+            homeTeam = child(one, "team");
+            awayTeam = child(two, "team");
             if (!home.isEmpty() && !away.isEmpty()) name = home + " vs " + away;
             if ("tennis".equals(league.sport) || "mma".equals(league.sport)) tournament = title;
             if (underway) {
@@ -151,7 +160,27 @@ final class SportsEvent {
         if (networks.isEmpty()) addNetwork(networks, text(game, "broadcast"));
         String id = first(text(game, "id"), text(event, "id") + "/" + name + "/" + start);
         return new SportsEvent(league, id, name, home, away, score, state, status, venue,
-                tournament, start, Math.max(start, end), networks, internal, text(info, "period"));
+                tournament, start, Math.max(start, end), networks, internal, text(info, "period"), homeTeam, awayTeam);
+    }
+
+    private static String crest(JsonObject team, League league) {
+        if (team == null) return "";
+        String logo = text(team, "logo");
+        if (!logo.isEmpty()) return logo;
+        JsonArray logos = array(team, "logos");
+        if (logos != null) for (JsonElement entry : logos) {
+            logo = text(object(entry), "href");
+            if (!logo.isEmpty()) return logo;
+        }
+        String id = text(team, "id");
+        if (id.isEmpty() || id.length() > 20) return "";
+        for (int i = 0; i < id.length(); i++) if (!Character.isDigit(id.charAt(i))) return "";
+        String path = "soccer".equals(league.sport) ? "soccer" : switch (league.key) {
+            case "nfl", "nba", "wnba", "nhl", "mlb" -> league.key;
+            case "college-football", "mens-college-basketball", "womens-college-basketball" -> "ncaa";
+            default -> "";
+        };
+        return path.isEmpty() ? "" : "https://a.espncdn.com/i/teamlogos/" + path + "/500/" + id + ".png";
     }
 
     private static String sideName(JsonObject side) {

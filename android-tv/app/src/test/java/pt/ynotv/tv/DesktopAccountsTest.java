@@ -93,11 +93,11 @@ public class DesktopAccountsTest {
     }
 
     static byte[] pair(DesktopAccounts inbox) throws Exception {
-        String code = inbox.invite().replaceAll("\\s", "");
         byte[] invitation = new byte[16], token = new byte[16];
+        new java.security.SecureRandom().nextBytes(invitation);
+        inbox.authorize(invitation);
         JSONArray bytes = new JSONArray();
         for (int i = 0; i < 16; i++) {
-            invitation[i] = (byte) Integer.parseInt(code.substring(2*i, 2*i+2), 16);
             token[i] = (byte) (i+200);
             bytes.put(token[i] & 255);
         }
@@ -139,7 +139,7 @@ public class DesktopAccountsTest {
     }
 
     @Test public void cancelledInviteAndUnknownSenderCannotDeliver() throws Exception {
-        inbox.invite();
+        inbox.authorize(new byte[16]);
         inbox.cancel();
         JSONObject ping = new JSONObject().put("op", "ping");
         assertThrows(IOException.class, () -> request(inbox, new byte[16], ping));
@@ -153,18 +153,70 @@ public class DesktopAccountsTest {
         String sender = System.getenv("YNOTV_TEST_SENDER");
         assumeTrue(sender != null && !sender.isEmpty());
         try (ServerSocket server = new ServerSocket(49827, 1, InetAddress.getByName("127.0.0.1"))) {
-            server.setSoTimeout(9000);
-            ProcessBuilder builder = new ProcessBuilder(sender, "--ignored", "--exact", "tv_link::tests::tv_loopback");
-            builder.environment().put("YNOTV_TEST_INVITE", inbox.invite().replaceAll("\\s", ""));
-            Process process = builder.start();
-            try {
-                for (String op : Arrays.asList("pair","ping","send","send")) assertEquals(op, receive(server, inbox));
-                assertTrue(process.waitFor(5, TimeUnit.SECONDS));
-                assertEquals(0, process.exitValue());
+            server.setSoTimeout(12000);
+            roundTrip(server, sender, "cancelPC");
+            roundTrip(server, sender, "declineAndroid");
+            roundTrip(server, sender, "both");
+        }
+    }
+
+    private void roundTrip(ServerSocket server, String sender, String mode) throws Exception {
+        ProcessBuilder builder = new ProcessBuilder(sender, "--ignored", "--exact",
+                "tv_link::tests::tv_loopback", "--nocapture").redirectErrorStream(true);
+        if (mode.equals("declineAndroid")) builder.environment().put("YNOTV_TEST_DECLINE", "1");
+        Process process = builder.start();
+        try {
+            try (Socket client = server.accept()) {
+                Pairing attempt = new Pairing(client);
+                Pairing.Prompt compare = digits -> {
+                    assertTrue(digits.matches("[0-9]{5}"));
+                    java.io.BufferedReader reader = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
+                    String line;
+                    do {
+                        line = reader.readLine();
+                        assertNotNull(line);
+                    } while (!line.contains("compare-"));
+                    assertTrue(line.endsWith("compare-" + digits));
+                    assertFalse(inbox.paired());
+                    if (!mode.equals("declineAndroid")) attempt.approve();
+                    String answer = mode.equals("cancelPC") ? "reject\n" : "approve\n";
+                    process.getOutputStream().write(answer.getBytes(StandardCharsets.US_ASCII));
+                    process.getOutputStream().flush();
+                    if (mode.equals("declineAndroid")) {
+                        assertEquals(1, client.getInputStream().read());
+                        attempt.cancel();
+                    }
+                };
+                if (mode.equals("both")) assertEquals("pair", attempt.exchange(inbox, compare));
+                else {
+                    assertThrows(IOException.class, () -> attempt.exchange(inbox, compare));
+                    assertFalse(inbox.paired());
+                    assertTrue(inbox.accounts().isEmpty());
+                }
+            }
+            if (mode.equals("both")) {
+                for (String op : Arrays.asList("ping","send","send")) assertEquals(op, receive(server, inbox));
                 assertEquals(2, inbox.accounts().size());
                 assertTrue(inbox.accounts().get(0).label.startsWith("Edited"));
                 assertTrue(inbox.accounts().get(1).source.isPortal());
-            } finally { process.destroy(); }
-        }
+            }
+            assertTrue(process.waitFor(6, TimeUnit.SECONDS));
+            assertEquals(0, process.exitValue());
+        } finally { process.destroy(); }
+    }
+
+    @Test public void advertisesOnlyPublicMetadataAndRotatingLinkProof() throws Exception {
+        assertEquals("", inbox.discoveryTag());
+        pair(inbox);
+        String tag = inbox.discoveryTag();
+        assertNotEquals(tag, inbox.discoveryTag());
+        android.net.nsd.NsdServiceInfo info = DeviceDiscovery.service(context, "192.168.3.8", tag);
+        assertEquals(49827, info.getPort());
+        assertEquals("_ynotv._tcp.", info.getServiceType());
+        assertEquals(5, info.getAttributes().size());
+        assertArrayEquals(tag.getBytes(StandardCharsets.US_ASCII), info.getAttributes().get("link"));
+        inbox.disconnect();
+        assertEquals("", inbox.discoveryTag());
     }
 }

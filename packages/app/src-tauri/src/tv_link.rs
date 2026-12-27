@@ -1,5 +1,8 @@
 //! Windows sender for the Android TV foreground receiver. Only source IDs
 //! cross the webview boundary. Never return credentials, keys or socket errors.
+mod pairing;
+mod discovery;
+
 use ring::{aead, digest, rand::{SecureRandom, SystemRandom}};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -26,6 +29,7 @@ struct Link {
 
 #[derive(Default)]
 struct Sender {
+    pairing: Mutex<Option<pairing::Session>>,
     lock: Mutex<Option<&'static str>>,
 }
 
@@ -80,16 +84,6 @@ fn parse_host(text: &str) -> Result<Ipv4Addr> {
     Ok(host)
 }
 
-fn parse_code(text: &str) -> Result<[u8; 16]> {
-    let hex: String = text.chars().filter(|c| !c.is_ascii_whitespace() && *c != '-').collect();
-    if hex.len() != 32 || !hex.is_ascii() { return Err("code"); }
-    let mut key = [0; 16];
-    for (i, b) in key.iter_mut().enumerate() {
-        *b = u8::from_str_radix(&hex[2*i..2*i+2], 16).map_err(|_| "code")?;
-    }
-    Ok(key)
-}
-
 fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
     SystemRandom::new().fill(&mut bytes).map_err(|_| STORAGE)?;
@@ -100,6 +94,10 @@ fn random<const N: usize>() -> Result<[u8; N]> {
 // the receiver's fresh challenge and the direction, using independent random IVs.
 async fn exchange(host: Ipv4Addr, secret: &[u8; 16], request: Value) -> Result<()> {
     let mut stream = TcpStream::connect((host, PORT)).await.map_err(|_| OFFLINE)?;
+    exchange_on(&mut stream, secret, request).await
+}
+
+async fn exchange_on(stream: &mut TcpStream, secret: &[u8; 16], request: Value) -> Result<()> {
     let mut aad = [0; 21];
     stream.read_exact(&mut aad[..20]).await.map_err(|_| OFFLINE)?;
     if &aad[..4] != b"YTV1" { return Err(AUTH); }
@@ -172,7 +170,14 @@ fn pending(link: &Link, sources: &Accounts) -> Vec<String> {
 
 async fn transfer(app: &AppHandle, link: &mut Link, sources: &Accounts, ids: &[String]) -> Result<()> {
     let items = ids.iter().map(|id| sources.get(id).ok_or(INVALID)).collect::<Result<Vec<_>>>()?;
-    send(link.host, &link.key, json!({"op":"send","sources":items})).await?;
+    let message = json!({"op":"send","sources":items});
+    if let Err(error) = send(link.host, &link.key, message.clone()).await {
+        if !matches!(error, OFFLINE | AUTH) { return Err(error); }
+        let devices = discovery::browse().await?;
+        if !discovery::relocate(link, &devices).await { return Err(error); }
+        save(app, link)?;
+        send(link.host, &link.key, message).await?;
+    }
     for id in ids { link.delivered.insert(id.clone(), revision(&sources[id])); }
     save(app, link)
 }
@@ -205,12 +210,14 @@ pub fn start(app: &AppHandle) {
 
 #[tauri::command]
 pub async fn tv_accounts(window: WebviewWindow, action: String, host: Option<String>,
-    code: Option<String>, id: Option<String>, enabled: Option<bool>) -> Result<Value> {
+    id: Option<String>, enabled: Option<bool>) -> Result<Value> {
     if window.label() != "main" { return Err(INVALID); }
     let app = window.app_handle();
     let sender = app.state::<Sender>();
+    let devices = if action == "discover" { Some(discovery::browse().await?) } else { None };
     let mut last = sender.lock.lock().await;
     if action == "forget" {
+        *sender.pairing.lock().await = None;
         if let Err(e) = std::fs::remove_file(file(app)?) {
             if e.kind() != std::io::ErrorKind::NotFound { return Err(STORAGE); }
         }
@@ -218,13 +225,49 @@ pub async fn tv_accounts(window: WebviewWindow, action: String, host: Option<Str
         return Ok(json!({}));
     }
     let mut saved = read(app)?;
-    if action == "pair" {
+    if let Some(peers) = devices {
+        if let Some(link) = saved.as_mut() {
+            if discovery::relocate(link, &peers).await {
+                save(app, link)?;
+                *last = None;
+            }
+        }
+        return Ok(json!({"devices":peers,"host":saved.map(|s| s.host)}));
+    }
+    if action == "begin" {
         if saved.is_some() { return Err(INVALID); }
         let host = parse_host(host.as_deref().unwrap_or_default())?;
-        let pin = parse_code(code.as_deref().unwrap_or_default())?;
-        let key = random::<16>()?;
-        send(host, &pin, json!({"op":"pair","key":key})).await?;
-        let link = Link { host, key, automatic: BTreeSet::new(), delivered: BTreeMap::new() };
+        let mut pending = sender.pairing.lock().await;
+        *pending = None;
+        let session = pairing::Session::begin(host).await?;
+        let response = json!({"session":session.id,"digits":session.digits});
+        let until = session.until;
+        let token = session.id.clone();
+        *pending = Some(session);
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep_until(until).await;
+            let state = app.state::<Sender>();
+            let mut session = state.pairing.lock().await;
+            if session.as_ref().is_some_and(|s| s.id == token) { *session = None; }
+        });
+        return Ok(response);
+    }
+    if matches!(action.as_str(), "approve" | "wait" | "cancel") {
+        let mut pending = sender.pairing.lock().await;
+        let current = pending.as_mut().filter(|s| Some(&s.id) == id.as_ref()).ok_or("expired")?;
+        if action == "cancel" {
+            *pending = None;
+            return Ok(json!({}));
+        }
+        if saved.is_some() { return Err(INVALID); }
+        if action == "approve" { current.approve().await?; }
+        match current.ready().await {
+            Err(error) => { *pending = None; return Err(error); }
+            Ok(false) => return Ok(json!({"session":current.id,"approved":current.approved})),
+            Ok(true) => {}
+        }
+        let link = pending.take().ok_or("expired")?.finish().await?;
         save(app, &link)?;
         saved = Some(link);
         *last = None;
@@ -235,7 +278,7 @@ pub async fn tv_accounts(window: WebviewWindow, action: String, host: Option<Str
     let sources = accounts(app)?;
     let id = id.unwrap_or_default();
     match action.as_str() {
-        "status" | "pair" => {}
+        "status" | "approve" | "wait" => {}
         "test" => {
             let address = parse_host(host.as_deref().unwrap_or_default())?;
             send(address, &link.key, json!({"op":"ping"})).await?;
@@ -270,15 +313,26 @@ pub async fn tv_accounts(window: WebviewWindow, action: String, host: Option<Str
 #[cfg(test)]
 mod tests {
     use super::*;
-    // Called only by DesktopAccountsTest with a disposable invitation on loopback.
+    // DesktopAccountsTest compares both displays via the child process pipes.
     #[test]
     #[ignore]
     fn tv_loopback() {
-        let pin = parse_code(&std::env::var("YNOTV_TEST_INVITE").unwrap()).unwrap();
-        let key = random::<16>().unwrap();
         let host = Ipv4Addr::LOCALHOST;
         tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-            send(host, &pin, json!({"op":"pair","key":key})).await.unwrap();
+            use std::io::Write;
+            let mut pairing = pairing::Session::begin(host).await.unwrap();
+            println!("compare-{}", pairing.digits);
+            std::io::stdout().flush().unwrap();
+            let mut input = String::new();
+            std::io::stdin().read_line(&mut input).unwrap();
+            if input.trim() == "reject" { return; }
+            assert_eq!(input.trim(), "approve");
+            pairing.approve().await.unwrap();
+            if std::env::var_os("YNOTV_TEST_DECLINE").is_some() {
+                assert!(pairing.finish().await.is_err());
+                return;
+            }
+            let key = pairing.finish().await.unwrap().key;
             send(host, &key, json!({"op":"ping"})).await.unwrap();
             let mut list = json!([
                 {"id":"a","kind":"xtream","name":"One","url":"https://example.org","username":"user","password":"fake-password"},
@@ -298,8 +352,6 @@ mod tests {
         for v in ["example.org", "8.8.8.8", "127.0.0.1", "169.254.169.254", "10.0.0.1:8080"] {
             assert!(parse_host(v).is_err());
         }
-        assert!(parse_code("0123-4567 89ab-cdef 0123-4567 89ab-cdef").is_ok());
-        assert!(parse_code("1234").is_err());
     }
 
     #[test]

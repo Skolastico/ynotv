@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.8.0
+
+- Find Android TVs, phones and tablets on your local network from Windows.
+- Pair by confirming the same five digits on both screens. Existing links stay active.
+- See both team crests and the updated score while watching another channel.
+
 ## v2.7.0
 
 - One Android app for TVs, phones and tablets.

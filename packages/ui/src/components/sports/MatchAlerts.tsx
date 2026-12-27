@@ -1,9 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { SportsEvent } from '@ynotv/core';
 import { monitorGames, useMatchAlerts } from '../../stores/matchAlertsStore';
-import { gameKey } from '../../services/sports/matchAlerts';
+import { gameKey, type NoticeTeam } from '../../services/sports/matchAlerts';
 import './styles/MatchAlerts.css';
 
 function Bell({ active }: { active: boolean }) {
@@ -52,9 +52,23 @@ export function FollowedGames() {
   );
 }
 
+function Crest({ team }: { team: NoticeTeam }) {
+  const [failed, setFailed] = useState<string>();
+  const url = team.logo;
+  const initials = team.name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('');
+  return (
+    <span className="match-crest" aria-hidden="true">
+      {url && failed !== url && /^https:\/\/(?:[a-z0-9-]+\.)*espncdn\.com\//i.test(url)
+        ? <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(url)} />
+        : initials.toUpperCase()}
+    </span>
+  );
+}
+
 export function MatchAlertLayer() {
   const { t } = useTranslation('sports');
   const item = useMatchAlerts(s => s.notices[0]);
+  const match = item?.matchup;
   const dismiss = useMatchAlerts(s => s.dismiss);
   useEffect(monitorGames, []);
   useEffect(() => {
@@ -65,13 +79,19 @@ export function MatchAlertLayer() {
   return createPortal(
     <div className="match-notices" role="status" aria-live="polite" aria-atomic="true">
       {item && <div className="match-notice">
-        <Bell active />
-        <div>
+        <div className="match-notice-body">
           <div className="match-notice-meta">
+            <Bell active />
             <strong>{t(`alerts.${item.kind}` as const, { period: item.period })}{item.scorer && ' · ' + item.scorer}</strong>
             <span>{item.league}</span>{item.clock && <span>{item.clock}</span>}
           </div>
-          <div className="match-notice-result" dir="auto">{item.title}</div>
+          {match ? <div className="match-notice-result" dir="ltr">
+            <Crest team={match.away} />
+            <bdi title={match.away.name}>{match.away.shortName || match.away.name}</bdi>
+            <strong>{match.score || 'vs'}</strong>
+            <bdi title={match.home.name}>{match.home.shortName || match.home.name}</bdi>
+            <Crest team={match.home} />
+          </div> : <div className="match-notice-title" dir="auto">{item.title}</div>}
         </div>
         <button type="button" aria-label={t('close')} onClick={dismiss}>×</button>
       </div>}

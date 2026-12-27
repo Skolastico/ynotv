@@ -12,14 +12,33 @@ type Status = {
   problem?: string;
 };
 
-type Action = 'pair' | 'test' | 'send' | 'auto' | 'forget';
+type Action = 'test' | 'send' | 'auto' | 'forget';
+type Device = { host: string; name: string; kind: 'tv' | 'phone' | 'tablet'; paired: boolean };
+type Comparison = { session: string; digits: string; name: string; approved?: boolean };
+type Reply = Status & { session?: string; approved?: boolean };
+
+function dismiss(id: string) {
+  void invoke('tv_accounts', { action: 'cancel', id }).catch(() => {});
+}
+
+function DeviceIcon({ kind }: Pick<Device, 'kind'>) {
+  const width = kind === 'tv' ? 20 : kind === 'tablet' ? 16 : 12;
+  return <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+    <rect x={(24 - width) / 2} y={kind === 'tv' ? 4 : 2} width={width} height={kind === 'tv' ? 13 : 20} rx={2} />
+    <path d={kind === 'tv' ? 'M12 17v3M8 20h8' : 'M11 19h2'} />
+  </svg>;
+}
 
 export function TvAccounts({ sources }: { sources: Source[] }) {
   const { i18n } = useTranslation();
   const t = (en: string, pt: string) => i18n.language.startsWith('pt') ? pt : en;
   const [status, setStatus] = useState<Status>({});
   const [address, setAddress] = useState('');
-  const [code, setCode] = useState('');
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const [comparison, setComparison] = useState<Comparison | null>(null);
+  const [manual, setManual] = useState(false);
+  const active = useRef('');
   const [busy, setBusy] = useState(true);
   const [problem, setProblem] = useState('');
   const [notice, setNotice] = useState('');
@@ -42,7 +61,11 @@ export function TvAccounts({ sources }: { sources: Source[] }) {
 
   useEffect(() => {
     void refresh(true);
-    return () => { sequence.current++; };
+    return () => {
+      sequence.current++;
+      if (active.current) dismiss(active.current);
+      active.current = '';
+    };
   }, [refresh]);
 
   const pending = status.pending?.length ?? 0;
@@ -51,6 +74,91 @@ export function TvAccounts({ sources }: { sources: Source[] }) {
     const timer = window.setInterval(() => { void refresh(false); }, 8000);
     return () => window.clearInterval(timer);
   }, [busy, pending, refresh]);
+
+  useEffect(() => {
+    if (busy || comparison || problem === 'storage') return;
+    let stopped = false;
+    let timer: number;
+    async function scan() {
+      if (!document.hidden) {
+        try {
+          const result = await invoke<{ devices: Device[]; host?: string }>('tv_accounts', { action: 'discover' });
+          if (stopped) return;
+          setDevices(result.devices);
+          if (result.host && result.host !== status.host) {
+            setStatus(old => ({ ...old, host: result.host, problem: undefined }));
+            setAddress(result.host);
+          }
+        } catch {
+          if (!stopped) setDevices([]);
+        }
+      }
+      if (!stopped) timer = window.setTimeout(scan, status.host ? 20000 : 5000);
+    }
+    void scan();
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [busy, comparison, status.host, problem]);
+
+  async function begin(host: string, name: string) {
+    if (busy || comparison) return;
+    const current = ++sequence.current;
+    setBusy(true);
+    setProblem('');
+    setNotice('');
+    try {
+      const result = await invoke<Pick<Comparison, 'session' | 'digits'>>('tv_accounts', { action: 'begin', host });
+      if (current !== sequence.current) return dismiss(result.session);
+      active.current = result.session;
+      setComparison({ ...result, name });
+    } catch (error) {
+      if (current === sequence.current) setProblem(String(error));
+    } finally {
+      if (current === sequence.current) setBusy(false);
+    }
+  }
+
+  const check = useCallback(async (action: 'approve' | 'wait', id: string) => {
+    if (id !== active.current) return;
+    if (action === 'approve') {
+      setComparison(old => old && ({ ...old, approved: true }));
+    }
+    try {
+      const reply = await invoke<Reply>('tv_accounts', { action, id });
+      if (id !== active.current || reply.session) return;
+      active.current = '';
+      setComparison(null);
+      setManual(false);
+      setStatus(reply);
+      setAddress(reply.host || '');
+    } catch (error) {
+      if (id === active.current) {
+        active.current = '';
+        dismiss(id);
+        setComparison(null);
+        setProblem(String(error));
+      }
+    }
+  }, []);
+
+  const session = comparison?.session;
+  useEffect(() => {
+    if (!session) return;
+    let timer: number;
+    async function poll(id: string) {
+      await check('wait', id);
+      if (active.current === id) timer = window.setTimeout(() => void poll(id), 750);
+    }
+    timer = window.setTimeout(() => void poll(session), 750);
+    return () => window.clearTimeout(timer);
+  }, [session, check]);
+
+  function decline() {
+    const id = active.current;
+    active.current = '';
+    setComparison(null);
+    if (id) dismiss(id);
+    void refresh(false);
+  }
 
   async function run(action: Action, fields: Record<string, unknown> = {}) {
     if (busy) return;
@@ -63,7 +171,7 @@ export function TvAccounts({ sources }: { sources: Source[] }) {
       const result = await invoke<Status>('tv_accounts', { action, ...fields });
       setStatus(result);
       setAddress(result.host || '');
-      setCode('');
+      if (action === 'forget') { setManual(false); setDevices(null); }
       if (action === 'test') setNotice(t('Device connected.', 'Dispositivo ligado.'));
       if (action === 'send') setNotice(t('Saved on the device.', 'Conta guardada no dispositivo.'));
     } catch (error) {
@@ -75,11 +183,13 @@ export function TvAccounts({ sources }: { sources: Source[] }) {
 
   const errors: Record<string, string> = {
     address: t('Enter the local IPv4 address shown on your Android device.', 'Introduz o endereço IPv4 local apresentado no dispositivo.'),
-    code: t('Enter all 32 characters of the code.', 'Introduz os 32 caracteres do código.'),
+    expired: t('Pairing declined or timed out. Try again.', 'O pedido foi recusado ou expirou. Tenta novamente.'),
+    unavailable: t('Update Android to 2.8 or later and disconnect any previous PC first.',
+      'Atualiza o Android para a versão 2.8 ou posterior e desliga o PC anterior na app.'),
     offline: t('Open ynoTV on the same network and check the device address.', 'Abre a ynoTV na mesma rede e verifica o endereço do dispositivo.'),
     authentication: status.host
       ? t('Check the address or disconnect and pair again on both devices.', 'Confirma o endereço ou desliga e volta a emparelhar nos dois dispositivos.')
-      : t('Check the code or request a new one on the device.', 'Confirma o código ou pede um novo no dispositivo.'),
+      : t('Could not verify this device. Try again.', 'Não foi possível verificar o dispositivo. Tenta novamente.'),
     limit: t('Device account limit reached. Remove an account or send fewer at once.', 'Limite atingido. Remove uma conta no dispositivo ou envia menos de cada vez.'),
     invalid: t('Check the account URL and credentials in Sources.', 'Confirma o endereço e os dados da conta nas fontes.'),
     storage: t('Could not access saved data. Check storage on both devices.', 'Não foi possível aceder aos dados. Verifica o armazenamento nos dois dispositivos.'),
@@ -102,26 +212,58 @@ export function TvAccounts({ sources }: { sources: Source[] }) {
         <button className="sync-btn" onClick={() => setConfirmForget(false)}>{t('Cancel', 'Cancelar')}</button>
         <button className="add-btn" onClick={() => void run('forget')}>{t('Forget device', 'Esquecer dispositivo')}</button>
       </div>}
-      <p>{paired
-        ? t('Keep ynoTV open on the device to receive accounts. Choose one in Accounts from PC when you want to switch.',
-          'Mantém a ynoTV aberta no dispositivo para receber contas. Escolhe uma em “Accounts from PC” quando quiseres mudar.')
-        : t('On Android TV, a phone or a tablet, open Add source or My source, then Accounts from PC → Pair with PC. Connect both devices to the same network.',
-          'Na Android TV, no telemóvel ou no tablet, abre “Add source” ou “My source” e escolhe “Accounts from PC” → “Pair with PC”. Liga os dois dispositivos à mesma rede.')}</p>
-      <form className="tv-address" autoComplete="off" onSubmit={event => {
-        event.preventDefault();
-        void (paired ? run('test', { host: address }) : run('pair', { host: address, code }));
-      }}>
-        <label>{t('Device address', 'Endereço do dispositivo')}
-          <input required value={address} maxLength={15} spellCheck={false} inputMode="decimal" placeholder="192.168.1.20"
-            onChange={event => setAddress(event.target.value)} />
-        </label>
-        {!paired && <label>{t('Pairing code', 'Código de emparelhamento')}
-          <input required type="password" autoComplete="one-time-code" value={code} spellCheck={false} maxLength={48}
-            onChange={event => setCode(event.target.value)} placeholder="ABCD 1234 …" />
-        </label>}
-        <button type="submit" className="add-btn" disabled={busy}>{paired
-          ? t('Test and save', 'Testar e guardar') : t('Pair device', 'Emparelhar dispositivo')}</button>
-      </form>
+      {comparison ? <div className="tv-comparison" role="status">
+        <strong>{comparison.name}</strong>
+        <output dir="ltr">{comparison.digits}</output>
+        <p>{comparison.approved
+          ? t('Waiting for confirmation on Android…', 'A aguardar confirmação no Android…')
+          : t('Check both screens. Confirm on both devices within 60 seconds only if the five digits match.',
+            'Compara os dois ecrãs. Se os cinco dígitos forem iguais, confirma em ambos no prazo de 60 segundos.')}</p>
+        <div>
+          <button type="button" className="sync-btn" onClick={decline}>{t('Cancel', 'Cancelar')}</button>
+          {!comparison.approved && <button type="button" className="add-btn"
+            onClick={() => void check('approve', comparison.session)}>{t('Digits match', 'Os dígitos coincidem')}</button>}
+        </div>
+      </div> : <>
+        <p>{paired
+          ? t('Keep ynoTV open to receive accounts. Choose one in Accounts from PC when you want to switch.',
+            'Mantém a ynoTV aberta para receber contas. Escolhe uma em “Accounts from PC” quando quiseres mudar.')
+          : t('Open ynoTV on the same network, then choose your TV, phone or tablet.',
+            'Abre a ynoTV na mesma rede e escolhe a tua TV, telemóvel ou tablet.')}</p>
+        {!paired && <div className="tv-discovery" aria-live="polite">
+          {devices === null ? <p>{t('Looking for devices…', 'A procurar dispositivos…')}</p>
+            : devices.length === 0 && <p>{t('No devices found yet. Searching automatically…',
+              'Ainda não encontrámos dispositivos. A pesquisa continua automaticamente…')}</p>}
+          {devices?.map(device => <div key={device.host} className="tv-account">
+            <DeviceIcon kind={device.kind} />
+            <div>
+              <strong>{device.name || 'Android'}</strong>
+              <small>{device.kind === 'phone' ? t('Phone', 'Telemóvel') : device.kind === 'tv' ? 'Android TV' : 'Tablet'}
+                {' · '}{device.host}</small>
+            </div>
+            {device.paired ? <small>{t('Already paired', 'Já emparelhado')}</small> :
+              <button type="button" className="add-btn" disabled={busy}
+                onClick={() => void begin(device.host, device.name + ' · ' + device.host)}>{t('Pair', 'Emparelhar')}</button>}
+          </div>)}
+        </div>}
+        <button type="button" className="tv-manual" aria-expanded={manual} onClick={() => setManual(!manual)}>
+          {manual ? t('Hide IP address', 'Ocultar endereço IP') : t('Enter IP manually', 'Introduzir IP manualmente')}
+        </button>
+        {manual && <>
+          <p>{t('Find the address in Accounts from PC on Android.', 'Encontra o endereço em “Accounts from PC” no Android.')}</p>
+          <form className="tv-address" autoComplete="off" onSubmit={event => {
+            event.preventDefault();
+            void (paired ? run('test', { host: address }) : begin(address, 'Android · ' + address));
+          }}>
+            <label>{t('Android IP address', 'IP do Android')}
+              <input required value={address} maxLength={15} spellCheck={false} inputMode="decimal" placeholder="192.168.1.20"
+                onChange={event => setAddress(event.target.value)} />
+            </label>
+            <button type="submit" className="add-btn" disabled={busy}>{paired
+              ? t('Test and save', 'Testar e guardar') : t('Pair device', 'Emparelhar dispositivo')}</button>
+          </form>
+        </>}
+      </>}
       {error && <p role="alert">{errors[error] || errors.offline}</p>}
       <div role="status">{notice}</div>
       {paired && <>

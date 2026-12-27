@@ -25,7 +25,25 @@
   flex: 0 1 180px;
   min-width: 0;
 }
-.tv-address label + label { flex: 1 1 240px; max-width: 340px; }
+.tv-discovery { margin: 0 0 8px; }
+.tv-discovery svg { color: var(--text-secondary); }
+.tv-manual {
+  padding: 8px 0;
+  background: none;
+  border: none;
+  color: var(--accent-color, currentColor);
+  font-size: 13px;
+  cursor: pointer;
+}
+.tv-manual:hover { text-decoration: underline; }
+.tv-comparison { padding: 10px 0; overflow-wrap: anywhere; }
+.tv-comparison output {
+  display: block;
+  margin: 12px 0;
+  font: 600 36px/1.2 Consolas, monospace;
+  letter-spacing: 0.18em;
+}
+.tv-comparison > div { display: flex; flex-wrap: wrap; gap: 12px; }
 .tv-address input {
   min-width: 0;
   color: inherit;

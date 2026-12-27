@@ -1,24 +1,32 @@
-# ynoTV para Windows e Android TV
+# ynoTV para Windows e Android
 
-Versões de teste de 27 de dezembro de 2026. A compilação local do Windows usa a base 2.5.7 x64, inclui a interface disponível no projeto no momento da compilação e não tem assinatura digital. A APK Android TV 0.3.0 usa a mesma assinatura de desenvolvimento que a 0.2.1. As duas mantêm os identificadores das versões anteriores.
+## Emparelhar um telemóvel, tablet ou Android TV
+
+1. Atualiza as duas apps para a versão 2.8 ou posterior. Mantém a ynoTV aberta no Android e no PC, na mesma rede privada Wi-Fi ou Ethernet. As ligações já guardadas continuam a funcionar.
+2. No PC, abre **Definições → Fontes → Android**. A lista atualiza-se automaticamente. Seleciona **Emparelhar** junto ao dispositivo pretendido.
+3. Compara os cinco dígitos nos dois ecrãs. Se forem iguais, confirma em ambos no prazo de 60 segundos. Recusa qualquer pedido inesperado ou com dígitos diferentes. Não precisas de escrever o código.
+
+A descoberta usa DNS-SD (`_ynotv._tcp`). A app Android anuncia o tipo, o modelo e o endereço do dispositivo enquanto está em primeiro plano. Uma ligação existente também permite reconhecer o dispositivo se o IP mudar. O PC testa o novo endereço antes de o guardar.
+
+Se a rede bloquear a descoberta, consulta **Android IP address** em **Add source** ou **My source → Accounts from PC** no Android. Escolhe **Introduzir IP manualmente** no Windows e confirma os mesmos cinco dígitos. Para atualizar o endereço de uma ligação existente, usa **Testar e guardar**.
 
 ## Enviar uma conta
 
-1. Extrai a pasta completa do ZIP do Windows. Fecha a instância antiga e abre `ynotv.exe`. Instala o APK 0.3.0 na TV. Mantém as duas apps abertas na mesma rede local.
-2. Na TV, escolhe **Add source** ou **My source**, depois **Accounts from PC → Pair with PC**. O código de 32 caracteres é válido por cinco minutos.
-3. No Windows, adiciona as fontes em **Definições → Fontes**. Abre o separador **Android TV**, introduz o IPv4 privado e o código da TV e escolhe **Emparelhar TV**. Podes omitir os espaços.
-4. Cada fonte tem **Enviar agora** e **Automático**. O modo automático começa desligado. Ao ativá-lo, o PC envia a versão atual se ainda estiver por entregar e volta a enviar quando os dados mudarem. Se a TV estiver indisponível, a app do PC tenta de novo a cada 25 segundos enquanto estiver aberta. O envio manual não fica em fila.
-5. Na TV, abre **Accounts from PC**, escolhe uma conta e confirma **Use account**. Só esta ação inicia a importação. Uma atualização recebida durante a reprodução fica guardada para a próxima seleção. Cada conta tem os seus favoritos, histórico e canais. **Return to local library** reabre a lista original da TV.
+1. Adiciona as fontes no Windows em **Definições → Fontes** e volta ao separador **Android**.
+2. Escolhe **Enviar agora** ou ativa **Automático** por conta. O modo automático começa desligado. Ao ativá-lo, o PC envia a versão atual se ainda estiver por entregar e volta a enviar quando os dados mudarem. Se o dispositivo estiver indisponível, a app do PC tenta de novo a cada 25 segundos enquanto estiver aberta. O envio manual não fica em fila.
+3. No Android, abre **Accounts from PC**, escolhe uma conta e confirma **Use account**. Só esta ação inicia a importação. Uma atualização recebida durante a reprodução fica guardada para a próxima seleção. Cada conta tem os seus favoritos, histórico e canais. **Return to local library** reabre a lista original.
 
-Para mudar o IP, reabre o menu de contas na TV e usa **Testar e guardar** no PC. Para desligar os dois dispositivos, usa **Disconnect PC** na TV e **Esquecer TV** no Windows. As contas guardadas ficam na TV até as removeres. Desativa primeiro o envio automático da conta se quiseres evitar a entrega de alterações futuras.
+Para mudar de dispositivo, usa **Disconnect PC** no Android e **Esquecer dispositivo** no Windows. As contas guardadas ficam no Android até as removeres.
 
 ### Dados e rede
 
-- Um PC emparelhado com uma TV de cada vez. A TV aceita até 64 contas e mantém uma ativa. A receção exige que a app esteja em primeiro plano. Usa uma rede privada de confiança, sem isolamento entre clientes. O endereço é IPv4 e a porta TCP é 49827.
+- Cada PC pode estar emparelhado com um dispositivo Android de cada vez. O Android aceita até 64 contas e mantém uma ativa. A receção exige que a app esteja em primeiro plano. Usa uma rede privada de confiança, sem isolamento entre clientes. O endereço é IPv4 e a porta TCP é 49827.
 - O PC envia o nome, identificador, tipo, endereço, URL do guia principal e credenciais primárias de Xtream ou MAC registado do portal Stalker. M3U por HTTP(S) também é aceite. Ficheiros locais, contas alternativas, cookies, histórico, dados de sessão e favoritos do PC ficam de fora. A app de TV utiliza a implementação própria de IPTV em direto e não importa o catálogo de filmes e séries.
-- O código de emparelhamento é temporário. Cada ligação usa um desafio novo e mensagens autenticadas com AES-GCM. A TV confirma a entrega depois de substituir o ficheiro cifrado. A chave de emparelhamento no PC usa [DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata). O recetor protege os dados com uma chave do [Android Keystore](https://developer.android.com/privacy-and-security/cryptography). A ligação ao fornecedor mantém o protocolo configurado na fonte. Prefere HTTPS quando disponível.
+- Os cinco dígitos são calculados localmente e servem para comparar os ecrãs. As chaves de sessão são independentes desse número. Cada ligação usa um desafio novo e mensagens autenticadas com AES-GCM. A TV confirma a entrega depois de substituir o ficheiro cifrado. A chave de emparelhamento no PC usa [DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata). O recetor protege os dados com uma chave do [Android Keystore](https://developer.android.com/privacy-and-security/cryptography). A ligação ao fornecedor mantém o protocolo configurado na fonte. Prefere HTTPS quando disponível.
 
 ## Medições no Windows
+
+Estas medições anteriores usam a base Windows 2.5.7 x64 e o APK de teste 0.3.0.
 
 O teste usa o processo mpv da distribuição, uma janela-pai oculta de 1280 × 720, áudio silenciado e descodificação H.264 por D3D11VA. A resolução indicada é a descodificada. Os valores de CPU e RAM abrangem apenas o mpv. 100% representa um processador lógico ocupado. A RAM é a média das amostras residentes, em MiB. A duração mede o intervalo entre o pedido de carregamento e o evento `playback-restart`. Não inclui a resolução de um link Stalker pelo fornecedor nem mede o instante exato do primeiro fotograma no ecrã físico.
 

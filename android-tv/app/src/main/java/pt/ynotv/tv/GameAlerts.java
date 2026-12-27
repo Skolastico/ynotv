@@ -4,8 +4,6 @@ import android.app.Activity;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.View;
-import android.widget.TextView;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -26,11 +24,12 @@ final class GameAlerts {
     private static final long DAY = 86_400_000L;
     private static final String KEY = "followed_games_v1";
     private final Map<String, Follow> games = new LinkedHashMap<>();
-    private final Map<String, String> pending = new LinkedHashMap<>();
+    private record Notice(String change, SportsEvent game) {}
+    private final Map<String, Notice> pending = new LinkedHashMap<>();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final SportsClient client;
-    private final TextView banner;
+    private final GameNotice banner;
     private final SharedPreferences preferences;
     private Network.Operation operation;
     private boolean active;
@@ -214,7 +213,7 @@ final class GameAlerts {
             if (event == null || (old.live && !event.live && !terminal(event))) continue;
             String change = old.change(event);
             if (!change.isEmpty()) {
-                pending.put(old.id, change + "  ·  " + event.league.name + "\n" + event.name + "   " + event.score);
+                pending.put(old.id, new Notice(change, event));
             }
             if (terminal(event)) {
                 games.remove(old.id);
@@ -236,12 +235,12 @@ final class GameAlerts {
         ui.removeCallbacks(next);
         if (pending.isEmpty()) {
             current = null;
-            banner.setVisibility(View.GONE);
+            banner.hide();
             return;
         }
         current = pending.keySet().iterator().next();
-        banner.setText(pending.remove(current));
-        banner.setVisibility(View.VISIBLE);
+        Notice notice = pending.remove(current);
+        banner.show(notice.change, notice.game);
         ui.postDelayed(next, 6000L);
     }
 

@@ -18,7 +18,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import javax.crypto.Mac;
 import java.util.UUID;
 
 import javax.crypto.Cipher;
@@ -127,17 +127,23 @@ final class DesktopAccounts {
 
     synchronized boolean paired() { return token != null; }
 
-    synchronized String invite() {
-        if (paired()) throw new IllegalStateException();
-        invitation = new byte[16];
-        RANDOM.nextBytes(invitation);
-        expires = android.os.SystemClock.elapsedRealtime() + 300_000;
-        StringBuilder text = new StringBuilder();
-        for (int i = 0; i < invitation.length; i++) {
-            if (i > 0 && i % 2 == 0) text.append(i == 8 ? '\n' : ' ');
-            text.append(String.format(Locale.ROOT, "%02X", invitation[i] & 255));
-        }
-        return text.toString();
+    // Only the live comparison can authorize the next encrypted pair frame.
+    synchronized void authorize(byte[] key) {
+        if (paired() || key.length != 16) throw new IllegalStateException();
+        invitation = key;
+        expires = android.os.SystemClock.elapsedRealtime() + 5000;
+    }
+
+    synchronized String discoveryTag() throws java.security.GeneralSecurityException {
+        if (!paired()) return "";
+        byte[] tag = new byte[48];
+        RANDOM.nextBytes(tag);
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(token, "HmacSHA256"));
+        mac.update("ynoTV discovery v2".getBytes(StandardCharsets.US_ASCII));
+        mac.update(tag, 0, 16);
+        System.arraycopy(mac.doFinal(), 0, tag, 16, 32);
+        return Base64.encodeToString(tag, Base64.NO_WRAP | Base64.NO_PADDING | Base64.URL_SAFE);
     }
 
     synchronized void cancel() { invitation = null; }

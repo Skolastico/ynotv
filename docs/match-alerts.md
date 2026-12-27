@@ -10,6 +10,7 @@ The selection is local to the device and persists across app restarts. Sending a
 
 ## What to expect
 
+- Match alerts show both team crests alongside the score. Initials appear while an image loads or if it is unavailable. The score appears immediately. Events without two competitors use their title.
 - The app starts checking shortly before the scheduled start, or immediately for a live game. With no selections the alert service has no timer and makes no requests.
 - In play, the service checks the ESPN scoreboard about 15 seconds after the previous check completes. It groups games by league and the US Eastern date of kickoff. This can differ from the viewer's date after midnight.
 - The first available score is a baseline. Subsequent changes can report goals, point changes, corrections, game start, breaks, period changes, resumption and the final result. Exact coverage depends on the competition. A final result takes precedence over a simultaneous score change.

@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.os.Bundle;
 import android.os.Looper;
 import android.view.KeyEvent;
@@ -13,6 +15,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.TextView;
 
@@ -29,6 +32,7 @@ import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowDialog;
 
 import java.io.File;
+import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
@@ -50,6 +54,10 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 
 import okhttp3.HttpUrl;
+import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -429,9 +437,11 @@ public class TvIntegrationTest {
             a.findViewById(R.id.sports_back).performClick();
             ListView channels = a.findViewById(R.id.channels);
             channels.performItemClick(channels.getChildAt(0), 0, 0);
-            TextView notice = a.findViewById(R.id.game_alert);
+            GameNotice notice = a.findViewById(R.id.game_alert);
             waitFor("New goal", notice::isShown);
-            assertTrue(notice.getText().toString().contains("2 – 1"));
+            assertEquals("2 – 1", ((TextView) notice.findViewById(R.id.notice_score)).getText().toString());
+            UniversalLayoutTest.render(a, 360, 760, "phone-game-alert");
+            assertTrue(notice.getWidth() <= 332);
             assertTrue(a.watching());
             a.exit();
         }
@@ -452,10 +462,14 @@ public class TvIntegrationTest {
             follow.performClick();
             a.findViewById(R.id.sports_back).performClick();
             a.watch(0);
-            TextView notice = a.findViewById(R.id.game_alert);
+            GameNotice notice = a.findViewById(R.id.game_alert);
             waitFor("New goal", notice::isShown);
-            assertTrue(notice.getText().toString().contains("Goal · Sporting Hills"));
-            assertTrue(notice.getText().toString().contains("2 – 1"));
+            assertTrue(notice.getContentDescription().toString().contains("Goal · Sporting Hills"));
+            assertEquals("2 – 1", ((TextView) notice.findViewById(R.id.notice_score)).getText().toString());
+            View home = notice.findViewById(R.id.notice_home_crest);
+            View away = notice.findViewById(R.id.notice_away_crest);
+            assertEquals("SH", ((TextView) home.findViewById(R.id.crest_initials)).getText().toString());
+            assertEquals("E", ((TextView) away.findViewById(R.id.crest_initials)).getText().toString());
             assertFalse(notice.isFocusable());
             assertTrue(((PlayerHost) a.findViewById(R.id.player)).playback.active());
             LayoutTest.render(a.findViewById(android.R.id.content), "game-alert");
@@ -469,6 +483,124 @@ public class TvIntegrationTest {
             shadowOf(Looper.getMainLooper()).idle();
             assertFalse(notice.isShown());
             assertEquals("[]", a.getSharedPreferences("sports", Context.MODE_PRIVATE).getString("followed_games_v1", ""));
+        }
+    }
+
+    @Test public void addressShownBeforePairingAndOfflineHelpReplacesIt() throws Exception {
+        try (var controller = start()) {
+            TestActivity a = controller.get();
+            waitForWelcome(a);
+            View preview = DesktopLink.identity(a, "192.168.10.24", null);
+            assertEquals("192.168.10.24", ((TextView) preview.findViewById(R.id.pc_ip)).getText().toString());
+            assertEquals(View.GONE, preview.findViewById(R.id.pc_invitation).getVisibility());
+            AlertDialog menu = new AlertDialog.Builder(a).setCustomTitle(preview)
+                    .setItems(new String[]{a.getString(R.string.pc_pair)}, null)
+                    .setNegativeButton(R.string.close, null).show();
+            dialogScreen(a, menu, "pc-address", 520);
+            menu.dismiss();
+            try (java.net.Socket socket = new java.net.Socket()) {
+                AlertDialog invitation = DesktopLink.confirmation(a, "192.168.10.24", "04827", new Pairing(socket));
+                dialogScreen(a, invitation, "pc-invitation", 520);
+                invitation.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                assertTrue(invitation.isShowing());
+                assertFalse(invitation.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+                assertFalse(socket.isClosed());
+                invitation.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                assertTrue(socket.isClosed());
+            }
+            View offline = DesktopLink.identity(a, null, null);
+            assertEquals(View.GONE, offline.findViewById(R.id.pc_ip).getVisibility());
+            assertEquals(View.VISIBLE, offline.findViewById(R.id.pc_help).getVisibility());
+            assertNotNull(GameNotice.imageUrl("https://a.espncdn.com/i/test.png"));
+            assertNull(GameNotice.imageUrl("http://a.espncdn.com/i/test.png"));
+            assertNull(GameNotice.imageUrl("https://notespncdn.com/i/test.png"));
+            assertNull(GameNotice.imageUrl("https://localhost/i/test.png"));
+            assertNull(GameNotice.imageUrl("https://a.espncdn.com:8080/test.png"));
+        }
+    }
+
+    private static byte[] testCrest(int color) {
+        Bitmap pixels = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(pixels);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(color);
+        Path shield = new Path();
+        shield.moveTo(24, 20);
+        shield.lineTo(232, 20);
+        shield.lineTo(232, 140);
+        shield.quadTo(232, 204, 128, 244);
+        shield.quadTo(24, 204, 24, 140);
+        shield.close();
+        canvas.drawPath(shield, paint);
+        paint.setColor(0xffffffff);
+        canvas.drawRect(76, 64, 180, 90, paint);
+        canvas.drawRect(76, 114, 180, 140, paint);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        assertTrue(pixels.compress(Bitmap.CompressFormat.PNG, 100, out));
+        return out.toByteArray();
+    }
+
+    @Test public void bothCrestsLoadAndAreReleasedWithoutASecondFetch() throws Exception {
+        try (var controller = start()) {
+            TestActivity a = controller.get();
+            waitForWelcome(a);
+            String fixture = """
+                    {"events":[{"id":"test","date":"2026-12-27T15:00Z","status":{"type":{"state":"in"}},
+                    "competitors":[
+                    {"homeAway":"away","team":{"displayName":"Eastside","abbreviation":"EAS",
+                      "logo":"https://a.espncdn.com/test/east.png"},"score":1},
+                    {"homeAway":"home","team":{"displayName":"Sporting Hills","abbreviation":"SPH",
+                      "logo":"https://a.espncdn.com/test/hills.png"},"score":2}]}]}
+                    """;
+            SportsEvent event;
+            try (var reader = new com.google.gson.stream.JsonReader(new java.io.StringReader(fixture))) {
+                event = SportsEvent.parse(reader, League.ALL.get(0)).get(0);
+            }
+            AtomicInteger requests = new AtomicInteger();
+            GameNotice notice = a.findViewById(R.id.game_alert);
+            byte[] green = testCrest(0xff128653), red = testCrest(0xffc02e48);
+            notice.images = new OkHttpClient.Builder().addInterceptor(chain -> {
+                requests.incrementAndGet();
+                boolean hills = chain.request().url().encodedPath().endsWith("hills.png");
+                return new Response.Builder().request(chain.request()).code(200).message("OK")
+                        .protocol(Protocol.HTTP_1_1).body(ResponseBody.create(hills ? green : red, null)).build();
+            }).build();
+            View home = notice.findViewById(R.id.notice_home_crest);
+            View away = notice.findViewById(R.id.notice_away_crest);
+            ImageView first = home.findViewById(R.id.crest_image);
+            ImageView second = away.findViewById(R.id.crest_image);
+            notice.show("Goal · Sporting Hills", event);
+            waitFor("Both images", () -> first.getDrawable() != null && second.getDrawable() != null);
+            assertEquals("SPH", ((TextView) notice.findViewById(R.id.notice_home)).getText().toString());
+            assertEquals("", ((TextView) home.findViewById(R.id.crest_initials)).getText().toString());
+            assertTrue(((android.graphics.drawable.BitmapDrawable) first.getDrawable()).getBitmap().getWidth() <= 160);
+            LayoutTest.render(a.findViewById(android.R.id.content), "game-crests");
+            notice.hide();
+            assertNull(first.getDrawable());
+            assertNull(second.getDrawable());
+            notice.show("Final", event);
+            assertNotNull(first.getDrawable());
+            assertNotNull(second.getDrawable());
+            assertEquals(2, requests.get());
+            notice.hide();
+        }
+    }
+
+    @Test @Config(qualifiers="sw320dp-w320dp-h640dp-port-mdpi")
+    public void pairingCodeFitsSmallPhone() throws Exception {
+        try (var controller = start()) {
+            TestActivity a = controller.get();
+            waitForWelcome(a);
+            String code = "04827";
+            View panel = DesktopLink.identity(a, "192.168.100.200", code);
+            panel.measure(View.MeasureSpec.makeMeasureSpec(284, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(430, View.MeasureSpec.AT_MOST));
+            panel.layout(0, 0, panel.getMeasuredWidth(), panel.getMeasuredHeight());
+            TextView invitation = panel.findViewById(R.id.pc_invitation);
+            assertEquals(code, invitation.getText().toString());
+            assertEquals(1, invitation.getLineCount());
+            assertEquals(1, ((TextView) panel.findViewById(R.id.pc_ip)).getLineCount());
         }
     }
 

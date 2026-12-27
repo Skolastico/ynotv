@@ -1,5 +1,17 @@
 <resources>
     <color name="screen_background">#080F1D</color>
+    <style name="NoticeTeam">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">7dp</item>
+        <item name="android:layout_marginEnd">7dp</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">#F9FBFF</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:ellipsize">end</item>
+    </style>
     <style name="Theme.YnoTV" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/screen_background</item>
         <item name="android:colorAccent">#78D9FF</item>

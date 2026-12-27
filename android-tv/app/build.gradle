@@ -10,8 +10,8 @@ android {
         applicationId 'pt.ynotv.tv'
         minSdk 23
         targetSdk 36
-        versionCode 8
-        versionName '2.7.0'
+        versionCode 9
+        versionName '2.8.0'
     }
 
     buildFeatures { buildConfig true }

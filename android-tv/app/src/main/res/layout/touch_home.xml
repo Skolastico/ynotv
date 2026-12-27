@@ -57,9 +57,7 @@
         android:layout="@layout/touch_sports" android:inflatedId="@id/calendar_screen"/>
     <pt.ynotv.tv.PlayerHost android:id="@id/player" android:layout_width="match_parent" android:layout_height="match_parent"
         android:background="#000000" android:visibility="gone"/>
-    <TextView android:id="@id/game_alert" android:layout_width="wrap_content" android:maxWidth="410dp"
-        android:layout_height="wrap_content" android:layout_gravity="top|center_horizontal" android:layout_margin="14dp"
-        android:padding="14dp" android:maxLines="4" android:ellipsize="end" android:background="@drawable/game_notice"
-        android:textColor="#F5F8FF" android:textSize="16sp" android:textStyle="bold"
-        android:accessibilityLiveRegion="polite" android:visibility="gone"/>
+    <include layout="@layout/game_alert" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_gravity="top|center_horizontal"
+        android:layout_margin="14dp"/>
 </FrameLayout>

@@ -22,7 +22,14 @@ export interface GameNotice {
   scorer?: string;
   period?: number;
   clock?: string;
+  matchup?: {
+    away: NoticeTeam;
+    home: NoticeTeam;
+    score?: string;
+  };
 }
+
+export type NoticeTeam = Pick<SportsEvent['homeTeam'], 'name' | 'shortName' | 'logo'>;
 
 export const gameKey = (game: Pick<FollowedGame, 'league' | 'id'>) => game.league + '/' + game.id;
 export const expires = (game: FollowedGame) => game.start + 24 * 60 * 60_000;
@@ -55,6 +62,10 @@ export function compareGame(prev: FollowedGame, event: SportsEvent): {
   const notice = (kind: AlertKind): GameNotice => ({
     key: gameKey(prev), kind, league: event.league.name,
     title: full ? name(event.awayTeam) + '  ' + event.awayScore + ' – ' + event.homeScore + '  ' + name(event.homeTeam) : game.title,
+    matchup: event.homeTeam.name && event.awayTeam.name && event.homeTeam.id !== event.awayTeam.id ? {
+      away: event.awayTeam, home: event.homeTeam,
+      score: full ? event.awayScore + ' – ' + event.homeScore : undefined,
+    } : undefined,
     period: game.period, clock: game.live ? event.timeElapsed : undefined,
   });
   if (terminal) return { notice: notice(event.status as AlertKind) };

@@ -52,6 +52,17 @@ describe('game alerts', () => {
     expect(compareGame(first, fixture({ id: '55', homeScore: 8 })).notice).toBeUndefined();
   });
 
+  it('keeps crests, names and scores on the same side, without persisting image URLs', () => {
+    const first = followGame(fixture());
+    const awayTeam = { id: 'a', name: 'Blue City', shortName: 'BC', logo: 'https://a.espncdn.com/blue.png' };
+    const homeTeam = { id: 'h', name: 'Green', logo: 'https://a.espncdn.com/green.png' };
+    const next = compareGame(first, fixture({ awayTeam, homeTeam, awayScore: 2, homeScore: 1 }));
+    expect(next.notice?.matchup).toEqual({ away: awayTeam, home: homeTeam, score: '2 – 1' });
+    expect(JSON.stringify(next.game)).not.toContain('espncdn');
+    const cancelled = compareGame(first, fixture({ status: 'cancelled', awayScore: undefined }));
+    expect(cancelled.notice?.matchup?.score).toBeUndefined();
+  });
+
   it('groups points between updates and distinguishes breaks, periods, start and final score', () => {
     const base = followGame(fixture());
     const change = fixture({ league: { id: 'nba', name: 'NBA', sport: 'basketball' }, awayScore: 3 });

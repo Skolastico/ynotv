@@ -14,18 +14,20 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 // --hidden compares fully hidden controls and then checks their current
 // timeshift position when re-opened. With two builds it alternates ABBA.
 const hidden = process.argv.includes('--hidden');
+const pairing = process.argv.includes('--pairing');
 const alerts = process.argv.includes('--alerts');
 // Optional Windows sampling of the test browser's GPU process. Video decoding
 // is measured separately by bench-player-windows.py.
 const gpu = process.argv.includes('--gpu');
-const dirs = process.argv.slice(2).filter(arg => !['--hidden', '--gpu', '--alerts'].includes(arg));
+const dirs = process.argv.slice(2).filter(arg => !['--hidden', '--gpu', '--alerts', '--pairing'].includes(arg));
 assert.ok(dirs.length === 1 || dirs.length === 2, 'Expected one or two dist directories');
 const mock = readFileSync('packages/ui/public/tauri-mock.js', 'utf8')
   .replace('let rows = channels;', "if (sql.includes('like')) return channels; let rows = channels;")
   .replace('stream_id: String(10000 + i),',
     'stream_id: String(10000 + i), direct_url: "http://example.test/" + i + ".ts", enabled: 1,');
 
-function installPlayer() {
+function installPlayer(pairing) {
+  if (pairing) Object.defineProperty(navigator, 'platform', { value: 'Win32' });
   document.addEventListener('readystatechange', () => {
     if (document.readyState !== 'interactive') return;
     const ipc = window.__TAURI_INTERNALS__;
@@ -45,6 +47,31 @@ function installPlayer() {
     ipc.invoke = async (cmd, args) => {
       if (cmd === 'plugin:event|listen') { listeners.set(++next, args); return next; }
       if (cmd === 'plugin:event|unlisten') { listeners.delete(args.eventId); return; }
+      if (pairing && cmd === 'tv_accounts') {
+        window.tvCalls ||= [];
+        window.tvCalls.push(args);
+        if (args.action === 'discover') return { host: window.tv?.host, devices: [
+          { kind: 'tv', name: 'Living Room', host: '192.168.10.24' },
+          { kind: 'phone', name: 'Pixel 9', host: '192.168.10.13' },
+          { kind: 'tablet', name: 'Galaxy Tab', host: '192.168.10.42' },
+          { kind: 'phone', name: 'Pixel 8', host: '192.168.10.43', paired: true },
+        ] };
+        if (args.action === 'begin') {
+          window.approved = false;
+          window.destination = args.host;
+          return { session: 'nonce', digits: '04827' };
+        }
+        if (args.action === 'approve') window.approved = true;
+        if (args.action === 'wait' || args.action === 'approve') {
+          if (window.refused) { window.refused = false; throw 'expired'; }
+          if (!window.approved || !window.androidAccepted) return { session: 'nonce', approved: window.approved };
+          window.tv = { host: window.destination, automatic: [], delivered: [], pending: [] };
+        }
+        if (args.action === 'send') window.tv.delivered.push(args.id);
+        if (args.action === 'auto') window.tv.automatic = args.enabled ? [args.id] : [];
+        if (args.action === 'forget') window.tv = {};
+        return window.tv || {};
+      }
       if (cmd === 'init_mpv') {
         window.initAt = performance.now();
         window.emitPlayer('mpv-ready', true);
@@ -176,6 +203,67 @@ async function startGpuMeasurement() {
   };
 }
 
+async function checkPairing(page) {
+  await page.locator('button[title="Settings"]').first().dispatchEvent('click');
+  await page.locator('.settings-body').first().waitFor();
+  if (!(await page.locator('.sources-tab-content').count())) {
+    await page.getByText('Sources', { exact: true }).first().click();
+  }
+  const sources = page.locator('.sources-tab-content');
+  const tab = sources.getByText('Android', { exact: true }).first();
+  if (await tab.isVisible()) await tab.click();
+  else await sources.locator('.settings-subtabs select').selectOption({ label: 'Android' });
+
+  const panel = page.locator('.tv-accounts');
+  const button = text => panel.getByRole('button', { name: text, exact: true });
+  const choose = button('Pair');
+  const confirm = button('Digits match');
+  const automatic = panel.locator('input[type="checkbox"]').first();
+  await choose.first().waitFor();
+  assert.equal(await choose.count(), 3);
+  assert.equal(await panel.locator('input').count(), 0);
+  for (const text of ['Android TV', 'Phone', 'Tablet', 'Already paired']) {
+    assert.ok((await panel.innerText()).includes(text));
+  }
+  await choose.nth(1).click();
+  assert.equal(await panel.locator('output').innerText(), '04827');
+  await confirm.click();
+  await panel.getByText('Waiting for confirmation on Android…').waitFor();
+  assert.equal(await automatic.count(), 0);
+  await button('Cancel').click();
+
+  await choose.nth(2).click();
+  await confirm.waitFor();
+  await page.evaluate(() => { window.refused = true; });
+  await panel.getByText(/Pairing declined/).waitFor({ timeout: 5000 });
+  await button('Enter IP manually').click();
+  await panel.locator('input').fill('192.168.10.2');
+  await panel.locator('[type="submit"]').click();
+  await button('Cancel').click();
+
+  await choose.first().click();
+  await confirm.click();
+  await page.evaluate(() => { window.androidAccepted = true; });
+  await automatic.waitFor();
+  assert.equal(await automatic.isChecked(), false);
+  assert.deepEqual(await page.evaluate(() => window.tvCalls.filter(x => x.action === 'begin').map(x => x.host)),
+    ['192.168.10.13', '192.168.10.42', '192.168.10.2', '192.168.10.24']);
+  await panel.getByText('Send now', { exact: true }).first().click();
+  await automatic.check();
+  await automatic.uncheck();
+  await button('Forget device').first().click();
+  await panel.locator('.tv-forget .add-btn').click();
+  // Android already accepted when the PC user confirms.
+  await choose.nth(2).click();
+  await confirm.click();
+  await automatic.waitFor();
+  const calls = await page.evaluate(() => window.tvCalls);
+  assert.deepEqual(calls.map(x => x.action).filter(x => ['send', 'auto', 'forget'].includes(x)),
+    ['send', 'auto', 'auto', 'forget']);
+  assert.ok(calls.every(x => !('code' in x) && !('digits' in x)));
+  console.log('Discovery list, manual fallback, cancel, decline, both confirmation orders and sending passed');
+}
+
 async function sample(dir, playback) {
   const dist = path.resolve(dir);
   const page = await browser.newPage({
@@ -189,6 +277,11 @@ async function sample(dir, playback) {
   try {
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
+      if (alerts && url.hostname === 'a.espncdn.com' && /^\/i\/teamlogos\/nba\/500\/[12]\.png$/.test(url.pathname)) {
+        const color = url.pathname.endsWith('/1.png') ? '#128653' : '#c02e48';
+        return route.fulfill({ contentType: 'image/svg+xml', body:
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="${color}" d="M3 3h26v14q0 8-13 14Q3 25 3 17Z"/><path stroke="white" stroke-width="3" d="M10 10h12m-12 6h12m-12 6h8"/></svg>` });
+      }
       if (alerts && url.hostname === 'site.web.api.espn.com') {
         const events = url.pathname.endsWith('/nba/scoreboard') ? [{
           id: '4455', name: 'Boston at Chicago', date,
@@ -208,7 +301,7 @@ async function sample(dir, playback) {
       return route.fulfill({ path: file });
     });
     await page.addInitScript({ content: mock });
-    await page.addInitScript(installPlayer);
+    await page.addInitScript(installPlayer, pairing);
     await page.goto('https://desktop.test/index.html?ui=v3&theme=dark', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.readyAt && window.initAt);
     const times = await page.evaluate(() => [Math.round(window.readyAt), Math.round(window.initAt)]);
@@ -216,6 +309,11 @@ async function sample(dir, playback) {
     if (!playback) return times;
     await page.locator('.whats-new-close').first().click();
     await page.waitForTimeout(500);
+    if (pairing) {
+      await checkPairing(page);
+      assert.deepEqual(errors, []);
+      return;
+    }
     const input = page.locator('.title-bar-search-input').first();
     await input.fill('Channel');
     await input.press('Enter');
@@ -250,9 +348,17 @@ async function sample(dir, playback) {
         await page.locator('.app.active-view-none').waitFor({ state: 'attached' });
         score = 58;
         await page.locator('.match-notice').waitFor({ timeout: 21000 });
-        assert.match(await page.locator('.match-notice-result').innerText(), /BOS\s+60 – 58\s+CHI/);
+        const result = page.locator('.match-notice-result');
+        assert.deepEqual(await result.locator('bdi').allTextContents(), ['BOS', 'CHI']);
+        assert.equal(await result.locator('strong').innerText(), '60 – 58');
+        await page.waitForFunction(() => document.querySelectorAll('.match-crest img').length === 2 &&
+          [...document.querySelectorAll('.match-crest img')].every(image => image.naturalWidth > 0));
+        assert.deepEqual(await result.locator('img').evaluateAll(images => images.map(i => i.src.split('/').pop())), ['1.png', '2.png']);
         assert.equal(await page.evaluate(() => window.calls.filter(c => c.cmd === 'mpv_load').length), 1);
         await capture('alert');
+        await result.locator('img').first().dispatchEvent('error');
+        await result.locator('.match-crest').first().filter({ hasText: /^B$/ }).waitFor();
+        assert.equal(await result.locator('img').count(), 1);
         await page.locator('.match-notice button').click();
         await page.mouse.move(600, 17);
         await sports.dispatchEvent('click');

@@ -1,0 +1,28 @@
+<pt.ynotv.tv.GameNotice xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/game_alert" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:visibility="gone" android:padding="14dp"
+    android:accessibilityLiveRegion="polite" android:background="@drawable/game_notice">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical">
+        <TextView android:id="@+id/notice_event" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:textSize="15sp" android:textStyle="bold"
+            android:textColor="#70EFD1" android:maxLines="2" android:ellipsize="end"/>
+        <TextView android:id="@+id/notice_league" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginStart="8dp" android:maxWidth="132dp"
+            android:textSize="13sp" android:textColor="#C3CEDB" android:maxLines="1" android:ellipsize="end"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/notice_teams" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginTop="9dp"
+        android:layoutDirection="ltr" android:gravity="center_vertical">
+        <include android:id="@+id/notice_home_crest" layout="@layout/notice_crest"/>
+        <TextView android:id="@+id/notice_home" style="@style/NoticeTeam" android:gravity="start"/>
+        <TextView android:id="@+id/notice_score" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:textSize="22sp" android:textStyle="bold"
+            android:textColor="#F9FBFF" android:maxLines="1" android:textDirection="ltr"/>
+        <TextView android:id="@+id/notice_away" style="@style/NoticeTeam" android:gravity="end"/>
+        <include android:id="@+id/notice_away_crest" layout="@layout/notice_crest"/>
+    </LinearLayout>
+    <TextView android:id="@+id/notice_title" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="#F9FBFF"
+        android:textSize="17sp" android:textStyle="bold" android:maxLines="2" android:ellipsize="end"/>
+</pt.ynotv.tv.GameNotice>
