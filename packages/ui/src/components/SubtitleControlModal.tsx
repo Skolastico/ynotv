@@ -27,6 +27,7 @@ import { useToastStore } from '../stores/toastStore';
 import { useSubtitleDebugStore } from '../stores/subtitleDebugStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { SubtitleDiagnosticsModal } from './SubtitleDiagnosticsModal';
+import { DialogSurface } from './common/DialogSurface';
 import { cleanTitleForSearch } from '../utils/cleanTitle';
 import { db } from '../db';
 import { fetchVodProviderTmdbId } from '../db/sync';
@@ -280,7 +281,7 @@ export function SubtitleControlModal({
   addonSubtitleLoading,
   onAddonSubtitleSelect,
 }: SubtitleControlModalProps) {
-  const { t } = useTranslation('subtitles');
+  const { t } = useTranslation(['subtitles', 'common']);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -401,16 +402,6 @@ export function SubtitleControlModal({
         `add-on-only languages=[${addonOnly.join(', ') || 'none'}]`
     );
   }, [isOpen, addonSubtitleTracks, tracks, jellyfinSubtitleTracks]);
-
-  // Close on Escape key
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
 
   const loadSettings = async (): Promise<{ key: string; osToken: string; prefProvider: string; defaultLanguage: string }> => {
     try {
@@ -1384,7 +1375,7 @@ export function SubtitleControlModal({
 
   return (
     <div className="subtitle-modal-overlay">
-      <div className="subtitle-modal">
+      <DialogSurface className="subtitle-modal" label={t('header')} onDismiss={onClose}>
         <div className="subtitle-modal-header">
           <div className="subtitle-modal-header-top">
             <h3>{t('header')}</h3>
@@ -1396,16 +1387,25 @@ export function SubtitleControlModal({
               >
                 {t('diagnostics')}
               </button>
-              <button className="subtitle-modal-close" onClick={onClose}>×</button>
+              <button className="subtitle-modal-close" aria-label={t('common:close')} onClick={onClose}>×</button>
             </div>
           </div>
           <div className="subtitle-header-search">
             <input
               type="text"
               placeholder={t('searchPlaceholder')}
+              aria-label={t('search')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+              onKeyDown={e => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Enter' && !searching && !e.repeat) handleSearch();
+                if (e.key === 'Escape' && searchQuery) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSearchQuery('');
+                }
+              }}
               className="subtitle-header-search-input"
             />
             <button
@@ -1417,7 +1417,7 @@ export function SubtitleControlModal({
             </button>
           </div>
           {searchError && (
-            <div className="subtitle-header-search-error">{searchError}</div>
+            <div className="subtitle-header-search-error" role="alert">{searchError}</div>
           )}
         </div>
 
@@ -1661,13 +1661,14 @@ export function SubtitleControlModal({
                 <button
                   type="button"
                   onClick={() => handleProviderChange('subsource')}
+                  aria-pressed={provider === 'subsource'}
                   style={{
                     padding: '3px 8px',
                     fontSize: '0.75rem',
                     borderRadius: '4px',
                     border: 'none',
                     background: provider === 'subsource' ? 'var(--accent-color, #e50914)' : 'transparent',
-                    color: '#fff',
+                    color: provider === 'subsource' ? 'var(--accent-contrast, #fff)' : 'var(--text-primary)',
                     cursor: 'pointer',
                     fontWeight: provider === 'subsource' ? 600 : 400
                   }}
@@ -1680,6 +1681,7 @@ export function SubtitleControlModal({
                     if (openSubtitlesToken) handleProviderChange('opensubtitles');
                   }}
                   disabled={!openSubtitlesToken}
+                  aria-pressed={provider === 'opensubtitles'}
                   title={!openSubtitlesToken ? t('loginRequiredTitle') : t('searchOpenSubtitles')}
                   style={{
                     padding: '3px 8px',
@@ -1687,7 +1689,7 @@ export function SubtitleControlModal({
                     borderRadius: '4px',
                     border: 'none',
                     background: provider === 'opensubtitles' ? 'var(--accent-color, #e50914)' : 'transparent',
-                    color: !openSubtitlesToken ? 'rgba(255,255,255,0.3)' : '#fff',
+                    color: provider === 'opensubtitles' ? 'var(--accent-contrast, #fff)' : 'var(--text-secondary)',
                     cursor: !openSubtitlesToken ? 'not-allowed' : 'pointer',
                     fontWeight: provider === 'opensubtitles' ? 600 : 400
                   }}
@@ -1988,6 +1990,7 @@ export function SubtitleControlModal({
                     <input
                       type="checkbox"
                       checked={subBackgroundEnabled}
+                      aria-label={t('background')}
                       onChange={(e) => handleBackgroundToggle(e.target.checked)}
                     />
                     <span className="subtitle-toggle-slider" />
@@ -2004,6 +2007,7 @@ export function SubtitleControlModal({
                       min="0"
                       max="100"
                       value={subBackgroundOpacity}
+                      aria-label={t('opacity')}
                       onChange={(e) => handleBackgroundOpacityChange(parseInt(e.target.value))}
                       style={{ width: '80px', margin: 0 }}
                     />
@@ -2016,7 +2020,7 @@ export function SubtitleControlModal({
             </div>
           </div>
         </div>
-      </div>
+      </DialogSurface>
       <SubtitleDiagnosticsModal isOpen={showDiagnostics} onClose={() => setShowDiagnostics(false)} />
     </div>
   );

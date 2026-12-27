@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { DialogSurface } from '../common/DialogSurface';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -62,7 +63,7 @@ function SortableQueueItem({
   onPlayItem: (index: number) => void;
   onRemove: (index: number) => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, attributes: { role: 'group' } });
 
   const sortableStyle: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -79,6 +80,11 @@ function SortableQueueItem({
       className={`playlist-queue-item ${index === currentIndex ? 'is-current' : ''} ${index === currentIndex + 1 ? 'is-next' : ''} ${isDragging ? 'dragging' : ''} ${dropEdge === 'before' ? 'drop-before' : ''} ${dropEdge === 'after' ? 'drop-after' : ''}`}
       {...attributes}
       {...listeners}
+      aria-label={item.title}
+      onKeyDown={(event) => {
+        // Only a focused row starts a keyboard drag. Its buttons keep Enter and Space.
+        if (event.target === event.currentTarget) listeners?.onKeyDown?.(event);
+      }}
     >
       <button
         type="button"
@@ -92,49 +98,34 @@ function SortableQueueItem({
           <div className="playlist-queue-item__poster playlist-queue-item__poster--placeholder">
             {item.title.charAt(0)}
           </div>
-        )}                    <div className="playlist-queue-item__details">
-                      <span className="playlist-queue-item__title">
-                        {item.title}
-                        {progress?.completed && (
-                          <span className="playlist-queue-item__watched" title={i18n.t('vod:watched')}>
-                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                            {i18n.t('vod:watched')}
-                          </span>
-                        )}
-                      </span>
-                      <span className="playlist-queue-item__sub">
-                        {item.itemType === 'movie' ? i18n.t('vod:movie') : i18n.t('vod:series')}
-                        {item.sourceName ? ` · ${item.sourceName}` : ''}
-                      </span>
-                      {progress && progress.percent > 0 && !progress.completed && (
-                        <div className="playlist-queue-item__progress" title={`${Math.round(progress.percent)}%`}>
-                          <div className="playlist-queue-item__progress-fill" style={{ width: `${progress.percent}%` }} />
-                        </div>
-                      )}
-                      {progress && progress.progressSeconds > 10 && !progress.completed && (
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          className="playlist-queue-item__resume"
-                          title={i18n.t('vod:resumeFrom', { time: formatSeconds(progress.progressSeconds) })}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onPlayItem(index);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              onPlayItem(index);
-                            }
-                          }}
-                        >
-                          {i18n.t('vod:resumeFrom', { time: formatSeconds(progress.progressSeconds) })}
-                        </span>
-                      )}
-                    </div>
+        )}
+        <div className="playlist-queue-item__details">
+          <span className="playlist-queue-item__title">
+            {item.title}
+            {progress?.completed && (
+              <span className="playlist-queue-item__watched" title={i18n.t('vod:watched')}>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                {i18n.t('vod:watched')}
+              </span>
+            )}
+          </span>
+          <span className="playlist-queue-item__sub">
+            {item.itemType === 'movie' ? i18n.t('vod:movie') : i18n.t('vod:series')}
+            {item.sourceName ? ` · ${item.sourceName}` : ''}
+          </span>
+          {progress && progress.percent > 0 && !progress.completed && (
+            <div className="playlist-queue-item__progress" title={`${Math.round(progress.percent)}%`}>
+              <div className="playlist-queue-item__progress-fill" style={{ width: `${progress.percent}%` }} />
+            </div>
+          )}
+          {progress && progress.progressSeconds > 10 && !progress.completed && (
+            <span className="playlist-queue-item__resume">
+              {i18n.t('vod:resumeFrom', { time: formatSeconds(progress.progressSeconds) })}
+            </span>
+          )}
+        </div>
         {index === currentIndex && (
           <span className="playlist-queue-item__now">{i18n.t('player:currentlyPlaying')}</span>
         )}
@@ -163,7 +154,12 @@ function SortableQueueItem({
               type="button"
               className="playlist-queue-item__icon-btn playlist-queue-item__remove"
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => onRemove(index)}
+              onClick={(event) => {
+                const row = event.currentTarget.closest('.playlist-queue-item');
+                (row?.nextElementSibling ?? row?.previousElementSibling)
+                  ?.querySelector<HTMLElement>('.playlist-queue-item__main')?.focus();
+                onRemove(index);
+              }}
               title={i18n.t('player:removeFromQueue')}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -200,15 +196,6 @@ export function PlaylistQueueModal({ isOpen, onClose, onPlayItem }: PlaylistQueu
   // Drag state for the insertion-line drop indicator.
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   const [overDragId, setOverDragId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
-  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -251,7 +238,18 @@ export function PlaylistQueueModal({ isOpen, onClose, onPlayItem }: PlaylistQueu
     // Reorder the live queue (the store keeps the playing item aligned), then
     // mirror it into the persisted playlist so the next session matches.
     if (activePlaylistId) {
-      useVodPlaylistStore.getState().reorderPlaylistItems(activePlaylistId, oldIndex, newIndex);
+      // A shuffled queue or an edited playlist can have different positions.
+      const store = useVodPlaylistStore.getState();
+      const saved = store.playlists.find(p => p.id === activePlaylistId)?.items;
+      if (saved) {
+        const from = saved.findIndex(item => item.id === active.id);
+        const target = saved.findIndex(item => item.id === over.id);
+        if (from >= 0 && target >= 0) {
+          const insertAfter = oldIndex < newIndex;
+          const destination = target - Number(from < target) + Number(insertAfter);
+          if (from !== destination) store.reorderPlaylistItems(activePlaylistId, from, destination);
+        }
+      }
     }
     moveItem(oldIndex, newIndex);
   };
@@ -270,8 +268,8 @@ export function PlaylistQueueModal({ isOpen, onClose, onPlayItem }: PlaylistQueu
   };
 
   return createPortal(
-    <div className="playlist-queue-overlay" onClick={onClose}>
-      <div className="playlist-queue-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="playlist-queue-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <DialogSurface className="playlist-queue-modal" label={i18n.t('player:playlistQueue')} onDismiss={onClose}>
         <div className="playlist-queue-modal__header">
           <h3 className="playlist-queue-modal__title">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -282,7 +280,9 @@ export function PlaylistQueueModal({ isOpen, onClose, onPlayItem }: PlaylistQueu
               <line x1="3" y1="12" x2="3.01" y2="12" />
               <line x1="3" y1="18" x2="3.01" y2="18" />
             </svg>
-            {activePlaylistName || i18n.t('player:playlistQueue')}
+            <span className="playlist-queue-modal__name" title={activePlaylistName ?? undefined}>
+              {activePlaylistName || i18n.t('player:playlistQueue')}
+            </span>
             <span className="playlist-queue-modal__count">{items.length}</span>
           </h3>
           {isShuffle && (
@@ -305,7 +305,10 @@ export function PlaylistQueueModal({ isOpen, onClose, onPlayItem }: PlaylistQueu
           </button>
         </div>
 
-        <div className="playlist-queue-modal__body">
+        <div className="playlist-queue-modal__body" onKeyDown={e => {
+          // Let dnd-kit cancel the drag before Escape can close the dialog.
+          if (activeDragId && (e.key === 'Escape' || e.key === 'Tab')) e.preventDefault();
+        }}>
           {items.length === 0 ? (
             <p className="playlist-queue-modal__empty">{i18n.t('vod:noContent')}</p>
           ) : (
@@ -351,7 +354,7 @@ export function PlaylistQueueModal({ isOpen, onClose, onPlayItem }: PlaylistQueu
         </div>
 
         <div className="playlist-queue-modal__footer">{i18n.t('player:clickToJump')}</div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

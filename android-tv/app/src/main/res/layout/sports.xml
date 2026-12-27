@@ -1,0 +1,58 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Column" android:layout_width="match_parent" android:orientation="vertical"
+    android:paddingLeft="38dp" android:paddingRight="38dp" android:paddingTop="22dp"
+    android:paddingBottom="18dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="46dp"
+        android:gravity="center_vertical" android:baselineAligned="false">
+        <Button android:id="@+id/sports_back" style="@style/Action" android:text="@string/back"
+            android:nextFocusDown="@+id/leagues"/>
+        <TextView style="@style/Label" android:text="@string/sports" android:textSize="24sp"
+            android:layout_marginStart="16dp" android:textStyle="bold" android:letterSpacing="-0.025"
+            android:layout_width="0dp" android:layout_weight="1"/>
+        <Button android:id="@+id/prev_day" style="@style/Action.Arrow" android:text="@string/previous"
+            android:contentDescription="@string/previous_day" android:layout_marginEnd="5dp"/>
+        <Button android:id="@+id/selected_date" style="@style/Action" android:layout_width="196dp"
+            android:contentDescription="@string/day_picker" android:maxLines="1"/>
+        <Button android:id="@+id/next_day" style="@style/Action.Arrow" android:text="@string/forward"
+            android:contentDescription="@string/next_day" android:layout_marginStart="5dp"/>
+        <Button android:id="@+id/today" style="@style/Action" android:text="@string/day_today"
+            android:layout_marginStart="12dp"/>
+        <Button android:id="@+id/refresh_sports" style="@style/Action" android:text="@string/refresh_sports"
+            android:layout_marginStart="8dp"/>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:layout_marginTop="17dp" android:baselineAligned="false">
+        <LinearLayout style="@style/Column" android:layout_width="226dp" android:layout_marginEnd="24dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="36dp"
+                android:gravity="center_vertical" android:baselineAligned="false">
+                <TextView style="@style/Label.Kicker" android:text="@string/leagues"
+                    android:layout_width="0dp" android:layout_weight="1"/>
+                <Button android:id="@+id/edit_leagues" style="@style/Action" android:text="@string/edit_leagues"
+                    android:textSize="14sp" android:layout_height="35dp" android:nextFocusUp="@id/sports_back"
+                    android:nextFocusDown="@id/leagues" android:contentDescription="@string/choose_leagues"/>
+            </LinearLayout>
+            <ListView android:id="@id/leagues" style="@style/Rows" android:nextFocusUp="@id/edit_leagues"
+                android:nextFocusRight="@+id/events"/>
+        </LinearLayout>
+        <LinearLayout style="@style/Column" android:layout_width="0dp" android:layout_weight="1">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="36dp"
+                android:gravity="center_vertical" android:baselineAligned="false">
+                <TextView android:id="@+id/event_heading" style="@style/Label.Kicker"
+                    android:layout_width="0dp" android:layout_weight="1"/>
+                <TextView android:id="@+id/event_local" style="@style/Label.Caption" android:textSize="13sp"/>
+            </LinearLayout>
+            <ListView android:id="@id/events" style="@style/Rows" android:nextFocusLeft="@id/leagues"
+                android:nextFocusUp="@id/selected_date"/>
+            <TextView android:id="@+id/events_empty" style="@style/Label.Caption" android:maxLines="3"
+                android:layout_marginTop="26dp" android:textSize="16sp" android:text="@string/sports_loading"/>
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="27dp" android:layout_marginTop="9dp"
+        android:gravity="center_vertical">
+        <ProgressBar android:id="@+id/sports_progress" style="?android:attr/progressBarStyleSmall"
+            android:layout_width="18dp" android:layout_height="18dp" android:layout_marginEnd="9dp"/>
+        <TextView android:id="@+id/sports_note" style="@style/Label.Caption"
+            android:layout_width="0dp" android:layout_weight="1"/>
+        <TextView style="@style/Label.Caption" android:text="@string/sports_credit" android:textSize="13sp"/>
+    </LinearLayout>
+</LinearLayout>

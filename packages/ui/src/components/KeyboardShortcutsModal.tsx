@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { DialogSurface } from './common/DialogSurface';
 import { createPortal } from 'react-dom';
 import i18n from '../i18n';
 import type { ShortcutsMap, ShortcutAction } from '../types/app';
@@ -9,6 +9,7 @@ interface KeyboardShortcutsModalProps {
     isOpen: boolean;
     onClose: () => void;
     shortcuts: ShortcutsMap;
+    jellyfinEnabled: boolean;
 }
 
 interface ShortcutDisplayItem {
@@ -42,6 +43,9 @@ const GROUPS: ShortcutGroup[] = [
         items: [
             { action: 'channelUp', label: 'Next Stream / Channel Up' },
             { action: 'channelDown', label: 'Previous Stream / Channel Down' },
+            { action: 'toggleStrem', label: 'Toggle Strem' },
+            { action: 'toggleNuvio', label: 'Toggle Nuvio' },
+            { action: 'toggleJellyfin', label: 'Toggle Jellyfin' },
             { action: 'focusSearch', label: 'Focus Search' },
             { action: 'close', label: 'Close / Back / Exit Fullscreen' }
         ]
@@ -73,30 +77,15 @@ const GROUPS: ShortcutGroup[] = [
     }
 ];
 
-export function KeyboardShortcutsModal({ isOpen, onClose, shortcuts }: KeyboardShortcutsModalProps) {
+export function KeyboardShortcutsModal({ isOpen, onClose, shortcuts, jellyfinEnabled }: KeyboardShortcutsModalProps) {
     const currentShortcuts = { ...DEFAULT_SHORTCUTS, ...shortcuts };
     const triggerKey = formatShortcutKey(currentShortcuts.toggleShortcutsOverlay || '/');
-
-    useEffect(() => {
-        if (!isOpen) return;
-
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                e.preventDefault();
-                e.stopPropagation();
-                onClose();
-            }
-        };
-
-        window.addEventListener('keydown', handleKeyDown, { capture: true });
-        return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-    }, [isOpen, onClose]);
 
     if (!isOpen) return null;
 
     return createPortal(
-        <div className="shortcuts-modal-overlay" onClick={onClose}>
-            <div className="shortcuts-modal-container" onClick={(e) => e.stopPropagation()}>
+        <div className="shortcuts-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+            <DialogSurface className="shortcuts-modal-container" label={i18n.t('settings:shortcuts.title')} onDismiss={onClose}>
                 <div className="shortcuts-modal-header">
                     <div className="shortcuts-title-wrapper">
                         <h2 className="shortcuts-modal-title">{i18n.t('settings:shortcuts.title')}</h2>
@@ -110,12 +99,13 @@ export function KeyboardShortcutsModal({ isOpen, onClose, shortcuts }: KeyboardS
                     </button>
                 </div>
 
-                <div className="shortcuts-modal-body">
+                <div className="shortcuts-modal-body" tabIndex={0}>
                     {GROUPS.map((group) => (
-                        <div key={group.title} className="shortcuts-column">
+                        <div key={group.title} className="shortcuts-column" data-group={group.title}>
                             <div className="shortcuts-group-title">{i18n.t(`settings:shortcuts.groups.${group.title}`, { defaultValue: group.title })}</div>
                             <div className="shortcuts-item-list">
                                 {group.items.map((item) => {
+                                    if (item.action === 'toggleJellyfin' && !jellyfinEnabled) return null;
                                     const rawKey = currentShortcuts[item.action];
                                     const formatted = formatShortcutKey(rawKey);
 
@@ -126,7 +116,7 @@ export function KeyboardShortcutsModal({ isOpen, onClose, shortcuts }: KeyboardS
                                                 {formatted ? (
                                                     <kbd className="shortcut-key-badge">{formatted}</kbd>
                                                 ) : (
-                                                    <span style={{ opacity: 0.4, fontSize: '0.8rem' }}>{i18n.t('settings:shortcuts.unbound')}</span>
+                                                    <span className="shortcut-unbound">{i18n.t('settings:shortcuts.unbound')}</span>
                                                 )}
                                             </div>
                                         </div>
@@ -140,14 +130,14 @@ export function KeyboardShortcutsModal({ isOpen, onClose, shortcuts }: KeyboardS
                 <div className="shortcuts-modal-footer">
                     <div className="shortcuts-footer-hint">
                         <span>{i18n.t('settings:shortcuts.press')}</span>
-                        <kbd className="shortcut-key-badge" style={{ fontSize: '0.7rem', padding: '2px 6px' }}>Esc</kbd>
+                        <kbd className="shortcut-key-badge">Esc</kbd>
                         <span>{i18n.t('settings:shortcuts.or')}</span>
-                        <kbd className="shortcut-key-badge" style={{ fontSize: '0.7rem', padding: '2px 6px' }}>{triggerKey}</kbd>
+                        <kbd className="shortcut-key-badge">{triggerKey}</kbd>
                         <span>{i18n.t('settings:shortcuts.toDismiss')}</span>
                     </div>
                     <div>{i18n.t('settings:shortcuts.configurableInSettings')}</div>
                 </div>
-            </div>
+            </DialogSurface>
         </div>,
         document.body
     );

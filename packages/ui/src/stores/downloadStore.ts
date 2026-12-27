@@ -338,7 +338,7 @@ export const useDownloadStore = create<DownloadState>()(
       clearCompleted: () => {
         set((state) => ({
           downloads: (state.downloads || []).filter(
-            (d) => d.status === 'downloading' || d.status === 'queued'
+            (d) => d.status === 'downloading' || d.status === 'queued' || d.status === 'paused'
           ),
         }));
       },

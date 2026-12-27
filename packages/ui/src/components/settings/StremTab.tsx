@@ -144,12 +144,14 @@ export function StremTab({
           <button
             className={`stremio-picker-btn ${stremioStreamPickerMode === 'modal' ? 'active' : ''}`}
             onClick={() => onStremioStreamPickerModeChange('modal')}
+            aria-pressed={stremioStreamPickerMode === 'modal'}
           >
             {i18n.t('settings:strem.showPicker')}
           </button>
           <button
             className={`stremio-picker-btn ${stremioStreamPickerMode === 'autoplay' ? 'active' : ''}`}
             onClick={() => onStremioStreamPickerModeChange('autoplay')}
+            aria-pressed={stremioStreamPickerMode === 'autoplay'}
           >
             {i18n.t('settings:strem.autoPlay')}
           </button>
@@ -165,6 +167,7 @@ export function StremTab({
           <input
             type="checkbox"
             checked={showHoverDetails}
+            aria-label={i18n.t('settings:strem.hoverDetails')}
             onChange={(e) => onShowHoverDetailsChange(e.target.checked)}
           />
           <span className="toggle-slider" />
@@ -189,6 +192,7 @@ export function StremTab({
             <input
               type="checkbox"
               checked={stremioCacheFetchResults}
+              aria-label={i18n.t('settings:strem.cacheResults')}
               onChange={(e) => onStremioCacheFetchResultsChange(e.target.checked)}
             />
             <span className="toggle-slider" />
@@ -207,6 +211,7 @@ export function StremTab({
               max="30"
               step="1"
               value={stremioCacheFetchTimeout}
+              aria-label={i18n.t('settings:strem.cacheExpiration', { minutes: stremioCacheFetchTimeout })}
               onChange={(e) => onStremioCacheFetchTimeoutChange(Number(e.target.value))}
               style={{
                 width: '120px',
@@ -233,6 +238,7 @@ export function StremTab({
           <input
             type="checkbox"
             checked={showStremioStreamBadges}
+            aria-label={i18n.t('settings:strem.enableBadgesLabel')}
             onChange={(e) => onShowStremioStreamBadgesChange(e.target.checked)}
           />
           <span className="toggle-slider" />
@@ -250,6 +256,7 @@ export function StremTab({
               <input
                 type="checkbox"
                 checked={showFileSizeBadges}
+                aria-label={i18n.t('settings:strem.fileSizeBadges')}
                 onChange={(e) => onShowFileSizeBadgesChange(e.target.checked)}
               />
               <span className="toggle-slider" />
@@ -263,6 +270,7 @@ export function StremTab({
             </div>
             <select
               value={streamBadgePlacement}
+              aria-label={i18n.t('settings:strem.badgePosition')}
               onChange={(e) => onStreamBadgePlacementChange(e.target.value as 'top' | 'bottom')}
               style={{
                 background: 'var(--surface-color)',
@@ -291,6 +299,8 @@ export function StremTab({
               max="180"
               step="5"
               value={stremioBadgeSize}
+              aria-label={i18n.t('settings:strem.badgeScale', { percent: stremioBadgeSize })}
+              aria-valuetext={`${stremioBadgeSize}%`}
               onChange={(e) => onStremioBadgeSizeChange(Number(e.target.value))}
               style={{
                 flex: 1,
@@ -335,6 +345,7 @@ export function StremTab({
         <input
           type="text"
           placeholder={i18n.t('settings:strem.badgeUrlPlaceholder')}
+          aria-label={i18n.t('settings:strem.badgeUrlPlaceholder')}
           value={badgeUrl}
           onChange={(e) => setBadgeUrl(e.target.value)}
           style={{
@@ -353,6 +364,7 @@ export function StremTab({
 
         <textarea
           placeholder={i18n.t('settings:strem.badgePastePlaceholder')}
+          aria-label={i18n.t('settings:strem.badgePastePlaceholder')}
           value={badgePaste}
           onChange={(e) => setBadgePaste(e.target.value)}
           rows={3}

@@ -1,19 +1,3 @@
-.stremio-modal-backdrop {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  background: var(--glass-overlay-bg, rgba(0, 0, 0, 0.75));
-  backdrop-filter: var(--glass-overlay-filter, blur(8px));
-  -webkit-backdrop-filter: var(--glass-overlay-filter, blur(8px));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  animation: stremio-fade-in 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
 .stremio-account-modal {
   width: 100%;
   max-width: 480px;
@@ -25,11 +9,6 @@
   box-shadow: var(--glass-modal-shadow, 0 24px 48px rgba(0, 0, 0, 0.5));
   overflow: hidden;
   animation: stremio-slide-up 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes stremio-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
 }
 
 @keyframes stremio-slide-up {
@@ -53,6 +32,7 @@
 }
 
 .stremio-modal-close {
+  flex-shrink: 0;
   background: transparent;
   border: none;
   color: var(--text-secondary, #9ca3af);
@@ -63,7 +43,7 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s;
 }
 
 .stremio-modal-close:hover {
@@ -95,9 +75,9 @@
 }
 
 .stremio-form-error {
-  background: rgba(ef, 44, 44, 0.1);
+  background: rgba(239, 68, 68, 0.1);
   border: 1px solid rgba(239, 68, 68, 0.2);
-  color: #f87171;
+  color: color-mix(in srgb, var(--status-error, #ef4444) 60%, var(--text-primary));
   padding: 12px 16px;
   border-radius: 8px;
   font-size: 0.85rem;
@@ -118,12 +98,12 @@
 
 .stremio-input-group input {
   background: var(--bg-tertiary, #1c1c24);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--surface-border);
   color: var(--text-primary, #ffffff);
   padding: 12px 16px;
   border-radius: 8px;
   font-size: 0.95rem;
-  transition: all 0.2s;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s;
 }
 
 .stremio-input-group input:focus {
@@ -133,20 +113,20 @@
 }
 
 .stremio-login-btn {
-  background: var(--accent-primary, #7b61ff);
-  color: #ffffff;
+  background: var(--accent-primary);
+  color: var(--bg-secondary);
   border: none;
   padding: 14px;
   border-radius: 8px;
   font-size: 0.95rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s;
   margin-top: 8px;
 }
 
 .stremio-login-btn:hover {
-  background: var(--accent-hover, #674df0);
+  background: color-mix(in srgb, var(--accent-primary), var(--text-primary) 12%);
 }
 
 .stremio-login-btn:disabled {
@@ -156,8 +136,8 @@
 
 .stremio-login-disclaimer {
   margin: 14px 0 0 0;
-  font-size: 0.7rem;
-  color: rgba(255, 255, 255, 0.35);
+  font-size: 0.78rem;
+  color: var(--text-secondary);
   line-height: 1.5;
   text-align: center;
 }
@@ -210,7 +190,7 @@
 
 .stremio-status-badge {
   align-self: flex-start;
-  font-size: 0.7rem;
+  font-size: 0.78rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -274,9 +254,19 @@
 }
 
 .stremio-switch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
   opacity: 0;
-  width: 0;
-  height: 0;
+  z-index: 1;
+}
+
+.stremio-switch input:focus-visible + .stremio-slider {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 3px;
 }
 
 .stremio-slider {
@@ -287,7 +277,7 @@
   right: 0;
   bottom: 0;
   background-color: var(--bg-tertiary, #1c1c24);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--surface-border);
   transition: .2s;
   border-radius: 24px;
 }
@@ -342,14 +332,14 @@
 .stremio-sync-now-btn {
   flex: 2;
   background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--surface-border);
   color: var(--text-primary, #ffffff);
   padding: 12px;
   border-radius: 8px;
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s;
 }
 
 .stremio-sync-now-btn:hover {
@@ -372,7 +362,7 @@
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s;
 }
 
 .stremio-logout-btn:hover {
@@ -391,7 +381,7 @@
   gap: 10px;
   background: rgba(245, 158, 11, 0.08);
   border: 1px solid rgba(245, 158, 11, 0.2);
-  color: #fbbf24;
+  color: color-mix(in srgb, var(--status-warning, #f59e0b) 46%, var(--text-primary));
   padding: 12px 14px;
   border-radius: 8px;
   font-size: 0.82rem;
@@ -403,4 +393,23 @@
   height: 18px;
   flex-shrink: 0;
   margin-top: 2px;
+}
+
+@container catalog-dialog (width < 400px) {
+  .stremio-modal-header h2 {
+    font-size: 1rem;
+  }
+
+  .stremio-login-form, .stremio-toggle-row {
+    gap: 12px;
+  }
+
+  .stremio-input-group input {
+    min-width: 0;
+    padding: 8px 10px;
+  }
+
+  .stremio-sync-actions {
+    flex-wrap: wrap;
+  }
 }

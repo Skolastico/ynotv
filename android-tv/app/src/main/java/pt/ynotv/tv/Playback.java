@@ -1,0 +1,428 @@
+package pt.ynotv.tv;
+
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.annotation.OptIn;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.util.Log;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.HttpDataSource;
+import androidx.media3.datasource.okhttp.OkHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.ui.PlayerView;
+
+import java.util.Collections;
+import java.util.Locale;
+import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.ConnectionPool;
+import okhttp3.OkHttpClient;
+
+import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+
+/** Full-screen player owned by the activity. All entry points run on the main thread. */
+@OptIn(markerClass = UnstableApi.class)
+public final class Playback {
+    public interface Events {
+        void skip(int direction);
+        void exit();
+        void ready(Channel channel);
+        String subtitle(Channel channel);
+    }
+
+    private final Activity activity;
+    private final FrameLayout container;
+    private final Events events;
+    private ExoPlayer player;
+    private PlayerView view;
+    private LinearLayout info;
+    private TextView title, subtitle, error;
+    private Channel channel;
+    private boolean reportedReady, retry, recoveredWindow;
+    private OkHttpClient streams;
+    private StalkerPortal portal;
+    private Network.Operation resolving;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private ExecutorService resolver;
+    private int previousLogLevel;
+    private int consumedKey = KeyEvent.KEYCODE_UNKNOWN;
+
+    public Playback(Activity activity, FrameLayout container, Events events) {
+        this.activity = activity;
+        this.container = container;
+        this.events = events;
+    }
+
+    public boolean active() {
+        return channel != null;
+    }
+
+    public void play(Channel channel, StalkerPortal portal) {
+        if (player == null) open();
+        cancelResolution();
+        this.channel = channel;
+        this.portal = portal;
+        retry = false;
+        recoveredWindow = false;
+        reportedReady = false;
+        error.setVisibility(View.GONE);
+        container.setVisibility(View.VISIBLE);
+        view.setKeepScreenOn(true);
+        view.setUseController(true);
+        view.hideController();
+        view.requestFocus();
+        showInfo();
+        try {
+            if (channel.isPortal()) {
+                resolve(channel, portal);
+                return;
+            } else if ("demo".equals(channel.url)) {
+                Uri signal = new Uri.Builder().scheme("android.resource")
+                        .authority(activity.getPackageName())
+                        .appendPath(String.valueOf(R.raw.sinal)).build();
+                player.setRepeatMode(Player.REPEAT_MODE_ONE);
+                player.setMediaItem(MediaItem.fromUri(signal));
+            } else {
+                player.setRepeatMode(Player.REPEAT_MODE_OFF);
+                setStream(channel.url, null);
+            }
+            player.prepare();
+            player.play();
+        } catch (IllegalArgumentException | IllegalStateException unsupported) {
+            player.stop();
+            showRetry(activity.getString(R.string.playback_error));
+        }
+    }
+
+    private void cancelResolution() {
+        if (resolving != null) resolving.cancel();
+        resolving = null;
+    }
+
+    private void resolve(Channel channel, StalkerPortal portal) {
+        if (portal == null) throw new IllegalStateException("Missing portal");
+        player.stop();
+        player.clearMediaItems();
+        player.setRepeatMode(Player.REPEAT_MODE_OFF);
+        view.setUseController(false);
+        error.setText(R.string.opening_channel);
+        error.setVisibility(View.VISIBLE);
+        Network.Operation operation = new Network.Operation();
+        resolving = operation;
+        if (resolver == null) resolver = Executors.newSingleThreadExecutor();
+        resolver.execute(() -> {
+            try {
+                StalkerPortal.Stream stream = portal.resolve(channel, operation);
+                ui.post(() -> {
+                    if (resolving != operation) return;
+                    resolving = null;
+                    try {
+                        error.setVisibility(View.GONE);
+                        view.setUseController(true);
+                        view.requestFocus();
+                        setStream(stream.url, stream);
+                        player.prepare();
+                        player.play();
+                        showInfo();
+                    } catch (IllegalArgumentException | IllegalStateException ex) {
+                        showRetry(activity.getString(R.string.playback_error));
+                    }
+                });
+            } catch (IOException | RuntimeException e) {
+                int message = e instanceof StalkerPortal.AccessDenied ? R.string.portal_denied : R.string.link_failed;
+                ui.post(() -> {
+                    if (resolving != operation) return;
+                    resolving = null;
+                    showRetry(activity.getString(message));
+                });
+            }
+        });
+    }
+
+    private void setStream(String pathUrl, StalkerPortal.Stream stream) {
+        Uri uri = Uri.parse(pathUrl);
+        String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+        MediaItem.Builder item = new MediaItem.Builder().setUri(uri);
+        if (channel.directHls || path.endsWith(".m3u8") || "m3u8".equalsIgnoreCase(uri.getQueryParameter("output"))) {
+            item.setMimeType(MimeTypes.APPLICATION_M3U8);
+        } else if (path.endsWith(".mpd")) {
+            item.setMimeType(MimeTypes.APPLICATION_MPD);
+        } else if (path.endsWith(".ts")) {
+            item.setMimeType(MimeTypes.VIDEO_MP2T);
+        }
+
+        if (stream != null) {
+            OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(stream.http).setUserAgent(PortalProfile.AGENT);
+            player.setMediaSource(new DefaultMediaSourceFactory(http).createMediaSource(item.build()));
+            return;
+        }
+        // Keep headers local to this source, including its HLS/DASH child requests.
+        if (streams == null) {
+            streams = new OkHttpClient.Builder()
+                    .connectionPool(new ConnectionPool(3, 45, TimeUnit.SECONDS))
+                    .connectTimeout(8, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
+                    .followSslRedirects(false).build();
+        }
+        OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(streams)
+                .setUserAgent(channel.userAgent.isEmpty() ? Network.AGENT : channel.userAgent);
+        if (!channel.referer.isEmpty()) {
+            http.setDefaultRequestProperties(Collections.singletonMap("Referer", channel.referer));
+        }
+        player.setMediaSource(new DefaultMediaSourceFactory(http).createMediaSource(item.build()));
+    }
+
+    private void open() {
+        // Media3 exception traces may contain a provider's URL and credentials.
+        previousLogLevel = Log.getLogLevel();
+        Log.setLogLevel(Log.LOG_LEVEL_OFF);
+        ActivityManager manager = activity.getSystemService(ActivityManager.class);
+        ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+        if (manager != null) manager.getMemoryInfo(memory);
+        boolean lowRam = memory.lowMemory || (manager != null && manager.isLowRamDevice());
+        DefaultLoadControl buffers = new DefaultLoadControl.Builder()
+                .setBufferDurationsMsForStreaming(9_000, 24_000, 700, 2_400)
+                .setTargetBufferBytes((lowRam ? 20 : 32) * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholdsForStreaming(false)
+                .build();
+        player = new ExoPlayer.Builder(activity)
+                .setAudioAttributes(AudioAttributes.DEFAULT, true)
+                .setHandleAudioBecomingNoisy(true)
+                .setUsePlatformDiagnostics(false)
+                .setLoadControl(buffers)
+                .build();
+        player.addListener(listener);
+        container.setBackgroundColor(Color.BLACK);
+        view = new PlayerView(activity);
+        view.setFocusable(true);
+        view.setFocusableInTouchMode(true);
+        view.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);
+        view.setShowPreviousButton(false);
+        view.setShowNextButton(false);
+        view.setShowSubtitleButton(true);
+        view.setControllerAnimationEnabled(false);
+        view.setControllerAutoShow(false);
+        view.setControllerShowTimeoutMs(4_500);
+        view.setPlayer(player);
+        container.addView(view, MATCH_PARENT, MATCH_PARENT);
+
+        info = new LinearLayout(activity);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0xE6000000, 0x99000000, Color.TRANSPARENT}));
+        info.setPadding(dp(44), dp(26), dp(44), dp(40));
+        title = label(24, Color.WHITE);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        subtitle = label(16, 0xFF78D9FF);
+        subtitle.setPadding(0, dp(4), 0, 0);
+        info.addView(title);
+        info.addView(subtitle);
+        container.addView(info, MATCH_PARENT, WRAP_CONTENT);
+        error = label(17, Color.WHITE);
+        error.setSingleLine(false);
+        error.setGravity(Gravity.CENTER);
+        error.setBackgroundColor(0xD9000000);
+        error.setPadding(dp(32), dp(18), dp(32), dp(18));
+        container.addView(error, new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER));
+        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
+            if (visibility == View.VISIBLE && active()) showInfo();
+        });
+    }
+
+    private TextView label(int size, int color) {
+        TextView text = new TextView(activity);
+        text.setTextSize(size);
+        text.setTextColor(color);
+        text.setSingleLine();
+        text.setEllipsize(TextUtils.TruncateAt.END);
+        return text;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * activity.getResources().getDisplayMetrics().density);
+    }
+
+    private void showInfo() {
+        title.setText(channel.name);
+        String detail = events.subtitle(channel);
+        subtitle.setText(detail);
+        subtitle.setVisibility(TextUtils.isEmpty(detail) ? View.GONE : View.VISIBLE);
+        info.animate().cancel();
+        info.setVisibility(View.VISIBLE);
+        info.setAlpha(1f);
+        LinearLayout overlay = info;
+        overlay.animate().alpha(0f).setStartDelay(3_300).setDuration(300)
+                .withEndAction(() -> overlay.setVisibility(View.INVISIBLE)).start();
+    }
+
+    private void showRetry(String reason) {
+        retry = true;
+        view.setKeepScreenOn(false);
+        view.setUseController(false);
+        showInfo();
+        error.setText(activity.getString(R.string.retry, reason));
+        error.setVisibility(View.VISIBLE);
+    }
+
+    private final Player.Listener listener = new Player.Listener() {
+        @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+            if (active() && !retry) view.setKeepScreenOn(playWhenReady);
+        }
+
+        @Override public void onPlaybackStateChanged(int state) {
+            if (!active() || retry || resolving != null) return;
+            if (state == Player.STATE_READY && !reportedReady) {
+                reportedReady = true;
+                events.ready(channel);
+            } else if (state == Player.STATE_ENDED) {
+                showRetry(activity.getString(R.string.stream_ended));
+            }
+        }
+
+        @Override public void onPlayerError(PlaybackException failure) {
+            if (!active() || resolving != null) return;
+            if (portal != null && failure.getCause() instanceof HttpDataSource.InvalidResponseCodeException) {
+                int status = ((HttpDataSource.InvalidResponseCodeException) failure.getCause()).responseCode;
+                if (status == 401 || status == 403) portal.expire();
+            }
+            switch (failure.errorCode) {
+                case PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW:
+                    if (!recoveredWindow) {
+                        recoveredWindow = true;
+                        player.seekToDefaultPosition();
+                        player.prepare();
+                    } else showRetry(activity.getString(R.string.playback_error));
+                    break;
+                case PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED:
+                case PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT:
+                    showRetry(activity.getString(R.string.server_error));
+                    break;
+                case PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED:
+                case PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED:
+                case PlaybackException.ERROR_CODE_DECODER_INIT_FAILED:
+                    showRetry(activity.getString(R.string.format_error));
+                    break;
+                default:
+                    showRetry(activity.getString(R.string.playback_error));
+            }
+        }
+    };
+
+    /** Return false to let the activity route navigation to the focused Media3 controls. */
+    public boolean handle(KeyEvent event) {
+        if (!active()) return false;
+        int key = event.getKeyCode();
+        if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) back();
+            return true;
+        }
+        if (event.getAction() == KeyEvent.ACTION_UP && consumedKey == key) {
+            consumedKey = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        if (event.getAction() != KeyEvent.ACTION_DOWN || event.getRepeatCount() > 0) {
+            return consumedKey == key;
+        }
+        boolean controls = view.isControllerFullyVisible();
+        switch (key) {
+            case KeyEvent.KEYCODE_CHANNEL_UP:
+            case KeyEvent.KEYCODE_MEDIA_NEXT:
+                events.skip(1);
+                break;
+            case KeyEvent.KEYCODE_CHANNEL_DOWN:
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+                events.skip(-1);
+                break;
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                if (controls) return false;
+                events.skip(key == KeyEvent.KEYCODE_DPAD_UP ? 1 : -1);
+                break;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                if (controls) return false;
+                if (resolving != null) break;
+                if (retry) play(channel, portal);
+                else view.showController();
+                break;
+            case KeyEvent.KEYCODE_MEDIA_PLAY:
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                if (resolving != null) break;
+                if (retry) {
+                    if (key != KeyEvent.KEYCODE_MEDIA_PAUSE) play(channel, portal);
+                } else {
+                    boolean togglePause = key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && player.getPlayWhenReady();
+                    if (key == KeyEvent.KEYCODE_MEDIA_PAUSE || togglePause) player.pause();
+                    else player.play();
+                    view.showController();
+                }
+                break;
+            case KeyEvent.KEYCODE_INFO:
+                showInfo();
+                break;
+            default:
+                return false;
+        }
+        consumedKey = key;
+        return true;
+    }
+
+    public void back() {
+        if (!active()) return;
+        if (view.isControllerFullyVisible()) {
+            view.hideController();
+            view.requestFocus();
+        } else {
+            events.exit();
+        }
+    }
+
+    public void close() {
+        if (player == null) return;
+        cancelResolution();
+        if (resolver != null) resolver.shutdownNow();
+        resolver = null;
+        portal = null;
+        channel = null;
+        consumedKey = KeyEvent.KEYCODE_UNKNOWN;
+        info.animate().cancel();
+        view.setKeepScreenOn(false);
+        view.setPlayer(null);
+        player.removeListener(listener);
+        player.release();
+        if (streams != null) streams.connectionPool().evictAll();
+        streams = null;
+        player = null;
+        Log.setLogLevel(previousLogLevel);
+        container.setVisibility(View.GONE);
+        container.removeAllViews();
+        view = null;
+        info = null;
+        title = subtitle = error = null;
+    }
+}

@@ -18,7 +18,7 @@ import {
   useStremioActivePersonId,
 } from '../../stores/uiStore';
 import { StremioTopbar } from './StremioTopbar';
-import { StremioHome } from './StremioHome';
+import { StremioHome, type StremioHomeNavigation } from './StremioHome';
 import { StremioLibrary } from './StremioLibrary';
 import { StremioCalendar } from './StremioCalendar';
 import { StremioDetail } from './StremioDetail';
@@ -94,51 +94,60 @@ export function StremioPage({
   const mainRef = useRef<HTMLDivElement | null>(null);
   const [homeScrollTop, setHomeScrollTop] = useState(0);
 
+  const homeNavigation = useRef<StremioHomeNavigation>(null);
+  const lastCard = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (showAccountModal) {
-          setShowAccountModal(false);
-        } else if (showAddonManager) {
-          setShowAddonManager(false);
-        } else if (useUIStore.getState().stremioHistory.length > 1) {
-          stremioGoBack();
-        } else if (stremioView === 'search' || stremioView === 'settings') {
-          setStremioView('home');
-        } else {
-          onClose();
-        }
-      }
+    const back = () => {
+      if (showAccountModal) setShowAccountModal(false);
+      else if (showAddonManager) setShowAddonManager(false);
+      else if (useUIStore.getState().stremioHistory.length > 1) stremioGoBack();
+      else if (stremioView === 'search' || stremioView === 'settings') setStremioView('home');
+      else if (stremioView === 'home' && homeNavigation.current?.hasSelection) homeNavigation.current.showHome();
+      else onClose();
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showAddonManager, showAccountModal, onClose, stremioGoBack, stremioView, setStremioView]);
+
+    // Handle a nested catalog view before the app-level shortcut closes the page.
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      if (e.target instanceof Element && e.target.closest('[aria-modal="true"], [role="menu"], .title-bar')) return;
+      if (!showAccountModal && !showAddonManager && useUIStore.getState().stremioHistory.length <= 1 &&
+          stremioView !== 'search' && stremioView !== 'settings' &&
+          !(stremioView === 'home' && homeNavigation.current?.hasSelection)) return;
+      e.preventDefault();
+      if (!e.repeat) back();
+    };
+    const handleMouseBack = (e: MouseEvent) => {
+      if (!isMouseBackButtonActive(shortcuts, e.button)) return;
+      if (e.target instanceof Element && e.target.closest('[aria-modal="true"], [role="menu"]')) return;
+      e.preventDefault();
+      back();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('mousedown', handleMouseBack);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('mousedown', handleMouseBack);
+    };
+  }, [shortcuts, showAddonManager, showAccountModal, onClose, stremioGoBack, stremioView, setStremioView]);
 
   useEffect(() => {
-    const handleMouseBack = (e: MouseEvent) => {
-      if (isMouseBackButtonActive(shortcuts, e.button)) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (showAccountModal) {
-          setShowAccountModal(false);
-        } else if (showAddonManager) {
-          setShowAddonManager(false);
-        } else if (useUIStore.getState().stremioHistory.length > 1) {
-          stremioGoBack();
-        } else if (stremioView === 'search' || stremioView === 'settings') {
-          setStremioView('home');
-        } else {
-          onClose();
-        }
+    if (stremioView === 'detail') {
+      mainRef.current?.querySelector<HTMLButtonElement>('.stremio-detail-back-btn')?.focus({ preventScroll: true });
+    } else if (stremioView !== 'person' && lastCard.current) {
+      if (lastCard.current.isConnected && lastCard.current.getClientRects().length) {
+        lastCard.current.focus({ preventScroll: true });
       }
-    };
-    window.addEventListener('mousedown', handleMouseBack);
-    return () => window.removeEventListener('mousedown', handleMouseBack);
-  }, [shortcuts, showAddonManager, showAccountModal, onClose, stremioGoBack, stremioView, setStremioView]);
+      lastCard.current = null;
+    }
+  }, [stremioView]);
 
   const handleItemClick = useCallback((meta: StremioMeta) => {
     if (mainRef.current) {
       setHomeScrollTop(mainRef.current.scrollTop);
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && mainRef.current.contains(focused) && !focused.closest('.stremio-detail')) {
+        lastCard.current = focused;
+      }
     }
     stremioNavigate({ view: 'detail', meta });
     // If preselectVideoId is set (from Continue Watching), keep the season
@@ -173,7 +182,7 @@ export function StremioPage({
 
   return (
     <StremioHoverProvider>
-      <div className="stremio-page" style={{ '--strem-poster-width': `${stremioPosterSize}px` } as React.CSSProperties}>
+      <div className="stremio-page catalog-page" style={{ '--strem-poster-width': `${stremioPosterSize}px` } as React.CSSProperties}>
         {showAddonManager && (
           <AddonManagerPanel onClose={() => setShowAddonManager(false)} />
         )}
@@ -183,7 +192,8 @@ export function StremioPage({
         )}
 
         <StremioTopbar
-          addons={addons}
+          onHome={() => homeNavigation.current?.showHome()}
+          onDiscover={() => homeNavigation.current?.discover()}
           onOpenAddonManager={() => setShowAddonManager(true)}
           onOpenAccount={() => setShowAccountModal(true)}
         />
@@ -191,6 +201,8 @@ export function StremioPage({
         <div className="stremio-main" ref={mainRef}>
           <div style={{ display: stremioView === 'home' || stremioView === 'search' ? 'block' : 'none' }}>
             <StremioHome
+              navigation={homeNavigation}
+              onOpenAddonManager={() => setShowAddonManager(true)}
               addons={addons}
               onItemClick={handleItemClick}
             />
@@ -232,7 +244,7 @@ export function StremioPage({
           )}
 
           {stremioView === 'settings' && (
-            <div className="stremio-settings-container" style={{ padding: '24px 32px 80px 32px', maxWidth: '800px', margin: '0 auto' }}>
+            <div className="stremio-settings-container">
               <StremTab
                 stremioStreamPickerMode={stremioStreamPickerMode}
                 onStremioStreamPickerModeChange={onStreamPickerModeChange}

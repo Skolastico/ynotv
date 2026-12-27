@@ -1,0 +1,270 @@
+/* DVR, TV Calendar and Sports use the same three-part header. Reserve room
+   for actual controls, not empty side columns, as the window narrows. */
+.app .page-tabs {
+  container: page-tabs / inline-size;
+  padding-inline: clamp(6px, 2%, 24px);
+}
+
+.page-tabs .page-tabs-center {
+  min-width: 0;
+  gap: clamp(0px, 0.6cqi, 8px);
+}
+
+.page-tabs .page-tabs-center > button {
+  min-width: 0;
+  justify-content: center;
+  padding-inline: clamp(6px, 1.15cqi, 16px);
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.page-tabs .page-tabs-center > button > :first-child + span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container page-tabs (width < 1120px) {
+  .page-tabs .page-tabs-left, .page-tabs .page-tabs-right {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+  .page-tabs .page-tabs-center {
+    flex: 1;
+    margin-inline: 8px;
+  }
+  .page-tabs .page-tabs-center > button {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+}
+
+@container page-tabs (width < 790px) {
+  .page-tabs .page-tabs-left {
+    display: none;
+  }
+  .page-tabs .page-tabs-center {
+    margin-inline: 0;
+  }
+}
+
+@container page-tabs (width < 610px) {
+  .page-tabs .page-tabs-center > button {
+    padding-inline: 4px;
+    flex: 1;
+    gap: 3px;
+  }
+  .page-tabs .page-tabs-center > button.active {
+    flex: 1 1 auto;
+  }
+  .page-tabs .page-tabs-center > button:not(.active) > :first-child + span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
+  .page-tabs .page-tabs-center > button > span:nth-child(3) {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 0;
+    padding: 1px 3px;
+    font-size: 10px;
+  }
+}
+
+@container page-tabs (width < 340px) {
+  .page-tabs .page-tabs-center > button.active {
+    flex: 1;
+  }
+  .page-tabs .page-tabs-center {
+    gap: 0;
+  }
+  .page-tabs .page-tabs-center > button {
+    padding-inline: 1px;
+  }
+  .page-tabs .page-tabs-center > button.active > :first-child + span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
+}
+
+@media (max-height: 580px) {
+  .app .page-tabs {
+    height: 44px;
+  }
+  .app .dvr-content, .app .sports-content, .app .tvcp-main {
+    padding: 12px;
+  }
+  .app .dvr-empty-state, .app .sports-empty, .app .sports-loading, .app .sports-error {
+    padding: 16px;
+  }
+}
+
+/* Catalogs also need room for poster sizing, search and profiles. */
+.app .catalog-page {
+  container: catalog / inline-size;
+}
+
+.catalog-page .catalog-toolbar {
+  padding-inline: clamp(8px, 1.5cqi, 24px);
+  gap: 12px;
+}
+
+.catalog-page .catalog-toolbar-left {
+  min-width: max-content;
+}
+
+.catalog-page .catalog-toolbar-center {
+  min-width: 0;
+  gap: clamp(0px, .4cqi, 8px);
+}
+
+.catalog-page .catalog-toolbar-right {
+  min-width: 158px;
+  gap: 6px;
+}
+
+.catalog-page .catalog-toolbar-right .stremio-topbar-search, .catalog-page .catalog-toolbar-right .nuvio-topbar-search {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.catalog-page .catalog-toolbar-center > button {
+  justify-content: center;
+  min-width: 0;
+  padding-inline: clamp(4px, .75cqi, 16px);
+  gap: 6px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.catalog-page .catalog-toolbar-center > button > span, .catalog-page .catalog-toolbar-right .nuvio-profile-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@container catalog (width < 1250px) {
+  .catalog-page .catalog-toolbar:has(.catalog-toolbar-center) .stremio-brand,
+  .catalog-page .catalog-toolbar:has(.catalog-toolbar-center) .nuvio-brand {
+    display: none;
+  }
+
+  .catalog-page .catalog-toolbar-left {
+    flex: none;
+  }
+
+  .catalog-page .catalog-toolbar-center {
+    flex: 1;
+  }
+
+  .catalog-page .catalog-toolbar-right {
+    flex: 0 1 17%;
+  }
+
+  .catalog-page .catalog-toolbar .poster-size-slider {
+    margin-left: 0;
+    gap: 4px;
+  }
+
+  .catalog-page .catalog-toolbar .nuvio-profile-name, .catalog-page .catalog-toolbar .nuvio-profile-chevron {
+    display: none;
+  }
+
+  .catalog-page .catalog-toolbar .nuvio-profile-badge {
+    padding: 6px;
+  }
+}
+
+@container catalog (width < 970px) {
+  .catalog-page .catalog-toolbar-center > button {
+    flex: 1;
+    gap: 3px;
+  }
+
+  .catalog-page .catalog-toolbar-center > button.active {
+    flex: 1 1 auto;
+  }
+
+  .catalog-page .catalog-toolbar-center > button:not(.active) > span {
+    display: none;
+  }
+
+  .catalog-page .catalog-toolbar .poster-size-slider__track {
+    width: 66px;
+  }
+
+  .catalog-page .catalog-toolbar-center .stremio-topbar-account-btn {
+    margin-left: 0;
+  }
+}
+
+@container catalog (width < 700px) {
+  .catalog-page .catalog-toolbar {
+    gap: 6px;
+  }
+
+  .catalog-page .catalog-toolbar .poster-size-slider__track {
+    display: none;
+  }
+
+  .catalog-page .catalog-toolbar .poster-size-slider__icon {
+    width: 26px;
+    height: 28px;
+    color: var(--text-secondary);
+  }
+
+  .catalog-page .catalog-toolbar .poster-size-slider__icon svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .catalog-page .catalog-toolbar-right {
+    min-width: 124px;
+  }
+
+  .catalog-page .catalog-toolbar-center > button.active::after {
+    left: 5px;
+    right: 5px;
+  }
+}
+
+@container catalog (width < 515px) {
+  .catalog-page .catalog-toolbar {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 40px;
+    padding-block: 0 5px;
+  }
+
+  .catalog-page .catalog-toolbar-center {
+    order: -1;
+    flex: 1 0 100%;
+    height: 38px;
+    gap: 0;
+  }
+
+  .catalog-page .catalog-toolbar-right {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .catalog-page .catalog-toolbar:not(:has(.catalog-toolbar-center)) .catalog-toolbar-left {
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .catalog-page .catalog-toolbar:not(:has(.catalog-toolbar-center)) .catalog-toolbar-right {
+    display: none;
+  }
+}
+
+@container catalog (width < 350px) {
+  .catalog-page .catalog-toolbar-center > button.active {
+    flex: 1;
+  }
+  .catalog-page .catalog-toolbar-center > button.active > span {
+    display: none;
+  }
+}

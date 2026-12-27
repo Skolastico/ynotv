@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from '../common/DialogSurface';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import type { JellyfinQueueItem, VodPlayInfo } from '../../types/media';
@@ -93,15 +94,6 @@ export function JellyfinQueueModal({ isOpen, onClose, vodInfo, onPlayItem }: Jel
     };
   }, [isOpen, unresolvedKey, server, apiKey, userId]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
 
   const label = (item: JellyfinQueueItem) => {
@@ -125,8 +117,10 @@ export function JellyfinQueueModal({ isOpen, onClose, vodInfo, onPlayItem }: Jel
   };
 
   return createPortal(
-    <div className="playlist-queue-overlay" onClick={onClose}>
-      <div className="playlist-queue-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="playlist-queue-overlay" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <DialogSurface className="playlist-queue-modal"
+        label={vodInfo?.jellyfinQueueName || i18n.t('player:playlistQueue')}
+        onDismiss={onClose}>
         <div className="playlist-queue-modal__header">
           <h3 className="playlist-queue-modal__title">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -137,7 +131,7 @@ export function JellyfinQueueModal({ isOpen, onClose, vodInfo, onPlayItem }: Jel
               <line x1="3" y1="12" x2="3.01" y2="12" />
               <line x1="3" y1="18" x2="3.01" y2="18" />
             </svg>
-            {vodInfo?.jellyfinQueueName || i18n.t('player:playlistQueue')}
+            <span className="playlist-queue-modal__name">{vodInfo?.jellyfinQueueName || i18n.t('player:playlistQueue')}</span>
             {queue.length > 0 && <span className="playlist-queue-modal__count">{queue.length}</span>}
           </h3>
           {position && (
@@ -175,6 +169,7 @@ export function JellyfinQueueModal({ isOpen, onClose, vodInfo, onPlayItem }: Jel
                     <button
                       type="button"
                       className="playlist-queue-item__main"
+                      aria-current={isCurrent ? 'true' : undefined}
                       onClick={() => onPlayItem(index)}
                       title={i18n.t('player:jumpToItem')}
                     >
@@ -222,7 +217,7 @@ export function JellyfinQueueModal({ isOpen, onClose, vodInfo, onPlayItem }: Jel
         </div>
 
         <div className="playlist-queue-modal__footer">{i18n.t('player:clickToJump')}</div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body,
   );

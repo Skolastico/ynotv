@@ -1,0 +1,85 @@
+.match-bell, .match-following button, .match-notice button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 4px;
+  border-radius: 8px;
+}
+
+.match-bell:hover, .match-following button:hover, .match-notice button:hover {
+  background: rgba(145, 161, 181, .2);
+}
+
+.match-bell[aria-pressed="true"], .match-following svg {
+  color: var(--accent-primary, #52daca);
+}
+
+.match-bell:focus-visible, .match-notice button:focus-visible, .match-following button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.game-detail-header .match-bell { margin-inline-start: auto; }
+.game-card.compact:has(.match-bell) { padding-inline-end: 40px; }
+.game-card.compact .match-bell { position: absolute; inset-inline-end: 5px; top: calc(50% - 15px); }
+
+.match-following {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 13px;
+  margin-block: 4px 14px;
+}
+
+.match-following button {
+  background: var(--surface-color, rgba(128, 128, 128, .15));
+  border: 1px solid var(--border-color, rgba(128, 128, 128, .35));
+  padding-inline: 10px;
+  gap: 8px;
+  max-width: min(100%, 340px);
+}
+
+.match-following span:first-of-type, .match-notice-meta span:first-of-type {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.match-notices {
+  position: fixed;
+  inset-block-start: max(48px, 5vh);
+  inset-inline-end: min(3vw, 36px);
+  pointer-events: none;
+  z-index: 30001;
+  max-width: min(92vw, 410px);
+}
+
+.match-notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  background: rgba(14, 21, 31, .96);
+  color: #f9fbff;
+  border: 1px solid #465365;
+  border-radius: 12px;
+  box-shadow: 0 6px 22px #0005;
+  padding: 12px 10px 12px 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-notice svg, .match-notice strong { color: #70efd1; }
+.match-notice button { pointer-events: auto; font-size: 20px; }
+.match-notice-meta { display: flex; align-items: baseline; gap: 8px; color: #c3cedb; font-size: 13px; }
+.match-notice-meta strong { overflow-wrap: anywhere; }
+.match-notice-meta span:last-child { white-space: nowrap; }
+.match-notice-result { margin-block-start: 4px; font-size: 18px; font-weight: 650; overflow-wrap: anywhere; }

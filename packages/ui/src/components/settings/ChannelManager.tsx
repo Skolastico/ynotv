@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from '../common/DialogSurface';
 import { useLiveQuery } from '../../hooks/useSqliteLiveQuery';
 import { db, type StoredChannel, updateChannelsBatch } from '../../db';
 import { normalizeBoolean } from '../../utils/db-helpers';
@@ -130,7 +131,7 @@ export function ChannelManager({ categoryId, categoryName, sourceId, onClose, on
     );
 
     const targetPlaylistId = sourceId.startsWith('playlist:') ? sourceId.replace('playlist:', '') : sourceId;
-    const isLink = categoryId.startsWith('link:');
+    const isLink = typeof categoryId === 'string' && categoryId.startsWith('link:');
     const linkId = isLink ? parseInt(categoryId.replace('link:', ''), 10) : null;
 
     // Load category link details if category is a link
@@ -560,11 +561,12 @@ export function ChannelManager({ categoryId, categoryName, sourceId, onClose, on
     const totalCount = channels.length;
 
     const modalContent = (
-        <div className="channel-manager-overlay" onClick={onClose}>
-            <div className="channel-manager-modal" onClick={e => e.stopPropagation()}>
+        <div className="channel-manager-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+            <DialogSurface className="channel-manager-modal" onDismiss={onClose}
+                label={i18n.t('settings:channelManager.manageTitle', { name: categoryName })}>
                 <div className="channel-manager-header">
                     <h2>{i18n.t('settings:channelManager.manageTitle', { name: categoryName })}</h2>
-                    <button className="close-btn" onClick={onClose}>✕</button>
+                    <button className="close-btn" aria-label={i18n.t('common:close')} onClick={onClose}>✕</button>
                 </div>
 
                 <div className="channel-manager-stats">
@@ -584,6 +586,7 @@ export function ChannelManager({ categoryId, categoryName, sourceId, onClose, on
                     <div className="divider-vertical"></div>
                     <button
                         onClick={() => setHideDisabled(!hideDisabled)}
+                        aria-pressed={hideDisabled}
                         className={hideDisabled ? 'active-toggle' : ''}
                     >
                         {hideDisabled ? '👁 ' + i18n.t('common:showAll') : '👁‍🗨 ' + i18n.t('settings:channelManager.hideDisabled')}
@@ -593,6 +596,7 @@ export function ChannelManager({ categoryId, categoryName, sourceId, onClose, on
                             <div className="divider-vertical"></div>
                             <button
                                 onClick={() => setShowFilterPanel(!showFilterPanel)}
+                                aria-expanded={showFilterPanel}
                                 className={showFilterPanel ? 'active-toggle' : ''}
                             >
                                 🔤 {i18n.t('settings:channelManager.filterWords')}
@@ -612,6 +616,7 @@ export function ChannelManager({ categoryId, categoryName, sourceId, onClose, on
                             <input
                                 type="text"
                                 placeholder={i18n.t('settings:channelManager.filterWordPlaceholder')}
+                                aria-label={i18n.t('settings:channelManager.filterWordPlaceholder')}
                                 value={newFilterWord}
                                 onChange={(e) => setNewFilterWord(e.target.value)}
                                 onKeyDown={(e) => e.key === 'Enter' && handleAddFilterWord()}
@@ -625,7 +630,7 @@ export function ChannelManager({ categoryId, categoryName, sourceId, onClose, on
                                 filterWords.map((word) => (
                                     <span key={word} className="filter-word-tag">
                                         "{word}"
-                                        <button onClick={() => handleRemoveFilterWord(word)} className="filter-word-remove">✕</button>
+                                        <button aria-label={i18n.t('common:delete') + ' ' + word} onClick={() => handleRemoveFilterWord(word)} className="filter-word-remove">✕</button>
                                     </span>
                                 ))
                             )}
@@ -637,6 +642,7 @@ export function ChannelManager({ categoryId, categoryName, sourceId, onClose, on
                     <input
                         type="text"
                         placeholder={i18n.t('settings:channelManager.searchPlaceholder')}
+                        aria-label={i18n.t('settings:channelManager.searchPlaceholder')}
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                     />
@@ -798,7 +804,7 @@ export function ChannelManager({ categoryId, categoryName, sourceId, onClose, on
                         {i18n.t('common:saveChanges')}
                     </button>
                 </div>
-            </div>
+            </DialogSurface>
         </div>
     );
 

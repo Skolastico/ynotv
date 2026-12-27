@@ -158,7 +158,7 @@ export function NuvioCloudLibrary({
           </div>
           <div className="nuvio-cloud-file-list">
             {cloudLibraryItemPlayableFiles(selectedItem).map((file) => (
-              <div key={cloudLibraryFileStableKey(file)} className="nuvio-cloud-file-row" onClick={() => handleFileClick(selectedItem, file)}>
+              <button type="button" key={cloudLibraryFileStableKey(file)} className="nuvio-cloud-file-row" onClick={() => handleFileClick(selectedItem, file)}>
                 <svg className="nuvio-cloud-file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                   <polyline points="14 2 14 8 20 8" />
@@ -168,7 +168,7 @@ export function NuvioCloudLibrary({
                 <svg className="nuvio-cloud-file-play" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M8 5v14l11-7z" />
                 </svg>
-              </div>
+              </button>
             ))}
           </div>
         </div>
@@ -178,6 +178,7 @@ export function NuvioCloudLibrary({
           <div className="nuvio-cloud-toolbar">
             <div className="nuvio-cloud-filter-chips">
               <button
+                aria-pressed={!selectedProviderId}
                 className={`nuvio-cloud-chip ${!selectedProviderId ? 'active' : ''}`}
                 onClick={() => { setSelectedProviderId(null); setSelectedType(null); }}
               >
@@ -186,6 +187,7 @@ export function NuvioCloudLibrary({
               {cloud.providers.map((provider) => (
                 <button
                   key={provider.providerId}
+                  aria-pressed={selectedProviderId === provider.providerId}
                   className={`nuvio-cloud-chip ${selectedProviderId === provider.providerId ? 'active' : ''}`}
                   onClick={() => { setSelectedProviderId(provider.providerId); setSelectedType(null); }}
                 >
@@ -196,6 +198,7 @@ export function NuvioCloudLibrary({
                 <>
                   <span className="nuvio-cloud-chip-separator" />
                   <button
+                    aria-pressed={!effectiveSelectedType}
                     className={`nuvio-cloud-chip ${!effectiveSelectedType ? 'active' : ''}`}
                     onClick={() => setSelectedType(null)}
                   >
@@ -204,6 +207,7 @@ export function NuvioCloudLibrary({
                   {availableTypes.map((type) => (
                     <button
                       key={type}
+                      aria-pressed={effectiveSelectedType === type}
                       className={`nuvio-cloud-chip ${effectiveSelectedType === type ? 'active' : ''}`}
                       onClick={() => setSelectedType(type)}
                     >
@@ -235,12 +239,13 @@ export function NuvioCloudLibrary({
             <input
               className="nuvio-cloud-search"
               type="text"
+              aria-label={t('cloudLibrarySearchLabel', 'Search cloud files...')}
               placeholder={t('cloudLibrarySearchLabel', 'Search cloud files...')}
               value={searchQuery}
               onChange={(e) => { setSearchQuery(e.target.value); setSelectedItemKey(null); }}
             />
             {searchQuery && (
-              <button className="nuvio-cloud-search-clear" onClick={() => setSearchQuery('')}>
+              <button className="nuvio-cloud-search-clear" aria-label={t('clearSearch')} onClick={() => setSearchQuery('')}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
@@ -289,7 +294,9 @@ export function NuvioCloudLibrary({
                 const playableCount = cloudLibraryItemPlayableFiles(item).length;
                 const poster = cloudLibraryProviderPosterUrl(item.providerId);
                 return (
-                  <div
+                  <button
+                    type="button"
+                    disabled={playableCount === 0}
                     key={cloudLibraryStableKey(item)}
                     className={`nuvio-cloud-row ${playableCount === 0 ? 'disabled' : ''}`}
                     onClick={() => handleItemClick(item)}
@@ -325,7 +332,7 @@ export function NuvioCloudLibrary({
                         />
                       </div>
                     )}
-                  </div>
+                  </button>
                 );
               })}
             </div>

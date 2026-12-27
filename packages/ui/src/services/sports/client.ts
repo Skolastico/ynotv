@@ -17,6 +17,7 @@ const CACHE_TTL_MS = 30 * 1000;
 export interface FetchOptions {
   suppressWarns?: boolean;
   ttlMs?: number;
+  timeoutMs?: number;
 }
 
 export async function fetchJson<T>(url: string, options?: FetchOptions): Promise<T | null> {
@@ -37,6 +38,9 @@ export async function fetchJson<T>(url: string, options?: FetchOptions): Promise
 
   // 3. Execute HTTP fetch
   const fetchPromise = (async (): Promise<T | null> => {
+    const controller = options?.timeoutMs ? new AbortController() : undefined;
+    const timer = controller ? setTimeout(() => controller.abort(), options?.timeoutMs) : undefined;
+    const signal = controller?.signal;
     try {
       const requestHeaders = {
         'User-Agent':
@@ -51,13 +55,13 @@ export async function fetchJson<T>(url: string, options?: FetchOptions): Promise
 
       if (isTauri) {
         try {
-          response = await tauriFetch(targetUrl, { method: 'GET', headers: requestHeaders });
+          response = await tauriFetch(targetUrl, { method: 'GET', headers: requestHeaders, signal });
         } catch {
           const getNativeFetch = () =>
             typeof window !== 'undefined' && typeof window.fetch === 'function'
               ? window.fetch.bind(window)
               : globalThis.fetch;
-          response = await getNativeFetch()(targetUrl, { method: 'GET' });
+          response = await getNativeFetch()(targetUrl, { method: 'GET', signal });
         }
       } else {
         const getNativeFetch = () =>
@@ -65,9 +69,9 @@ export async function fetchJson<T>(url: string, options?: FetchOptions): Promise
             ? window.fetch.bind(window)
             : globalThis.fetch;
         try {
-          response = await getNativeFetch()(targetUrl, { method: 'GET' });
+          response = await getNativeFetch()(targetUrl, { method: 'GET', signal });
         } catch {
-          response = await tauriFetch(targetUrl, { method: 'GET', headers: requestHeaders });
+          response = await tauriFetch(targetUrl, { method: 'GET', headers: requestHeaders, signal });
         }
       }
 
@@ -76,7 +80,7 @@ export async function fetchJson<T>(url: string, options?: FetchOptions): Promise
           const fallbackUrl = targetUrl.includes('site.web.api.espn.com')
             ? targetUrl.replace('site.web.api.espn.com', 'site.api.espn.com')
             : targetUrl;
-          const fallbackResponse = await tauriFetch(fallbackUrl, { method: 'GET', headers: requestHeaders });
+          const fallbackResponse = await tauriFetch(fallbackUrl, { method: 'GET', headers: requestHeaders, signal });
           if (fallbackResponse.ok) {
             response = fallbackResponse;
           }
@@ -97,7 +101,7 @@ export async function fetchJson<T>(url: string, options?: FetchOptions): Promise
       console.log('[ESPN API] Response received:', targetUrl);
 
       // Cache successful response
-      responseCache.set(targetUrl, { data, expiry: Date.now() + ttl });
+      if (ttl > 0) responseCache.set(targetUrl, { data, expiry: Date.now() + ttl });
       return data;
     } catch (err) {
       if (!options?.suppressWarns) {
@@ -105,6 +109,7 @@ export async function fetchJson<T>(url: string, options?: FetchOptions): Promise
       }
       return null;
     } finally {
+      clearTimeout(timer);
       inFlightRequests.delete(targetUrl);
     }
   })();

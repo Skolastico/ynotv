@@ -1504,6 +1504,7 @@
       "disclaimer": "Avertissement : ynoTV est un client de bureau open source indépendant, non affilié à Nuvio et non approuvé par Nuvio. Vos identifiants ne servent qu'à vous connecter directement aux serveurs de Nuvio pour la synchronisation — ynoTV ne les stocke ni ne les transmet jamais.",
       "syncedAt": "Synchronisé : {{time}}",
       "profileNamePlaceholder": "Nom du profil",
+      "profileColor": "Couleur du profil",
       "deleteProfileConfirm": "Voulez-vous vraiment supprimer le profil « {{name}} » ? Cela supprimera toutes les données synchronisées de ce profil.",
       "deleteProfileTooltip": "Supprimer les données du profil",
       "tmdbTokenPlaceholder": "eyJhbGciOiJIUzI1Ni...",
@@ -2921,6 +2922,21 @@
     "matches": "Matchs",
     "searchEpgForTeam": "Rechercher dans l'EPG {{home}} contre {{away}}",
     "searchEpgForQuery": "Rechercher dans l'EPG {{query}}",
+    "alerts": {
+      "follow": "Suivre le match",
+      "unfollow": "Ne plus suivre",
+      "following": "Matchs suivis",
+      "started": "Début du match",
+      "goal": "But",
+      "points": "Nouveau score",
+      "correction": "Score corrigé",
+      "period": "Période {{period}}",
+      "break": "Pause",
+      "resumed": "Reprise",
+      "finished": "Score final",
+      "postponed": "Reporté",
+      "cancelled": "Annulé"
+    },
     "gameCardAria": "{{away}} contre {{home}}, {{status}}",
     "statusScheduled": "Programmé",
     "league": "Ligue",
@@ -3914,6 +3930,7 @@
     "logoLockedHint": "Le logo est verrouillé — changer la correspondance, la source ou la correspondance automatique EPG conservera ce logo."
   },
   "live": {
+    "groupPickerDescription": "Choisissez un groupe pour afficher ses chaînes et ses programmes en cours à côté des autres widgets.",
     "active": "Actif",
     "clickPlusToSelect": "Cliquez sur + pour sélectionner une chaîne",
     "current": "Actuel",

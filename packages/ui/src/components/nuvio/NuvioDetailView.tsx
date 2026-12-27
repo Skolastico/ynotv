@@ -19,6 +19,8 @@ import { useNuvioPreselectVideoId, useSetNuvioPreselectVideoId } from '../../sto
 import '../stremio/StremioDetail.css';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
+import { useEpisodePanel } from '../../hooks/useEpisodePanel';
+import { releaseDate } from '../stremio/calendarEpisodes';
 import { formatDate } from '../../utils/dateTime';
 
 export interface NuvioMeta {
@@ -54,7 +56,7 @@ interface NuvioDetailViewProps {
 function formatReleaseDate(dStr?: string) {
   if (!dStr) return '';
   try {
-    const d = new Date(dStr);
+    const d = releaseDate(dStr);
     if (isNaN(d.getTime())) return dStr;
     return formatDate(d, { day: 'numeric', month: 'short', year: 'numeric' });
   } catch {
@@ -128,6 +130,7 @@ export function NuvioDetailView({
   // Streams
   const [streams, setStreams] = useState<StremioStream[]>([]);
   const [selectedVideo, setSelectedVideo] = useState<StremioVideo | null>(null);
+  const episodePanel = useEpisodePanel(selectedVideo?.id);
   const [loadingStreams, setLoadingStreams] = useState(false);
 
   // UI state
@@ -802,8 +805,11 @@ export function NuvioDetailView({
         <div
           key={`stream-${idx}`}
           className="stremio-detail-stream-card"
-          onClick={() => onPlay(stream, effectiveMeta, selectedVideo ?? undefined)}
         >
+          <button type="button" className="stremio-card-action"
+            aria-label={displayName || desc || `Stream #${idx + 1}`}
+            onClick={() => onPlay(stream, effectiveMeta, selectedVideo ?? undefined)}
+          />
           {stream.url && !stream.url.startsWith('magnet:') && !stream.url.startsWith('infoHash:') && (
             <button
               className={`stremio-detail-stream-download-btn ${downloadingUrl === stream.url ? 'downloading' : ''}`}
@@ -850,7 +856,18 @@ export function NuvioDetailView({
 
   // ─── Render ────────────────────────────────────────────────
   return (
-    <div className="stremio-detail">
+    <div className="stremio-detail" onKeyDown={(event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+      if (event.target instanceof HTMLInputElement && videoSearch) {
+        setVideoSearch('');
+      } else if (selectedVideo) {
+        setSelectedVideo(null);
+      } else {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    }}>
       {/* Background Cover */}
       <div className="stremio-detail-backdrop-container">
         {effectiveMeta.background && (
@@ -913,26 +930,26 @@ export function NuvioDetailView({
                   <div className="stremio-detail-cast-loading">Loading cast...</div>
                 ) : (
                   cast.map((member) => (
-                    <div
+                    <button type="button"
                       key={member.name}
                       className="stremio-detail-cast-member"
                       onClick={() => handleCastClick(member)}
                       title={i18n.t('nuvio:viewMember', { name: member.name })}
                     >
-                      <div className="stremio-detail-cast-photo">
+                      <span className="stremio-detail-cast-photo">
                         {member.photo ? (
-                          <img src={member.photo} alt={member.name} loading="lazy" />
+                          <img src={member.photo} alt="" loading="lazy" />
                         ) : (
-                          <div className="stremio-detail-cast-photo-placeholder">
+                          <span className="stremio-detail-cast-photo-placeholder">
                             <span>{member.name.charAt(0)}</span>
-                          </div>
+                          </span>
                         )}
-                      </div>
+                      </span>
                       <span className="stremio-detail-cast-name">{member.name}</span>
                       {member.character && (
                         <span className="stremio-detail-cast-character">{member.character}</span>
                       )}
-                    </div>
+                    </button>
                   ))
                 )}
               </div>
@@ -944,7 +961,7 @@ export function NuvioDetailView({
               <div className="stremio-detail-section-label">{i18n.t('nuvio:castLabel')}</div>
               <div className="stremio-detail-tags">
                 {effectiveMeta.cast.slice(0, 10).map((c) => (
-                  <span key={c} className="stremio-detail-tag" onClick={() => handleCastClick({ id: 0, name: c, character: '', photo: null })}>{c}</span>
+                  <button type="button" key={c} className="stremio-detail-tag" onClick={() => handleCastClick({ id: 0, name: c, character: '', photo: null })}>{c}</button>
                 ))}
               </div>
             </div>
@@ -1015,26 +1032,26 @@ export function NuvioDetailView({
                   <div className="stremio-detail-cast-loading">Loading recommendations...</div>
                 ) : (
                   recommendations.map((rec) => (
-                    <div
+                    <button type="button"
                       key={rec.id}
                       className="stremio-detail-rec-card"
                       onClick={() => handleRecClick(rec)}
                       title={rec.title}
                     >
-                      <div className="stremio-detail-rec-poster">
+                      <span className="stremio-detail-rec-poster">
                         {rec.posterUrl ? (
-                          <img src={rec.posterUrl} alt={rec.title} loading="lazy" />
+                          <img src={rec.posterUrl} alt="" loading="lazy" />
                         ) : (
-                          <div className="stremio-detail-rec-poster-placeholder">
+                          <span className="stremio-detail-rec-poster-placeholder">
                             <span>{rec.title.charAt(0)}</span>
-                          </div>
+                          </span>
                         )}
-                      </div>
+                      </span>
                       <span className="stremio-detail-rec-title">{rec.title}</span>
                       <span className="stremio-detail-rec-meta">
                         {rec.year}{rec.rating > 0 && ` · ★ ${rec.rating.toFixed(1)}`}
                       </span>
-                    </div>
+                    </button>
                   ))
                 )}
               </div>
@@ -1043,34 +1060,37 @@ export function NuvioDetailView({
         </div>
 
         {/* Right Side: Episodes list OR streams list */}
-        <div className="stremio-detail-right">
+        <div className="stremio-detail-right" ref={episodePanel}>
           {isSeries && !selectedVideo ? (
             <div className="stremio-detail-right-container">
               <div className="stremio-detail-right-header">
                 <button
                   className="stremio-detail-nav-btn"
-                  disabled={seasons.indexOf(selectedSeason || 0) === 0}
+                  aria-label={i18n.t('vod:prev')}
+                  disabled={seasons.indexOf(selectedSeason ?? 0) <= 0}
                   onClick={handlePrevSeason}
                 >
-                  ◀ Prev
+                  ‹<span>{i18n.t('vod:prev')}</span>
                 </button>
 
                 <select
                   className="stremio-detail-season-select"
-                  value={selectedSeason || ''}
+                  aria-label={i18n.t('vod:selectSeason')}
+                  value={selectedSeason ?? ''}
                   onChange={(e) => setSelectedSeason(Number(e.target.value))}
                 >
                   {seasons.map((s) => (
-                    <option key={s} value={s}>Season {s}</option>
+                    <option key={s} value={s}>{i18n.t('vod:seasonNum', { num: s })}</option>
                   ))}
                 </select>
 
                 <button
                   className="stremio-detail-nav-btn"
-                  disabled={seasons.indexOf(selectedSeason || 0) === seasons.length - 1}
+                  aria-label={i18n.t('vod:next')}
+                  disabled={seasons.length < 2 || seasons.indexOf(selectedSeason ?? 0) === seasons.length - 1}
                   onClick={handleNextSeason}
                 >
-                  Next ▶
+                  <span>{i18n.t('vod:next')}</span>›
                 </button>
               </div>
 
@@ -1081,12 +1101,13 @@ export function NuvioDetailView({
                 </svg>
                 <input
                   type="text"
+                  aria-label={i18n.t('nuvio:searchVideos')}
                   placeholder={i18n.t('nuvio:searchVideos')}
                   value={videoSearch}
                   onChange={(e) => setVideoSearch(e.target.value)}
                 />
                 {videoSearch && (
-                  <button className="stremio-video-search-clear" onClick={() => setVideoSearch('')}>✕</button>
+                  <button className="stremio-video-search-clear" aria-label={i18n.t('common:clearSearch')} onClick={() => setVideoSearch('')}>✕</button>
                 )}
               </div>
 
@@ -1104,8 +1125,11 @@ export function NuvioDetailView({
                       <div
                         key={ep.id}
                         className={`stremio-detail-video-card${epFinished ? ' stremio-ep-watched' : ''}`}
-                        onClick={() => handleEpisodeClick(ep)}
                       >
+                        <button type="button" className="stremio-card-action" data-episode-id={ep.id}
+                          aria-label={`S${ep.season ?? selectedSeason ?? 1} E${ep.episode ?? '?'} ${ep.title ?? ''}`.trim()}
+                          onClick={() => handleEpisodeClick(ep)}
+                        />
                         <div className="stremio-detail-video-thumb-container stremio-ep-thumb-wrap">
                           {ep.thumbnail ? (
                             <img className={`stremio-detail-video-thumb${isBlurred ? ' stremio-detail-video-thumb--blurred' : ''}`} src={ep.thumbnail} alt="" loading="lazy" />
@@ -1120,34 +1144,15 @@ export function NuvioDetailView({
                               />
                             </div>
                           )}
-                          {!epFinished && (
-                            <div
-                              className="stremio-ep-unwatched-badge"
-                              title={i18n.t('nuvio:markWatched')}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleToggleEpisodeWatched(ep);
-                              }}
-                            >
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
-                            </div>
-                          )}
-                          {epFinished && (
-                            <div
-                              className="stremio-ep-watched-badge"
-                              title={i18n.t('nuvio:markUnwatched')}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleToggleEpisodeWatched(ep);
-                              }}
-                            >
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
-                            </div>
-                          )}
+                          <button type="button"
+                            className={epFinished ? 'stremio-ep-watched-badge' : 'stremio-ep-unwatched-badge'}
+                            title={epFinished ? i18n.t('nuvio:markUnwatched') : i18n.t('nuvio:markWatched')}
+                            onClick={() => handleToggleEpisodeWatched(ep)}
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={epFinished ? 3 : 2} aria-hidden="true">
+                              <polyline points="20 6 9 17 4 12" />
+                            </svg>
+                          </button>
                         </div>
                         <div className="stremio-detail-video-info">
                           <div className="stremio-detail-video-title">

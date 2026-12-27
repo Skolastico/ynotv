@@ -14,6 +14,8 @@
  */
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useToolbarDisclosure } from '../../hooks/useToolbarDisclosure';
+import { MultiviewCellMenu } from './MultiviewCellMenu';
 import Hls from 'hls.js';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { PlayIcon, PauseIcon, ReloadIcon, StopIcon, VolumeIcon, AspectRatioIcon } from './MultiviewIcons';
@@ -265,6 +267,7 @@ export function HlsMultiviewCell({
     const [playing, setPlaying] = useState(true);
     const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('fill');
     const [showAspectMenu, setShowAspectMenu] = useState(false);
+    const aspectDisclosure = useToolbarDisclosure<HTMLDivElement>(showAspectMenu, setShowAspectMenu);
 
     const handlePlay = (e?: React.MouseEvent) => {
         e?.stopPropagation();
@@ -375,6 +378,7 @@ export function HlsMultiviewCell({
                                 value={muted ? 0 : volume}
                                 onChange={handleVolumeChange}
                                 className="multiview-cell-volume-slider"
+                                aria-label={t('volume')}
                                 title={`${volume}%`}
                             />
                         </div>
@@ -387,9 +391,10 @@ export function HlsMultiviewCell({
                             {playing ? <PauseIcon /> : <PlayIcon />}
                         </button>
 
-                        <div className="multiview-cell-aspect-wrapper">
+                        <div className="multiview-cell-aspect-wrapper" {...aspectDisclosure}>
                             <button
                                 className="multiview-cell-controls-btn"
+                                aria-expanded={showAspectMenu}
                                 onClick={() => setShowAspectMenu(v => !v)}
                                 title={`${t('aspectRatio')}: ${getAspectRatioLabel(aspectRatio)}`}
                             >
@@ -439,7 +444,7 @@ export function HlsMultiviewCell({
             )}
 
             {contextMenu && (
-                <HlsCellContextMenu
+                <MultiviewCellMenu
                     position={contextMenu}
                     channelName={channelName}
                     onPlay={() => { videoRef.current?.play().catch(() => {}); setContextMenu(null); }}
@@ -449,49 +454,6 @@ export function HlsMultiviewCell({
                     onClose={() => setContextMenu(null)}
                 />
             )}
-        </div>
-    );
-}
-
-function HlsCellContextMenu({
-    position,
-    channelName,
-    onPlay,
-    onPause,
-    onReload,
-    onStop,
-    onClose,
-}: {
-    position: { x: number; y: number };
-    channelName: string | null;
-    onPlay: () => void;
-    onPause: () => void;
-    onReload: () => void;
-    onStop: () => void;
-    onClose: () => void;
-}) {
-    const ref = useRef<HTMLDivElement>(null);
-    const { t } = useTranslation('player');
-
-    useEffect(() => {
-        const handler = (e: MouseEvent) => {
-            if (ref.current && !ref.current.contains(e.target as Node)) onClose();
-        };
-        document.addEventListener('mousedown', handler);
-        return () => document.removeEventListener('mousedown', handler);
-    }, [onClose]);
-
-    return (
-        <div
-            ref={ref}
-            className="cell-context-menu"
-            style={{ position: 'fixed', left: position.x, top: position.y, zIndex: 9999 }}
-        >
-            {channelName && <div className="cell-context-header">{channelName}</div>}
-            <button className="cell-context-item" onClick={onPlay}>▶ {t('playStream')}</button>
-            <button className="cell-context-item" onClick={onPause}>⏸ {t('pauseStream')}</button>
-            <button className="cell-context-item" onClick={onReload}>🔄 {t('reloadStream')}</button>
-            <button className="cell-context-item cell-context-danger" onClick={onStop}>⏹ {t('stopClearSlot')}</button>
         </div>
     );
 }

@@ -1504,6 +1504,7 @@
       "disclaimer": "إخلاء مسؤولية: ynoTV عميل سطح مكتب مستقل مفتوح المصدر وغير تابع لـ Nuvio أو معتمد منها. تُستخدم بيانات اعتماد تسجيل الدخول الخاصة بك فقط للاتصال بخوادم Nuvio مباشرة للمزامنة — لا يخزنها ynoTV ولا ينقلها أبدًا.",
       "syncedAt": "تمت المزامنة: {{time}}",
       "profileNamePlaceholder": "اسم الملف الشخصي",
+      "profileColor": "لون الملف الشخصي",
       "deleteProfileConfirm": "هل أنت متأكد من حذف الملف الشخصي «{{name}}»؟ سيحذف هذا جميع البيانات المزامنة لهذا الملف الشخصي.",
       "deleteProfileTooltip": "حذف بيانات الملف الشخصي",
       "tmdbTokenPlaceholder": "eyJhbGciOiJIUzI1Ni...",
@@ -2921,6 +2922,21 @@
     "matches": "المباريات",
     "searchEpgForTeam": "البحث في دليل البرامج عن {{home}} ضد {{away}}",
     "searchEpgForQuery": "البحث في دليل البرامج عن {{query}}",
+    "alerts": {
+      "follow": "متابعة المباراة",
+      "unfollow": "إلغاء المتابعة",
+      "following": "المباريات المتابَعة",
+      "started": "بداية المباراة",
+      "goal": "هدف",
+      "points": "تغيرت النتيجة",
+      "correction": "تصحيح النتيجة",
+      "period": "الفترة {{period}}",
+      "break": "استراحة",
+      "resumed": "استئناف اللعب",
+      "finished": "النتيجة النهائية",
+      "postponed": "تأجلت",
+      "cancelled": "ألغيت"
+    },
     "gameCardAria": "{{away}} ضد {{home}}، {{status}}",
     "statusScheduled": "مجدولة",
     "league": "الدوري",
@@ -3914,6 +3930,7 @@
     "logoLockedHint": "الشعار مقفل — تغيير تطابق EPG أو المصدر أو المطابقة التلقائية سيحافظ على هذا الشعار."
   },
   "live": {
+    "groupPickerDescription": "اختر مجموعة لعرض قنواتها وبرامجها الحالية بجانب الأدوات الأخرى.",
     "active": "نشط",
     "clickPlusToSelect": "انقر + لاختيار قناة",
     "current": "الحالي",

@@ -15,6 +15,8 @@ import { openAddonConfigureUrl } from '../../services/stremio-addon';
 import type { InstalledAddon, BadgeSource, StreamAutoPlayMode, StreamAutoPlaySourceScope } from '../../types/stremio';
 import { parseBadgePayload, isLightColor, convertArgbToRgba } from '../../utils/streamBadges';
 import { formatTime } from '../../utils/dateTime';
+import { relativeLuminance } from '../../utils/themeHelper';
+import './NuvioTab.css';
 
 const isAioMetadataAddon = (addon: InstalledAddon): boolean => {
   const addonId = (addon.manifest?.id || addon.id || '').toLowerCase();
@@ -266,8 +268,12 @@ export const NuvioTab = forwardRef<{ save: () => Promise<void> }, NuvioTabProps>
 
   // Profile creation state
   const [showCreateProfile, setShowCreateProfile] = useState(false);
+  const addProfileButton = useRef<HTMLButtonElement>(null);
   const [newProfileName, setNewProfileName] = useState('');
   const [newProfileColor, setNewProfileColor] = useState('#00d4ff');
+  const [creatingProfile, setCreatingProfile] = useState(false);
+  const profileColorLabel = i18n.t('settings:nuvio.profileColor', { defaultValue: 'Profile color' });
+  const [continueStyle, setContinueStyle] = useState(() => localStorage.getItem('nuvio_cw_style') || 'card');
 
   // Add Repository State
   const [repoUrl, setRepoUrl] = useState('');
@@ -671,15 +677,24 @@ export const NuvioTab = forwardRef<{ save: () => Promise<void> }, NuvioTabProps>
     }
   };
 
+  const closeCreateProfile = () => {
+    setShowCreateProfile(false);
+    setNewProfileName('');
+    setNewProfileColor('#00d4ff');
+    requestAnimationFrame(() => addProfileButton.current?.focus());
+  };
+
   const handleCreateProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newProfileName.trim()) return;
+    if (!newProfileName.trim() || creatingProfile) return;
+    setCreatingProfile(true);
     try {
-      await authStore.createProfile(newProfileName, newProfileColor, null, null);
-      setNewProfileName('');
-      setShowCreateProfile(false);
+      await authStore.createProfile(newProfileName.trim(), newProfileColor, null, null);
+      closeCreateProfile();
     } catch (err: any) {
       alert(translateNativeError(err.message) || i18n.t('settings:nuvio.createProfileFailed'));
+    } finally {
+      setCreatingProfile(false);
     }
   };
 
@@ -858,9 +873,11 @@ export const NuvioTab = forwardRef<{ save: () => Promise<void> }, NuvioTabProps>
               marginBottom: '24px',
               display: 'flex',
               alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '8px',
               justifyContent: 'space-between'
             }}>
-              <div>
+              <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted, var(--text-muted))', fontWeight: 700, letterSpacing: '0.05em' }}>{i18n.t('settings:nuvio.signedInAs')}</div>
                 <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary, var(--text-primary))' }}>{authStore.user?.email}</div>
                 {authStore.lastSyncTime && (
@@ -869,8 +886,9 @@ export const NuvioTab = forwardRef<{ save: () => Promise<void> }, NuvioTabProps>
                   </div>
                 )}
               </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                 <button
+                  className="nuvio-pref-sync"
                   onClick={() => authStore.syncNow(true)}
                   disabled={authStore.isSyncing}
                   style={{
@@ -887,11 +905,11 @@ border: '1px solid var(--accent-glow)',
                   {authStore.isSyncing ? i18n.t('settings:nuvio.saving') : i18n.t('settings:nuvio.syncNow')}
                 </button>
                 <button
+                  className="nuvio-pref-danger"
                   onClick={() => authStore.logout()}
                   style={{
                     background: 'rgba(255,79,79,0.12)',
                     border: '1px solid rgba(255,79,79,0.25)',
-                    color: '#ff4f4f',
                     borderRadius: '6px',
                     padding: '8px 14px',
                     fontSize: '0.75rem',
@@ -910,6 +928,7 @@ border: '1px solid var(--accent-glow)',
                 <h4 style={{ margin: 0, fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }}>{i18n.t('settings:nuvio.profilesTitle', { count: authStore.profiles.length })}</h4>
                 {authStore.profiles.length < 4 && !showCreateProfile && (
                   <button
+                    ref={addProfileButton}
                     onClick={() => setShowCreateProfile(true)}
                     style={{
                       background: 'none',
@@ -927,7 +946,14 @@ border: '1px solid var(--accent-glow)',
               </div>
 
               {showCreateProfile && (
-                <form onSubmit={handleCreateProfileSubmit} style={{
+                <form onSubmit={handleCreateProfileSubmit} className="nuvio-pref-create"
+                  onKeyDown={event => {
+                    if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (!creatingProfile) closeCreateProfile();
+                    }
+                  }} style={{
                   background: 'var(--surface-color)',
                   border: '1px solid var(--surface-border)',
                   borderRadius: '8px',
@@ -940,6 +966,9 @@ border: '1px solid var(--accent-glow)',
                   <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                     <input
                       type="text"
+                      autoFocus
+                      readOnly={creatingProfile}
+                      aria-label={i18n.t('settings:nuvio.profileNamePlaceholder')}
                       placeholder={i18n.t('settings:nuvio.profileNamePlaceholder')}
                       value={newProfileName}
                       onChange={(e) => setNewProfileName(e.target.value)}
@@ -956,6 +985,8 @@ border: '1px solid var(--accent-glow)',
                     />
                     <input
                       type="color"
+                      aria-label={profileColorLabel}
+                      disabled={creatingProfile}
                       value={newProfileColor}
                       onChange={(e) => setNewProfileColor(e.target.value)}
                       style={{
@@ -973,22 +1004,21 @@ border: '1px solid var(--accent-glow)',
                       <button
                         key={c}
                         type="button"
+                        aria-label={`${profileColorLabel} ${c}`}
+                        aria-pressed={newProfileColor === c}
+                        disabled={creatingProfile}
                         onClick={() => setNewProfileColor(c)}
-                        style={{
-                          width: '20px',
-                          height: '20px',
-                          borderRadius: '50%',
-                          background: c,
-                          border: newProfileColor === c ? '2px solid #fff' : '1px solid rgba(0,0,0,0.3)',
-                          cursor: 'pointer'
-                        }}
-                      />
+                        className="nuvio-pref-swatch"
+                      >
+                        <span style={{ background: c }} />
+                      </button>
                     ))}
                   </div>
                   <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '4px' }}>
                     <button
                       type="button"
-                      onClick={() => setShowCreateProfile(false)}
+                      onClick={closeCreateProfile}
+                      disabled={creatingProfile}
                       style={{
                         background: 'none',
                         border: '1px solid var(--surface-border)',
@@ -1003,6 +1033,7 @@ border: '1px solid var(--accent-glow)',
                     </button>
                     <button
                       type="submit"
+                      disabled={creatingProfile || !newProfileName.trim()}
                       style={{
                         background: 'var(--accent-primary)',
                         border: 'none',
@@ -1024,9 +1055,11 @@ border: '1px solid var(--accent-glow)',
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 {authStore.profiles.map((p) => {
                   const isActive = authStore.activeProfile?.profile_index === p.profile_index;
+                  const color = p.avatar_color_hex || '#00d4ff';
                   return (
                     <div
                       key={p.profile_index}
+                      className="nuvio-pref-row"
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -1037,7 +1070,10 @@ background: isActive ? 'var(--surface-glow)' : 'var(--surface-color)',
 border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`,
                       }}
                     >
-                      <div
+                      <button
+                        type="button"
+                        className="nuvio-pref-select"
+                        aria-pressed={isActive}
                         onClick={() => {
                           if (!isActive) {
                             if (p.pin_enabled) {
@@ -1047,30 +1083,30 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                             }
                           }
                         }}
-                        style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, cursor: isActive ? 'default' : 'pointer' }}
                       >
-                        <div style={{
+                        <b aria-hidden="true" style={{
                           width: '32px',
                           height: '32px',
+                          flexShrink: 0,
                           borderRadius: '50%',
-                          backgroundColor: p.avatar_color_hex || '#00d4ff',
+                          backgroundColor: color,
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           fontWeight: 700,
                           fontSize: '1rem',
-                          color: '#000'
+                          color: (relativeLuminance(color) ?? 1) > 0.179 ? '#000' : '#fff'
                         }}>
                           {p.name.charAt(0).toUpperCase()}
-                        </div>
-                        <div>
+                        </b>
+                        <span>
                           <span style={{ fontSize: '0.85rem', fontWeight: isActive ? 600 : 500, color: isActive ? 'var(--text-primary)' : 'var(--text-primary)' }}>
                             {p.name}
                           </span>
                           {isActive && (
-                            <span style={{
+                            <span className="nuvio-pref-active" style={{
                               marginLeft: '8px',
-                              fontSize: '0.62rem',
+                              fontSize: 'max(11px, 0.62rem)',
                               background: 'var(--accent-primary)',
                               color: '#000',
                               padding: '2px 6px',
@@ -1080,11 +1116,13 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                               {i18n.t('settings:nuvio.active')}
                             </span>
                           )}
-                        </div>
-                      </div>
+                        </span>
+                      </button>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                         {authStore.profiles.length > 1 && (
                           <button
+                            className="nuvio-pref-danger"
+                            aria-label={`${i18n.t('settings:nuvio.deleteProfile')} ${p.name}`}
                             onClick={() => {
                               showConfirm(
                                 i18n.t('settings:nuvio.deleteProfile'),
@@ -1096,7 +1134,6 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                             style={{
                               background: 'none',
                               border: 'none',
-                              color: 'rgba(255,79,79,0.5)',
                               fontSize: '0.75rem',
                               cursor: 'pointer',
                               padding: '4px'
@@ -1134,6 +1171,7 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                   <label className="toggle-switch" style={{ transform: 'scale(0.85)' }}>
                     <input
                       type="checkbox"
+                      aria-label={i18n.t('settings:nuvio.tmdbTitle')}
                       checked={tmdbEnabled}
                       onChange={(e) => setTmdbEnabled(e.target.checked)}
                     />
@@ -1149,6 +1187,7 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                         <input
                           type={showTmdbKey ? 'text' : 'password'}
                           placeholder={i18n.t('settings:nuvio.tmdbTokenPlaceholder')}
+                          aria-label={i18n.t('settings:nuvio.tmdbTokenLabel')}
                           value={tmdbKey}
                           onChange={(e) => setTmdbKey(e.target.value)}
                           className="nuvio-input"
@@ -1196,6 +1235,7 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                       <input
                         type="text"
                         placeholder="en"
+                        aria-label={i18n.t('settings:nuvio.metadataLanguage')}
                         value={tmdbLang}
                         onChange={(e) => setTmdbLang(e.target.value)}
                         className="nuvio-input"
@@ -1213,6 +1253,7 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                   <label className="toggle-switch" style={{ transform: 'scale(0.85)' }}>
                     <input
                       type="checkbox"
+                      aria-label={i18n.t('settings:nuvio.debridTitle')}
                       checked={debridEnabled}
                       onChange={(e) => setDebridEnabled(e.target.checked)}
                     />
@@ -1227,6 +1268,7 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                       <label className="toggle-switch" style={{ transform: 'scale(0.75)' }}>
                         <input
                           type="checkbox"
+                          aria-label={i18n.t('settings:nuvio.cloudLibrary')}
                           checked={cloudLibEnabled}
                           onChange={(e) => setCloudLibEnabled(e.target.checked)}
                         />
@@ -1237,6 +1279,7 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                     <div>
                       <label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '4px' }}>{i18n.t('settings:nuvio.preferredProvider')}</label>
                       <select
+                        aria-label={i18n.t('settings:nuvio.preferredProvider')}
                         value={preferredDebrid}
                         onChange={(e) => setPreferredDebrid(e.target.value)}
                         className="nuvio-input"
@@ -1257,6 +1300,7 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                         <input
                           type="password"
                           placeholder={i18n.t('settings:nuvio.realDebridToken')}
+                          aria-label={i18n.t('settings:nuvio.realDebridKey')}
                           value={realDebridKey}
                           onChange={(e) => setRealDebridKey(e.target.value)}
                           className="nuvio-input"
@@ -1269,6 +1313,7 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                         <input
                           type="password"
                           placeholder={i18n.t('settings:nuvio.premiumizeToken')}
+                          aria-label={i18n.t('settings:nuvio.premiumizeKey')}
                           value={premiumizeKey}
                           onChange={(e) => setPremiumizeKey(e.target.value)}
                           className="nuvio-input"
@@ -1281,6 +1326,7 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                         <input
                           type="password"
                           placeholder={i18n.t('settings:nuvio.torboxToken')}
+                          aria-label={i18n.t('settings:nuvio.torboxKey')}
                           value={torboxKey}
                           onChange={(e) => setTorboxKey(e.target.value)}
                           className="nuvio-input"
@@ -1341,6 +1387,7 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                   <label className="toggle-switch" style={{ transform: 'scale(0.85)' }}>
                     <input
                       type="checkbox"
+                      aria-label={i18n.t('settings:nuvio.hideUnreleased')}
                       checked={hideUnreleased}
                       onChange={(e) => setHideUnreleased(e.target.checked)}
                     />
@@ -1356,6 +1403,7 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                   <label className="toggle-switch" style={{ transform: 'scale(0.85)' }}>
                     <input
                       type="checkbox"
+                      aria-label={i18n.t('settings:nuvio.hideUnderline')}
                       checked={hideUnderline}
                       onChange={(e) => setHideUnderline(e.target.checked)}
                     />
@@ -1371,6 +1419,7 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
                   <label className="toggle-switch" style={{ transform: 'scale(0.85)' }}>
                     <input
                       type="checkbox"
+                      aria-label={i18n.t('settings:nuvio.landscapePosters')}
                       checked={landscapePosters}
                       onChange={(e) => setLandscapePosters(e.target.checked)}
                     />
@@ -1383,24 +1432,25 @@ border: `1px solid ${isActive ? 'var(--accent-glow)' : 'var(--surface-border)'}`
               <div style={{ marginBottom: '20px', borderBottom: '1px solid var(--surface-border)', paddingBottom: '16px' }}>
                 <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>{i18n.t('settings:nuvio.continueWatchingStyle')}</div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '10px' }}>{i18n.t('settings:nuvio.continueWatchingStyleSub')}</div>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div className="nuvio-pref-style">
                   {['card', 'wide', 'poster'].map((style) => {
-                    const current = localStorage.getItem('nuvio_cw_style') || 'card';
                     return (
                       <button
                         key={style}
                         type="button"
-                        onClick={() => localStorage.setItem('nuvio_cw_style', style)}
+                        aria-pressed={continueStyle === style}
+                        onClick={() => {
+                          localStorage.setItem('nuvio_cw_style', style);
+                          setContinueStyle(style);
+                        }}
                         style={{
-                          flex: 1,
-                          padding: '8px 12px',
                           borderRadius: '6px',
                           fontSize: '0.78rem',
                           fontWeight: 600,
                           cursor: 'pointer',
-background: current === style ? 'var(--surface-glow)' : 'var(--surface-color)',
-border: current === style ? '1px solid var(--accent-primary)' : '1px solid var(--surface-border)',
-color: current === style ? 'var(--accent-primary)' : 'var(--text-secondary)',
+                          background: continueStyle === style ? 'var(--surface-glow)' : 'var(--surface-color)',
+                          border: continueStyle === style ? '1px solid var(--accent-primary)' : '1px solid var(--surface-border)',
+                          color: continueStyle === style ? 'var(--accent-primary)' : 'var(--text-secondary)',
                           textTransform: 'capitalize',
                           transition: 'all 0.15s ease',
                         }}
@@ -1648,6 +1698,7 @@ color: current === style ? 'var(--accent-primary)' : 'var(--text-secondary)',
                           <label className="toggle-switch" style={{ transform: 'scale(0.8)' }}>
                             <input
                               type="checkbox"
+                              aria-label={item.title}
                               checked={item.enabled}
                               onChange={() => handleToggleItem(item.key)}
                             />
@@ -1862,6 +1913,7 @@ border: '1px solid var(--accent-glow)',
                   <label className="toggle-switch">
                     <input
                       type="checkbox"
+                      aria-label={i18n.t('settings:nuvio.enablePlugins')}
                       checked={pluginStore.pluginsEnabled}
                       onChange={(e) => pluginStore.setPluginsEnabled(e.target.checked)}
                     />
@@ -1877,6 +1929,7 @@ border: '1px solid var(--accent-glow)',
                   <label className="toggle-switch">
                     <input
                       type="checkbox"
+                      aria-label={i18n.t('settings:nuvio.groupByRepo')}
                       checked={pluginStore.groupStreamsByRepository}
                       onChange={(e) => pluginStore.setGroupStreamsByRepository(e.target.checked)}
                     />
@@ -2032,6 +2085,7 @@ border: '1px solid var(--accent-glow)',
                                     <label className="toggle-switch" style={{ transform: 'scale(0.8)' }}>
                                       <input
                                         type="checkbox"
+                                        aria-label={scraper.name}
                                         checked={scraper.enabled}
                                         onChange={(e) => pluginStore.toggleScraper(scraper.id, e.target.checked)}
                                       />
@@ -2072,6 +2126,7 @@ border: '1px solid var(--accent-glow)',
         </div>
         <label className="toggle-switch">
           <input
+            aria-label={i18n.t('settings:strem.hoverDetails')}
             type="checkbox"
             checked={showNuvioHoverDetails}
             onChange={(e) => onShowNuvioHoverDetailsChange(e.target.checked)}
@@ -2136,6 +2191,7 @@ border: '1px solid var(--accent-glow)',
             <span className="timeshift-toggle-sub">{i18n.t('settings:nuvio.autoStreamSelectionSub')}</span>
           </div>
           <select
+            aria-label={i18n.t('settings:nuvio.autoStreamSelection')}
             value={nuvioAutoPlayMode}
             onChange={(e) => onNuvioAutoPlayModeChange(e.target.value as StreamAutoPlayMode)}
             style={{
@@ -2163,6 +2219,7 @@ border: '1px solid var(--accent-glow)',
                 <span className="timeshift-toggle-sub">{i18n.t('settings:nuvio.selectionTimeoutSub')}</span>
               </div>
               <input
+                aria-label={i18n.t('settings:nuvio.selectionTimeout', { seconds: nuvioAutoPlayTimeout })}
                 type="range"
                 min="0"
                 max="30"
@@ -2182,6 +2239,7 @@ border: '1px solid var(--accent-glow)',
                 <span className="timeshift-toggle-sub">{i18n.t('settings:nuvio.sourceScopeSub')}</span>
               </div>
               <select
+                aria-label={i18n.t('settings:nuvio.sourceScope')}
                 value={nuvioAutoPlaySourceScope}
                 onChange={(e) => onNuvioAutoPlaySourceScopeChange(e.target.value as StreamAutoPlaySourceScope)}
                 style={{
@@ -2208,6 +2266,7 @@ border: '1px solid var(--accent-glow)',
                   <span className="timeshift-toggle-sub">{i18n.t('settings:nuvio.regexPatternSub')}</span>
                 </div>
                 <input
+                  aria-label={i18n.t('settings:nuvio.regexPattern')}
                   type="text"
                   placeholder={i18n.t('settings:nuvio.regexPlaceholder')}
                   value={nuvioAutoPlayRegex}
@@ -2291,6 +2350,7 @@ border: '1px solid var(--accent-glow)',
           </div>
           <label className="toggle-switch">
             <input
+              aria-label={i18n.t('settings:nuvio.cacheResults')}
               type="checkbox"
               checked={nuvioCacheFetchResults}
               onChange={(e) => onNuvioCacheFetchResultsChange(e.target.checked)}
@@ -2306,6 +2366,7 @@ border: '1px solid var(--accent-glow)',
               <span className="timeshift-toggle-sub">{i18n.t('settings:strem.cacheExpirationSub')}</span>
             </div>
             <input
+              aria-label={i18n.t('settings:strem.cacheExpiration', { minutes: nuvioCacheFetchTimeout })}
               type="range"
               min="1"
               max="30"
@@ -2337,6 +2398,7 @@ border: '1px solid var(--accent-glow)',
           </div>
           <label className="toggle-switch">
             <input
+              aria-label={i18n.t('settings:nuvio.enableBadges')}
               type="checkbox"
               checked={showNuvioStreamBadges}
               onChange={(e) => onShowNuvioStreamBadgesChange(e.target.checked)}
@@ -2354,6 +2416,7 @@ border: '1px solid var(--accent-glow)',
               </div>
               <label className="toggle-switch">
                 <input
+                  aria-label={i18n.t('settings:nuvio.showFileSize')}
                   type="checkbox"
                   checked={nuvioShowFileSizeBadges}
                   onChange={(e) => onNuvioShowFileSizeBadgesChange(e.target.checked)}
@@ -2368,6 +2431,7 @@ border: '1px solid var(--accent-glow)',
                 <span className="timeshift-toggle-sub">{i18n.t('settings:nuvio.badgePositionSub')}</span>
               </div>
               <select
+                aria-label={i18n.t('settings:nuvio.badgePosition')}
                 value={nuvioStreamBadgePlacement}
                 onChange={(e) => onNuvioStreamBadgePlacementChange(e.target.value as 'top' | 'bottom')}
                 style={{
@@ -2392,6 +2456,7 @@ border: '1px solid var(--accent-glow)',
               </div>
               <div style={{ display: 'flex', gap: '12px', alignItems: 'center', width: '100%', boxSizing: 'border-box' }}>
                 <input
+                  aria-label={i18n.t('settings:nuvio.badgeScale', { percent: nuvioBadgeSize })}
                   type="range"
                   min="80"
                   max="180"

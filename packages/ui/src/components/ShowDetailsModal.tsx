@@ -1,5 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useMemo, useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { DialogSurface } from './common/DialogSurface';
+import { episodeStart, upcomingBroadcasts } from './TVCalendarEpisodes';
+import { calendarDay } from '../utils/calendarDate';
 import { ChannelSelectorModal } from './ChannelSelectorModal';
 import { ShowNotificationsModal } from './ShowNotificationsModal';
 import { db, addTvEpisodeToWatchlist, clearAutoAddedEpisodesForShow, type AutoAddEpisode, type StoredChannel } from '../db';
@@ -96,6 +100,8 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
   const epgClockFormat = useEpgClockFormat();
   const [data, setData] = useState<ShowDetailsWithEpisodes | null>(null);
   const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [showChannelSelector, setShowChannelSelector] = useState(false);
   const [showNotificationsModal, setShowNotificationsModal] = useState(false);
@@ -260,8 +266,12 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
   }
 
   // Handle confirmation from the auto-add config modal
+  function handleAutoAddConfigCancel() {
+    setShowAutoAddConfigModal(false);
+    pendingAutoAddEnable.current = false;
+  }
+
   function handleAutoAddConfigConfirm(
-    addedCount: number,
     reminderEnabled: boolean,
     reminderMinutes: number,
     autoswitchEnabled: boolean,
@@ -272,39 +282,27 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
 
     // Enable auto-add with the configured settings
     setAutoAddEnabled(true);
-    saveWatchlistSettings(true, reminderEnabled, reminderMinutes, autoswitchEnabled, autoswitchSeconds);
-
-    if (addedCount > 0) {
-      setAutoAddSuccess(t('addedToWatchlist', { count: addedCount }));
-      setTimeout(() => setAutoAddSuccess(null), 5000);
-    }
-  }
-
-  function handleAutoAddConfigCancel() {
-    setShowAutoAddConfigModal(false);
-    pendingAutoAddEnable.current = false;
-    // Don't enable auto-add since user cancelled
+    void saveWatchlistSettings(true, reminderEnabled, reminderMinutes, autoswitchEnabled, autoswitchSeconds);
   }
 
   useEffect(() => {
-    loadShowDetails();
-  }, [tvmazeId]);
-
-  async function loadShowDetails() {
+    if (!isOpen) return;
+    let active = true;
     setLoading(true);
     setError(null);
-    try {
-      console.log('[ShowDetails] Fetching details for tvmazeId:', tvmazeId);
-      const result = await invoke<ShowDetailsWithEpisodes>('get_show_details_with_episodes', { tvmazeId });
-      console.log('[ShowDetails] Received result:', result);
-      setData(result);
-    } catch (e: any) {
-      console.error('[ShowDetails] Error fetching details:', e);
-      setError(translateNativeError(e.toString()) || e.toString());
-    } finally {
-      setLoading(false);
-    }
-  }
+    setData(null);
+    invoke<ShowDetailsWithEpisodes>('get_show_details_with_episodes', { tvmazeId })
+      .then(result => {
+        if (!active) return;
+        if (result?.details) setData(result);
+        else setError(i18n.t('common:unknownErrorOccurred'));
+      })
+      .catch(e => {
+        if (active) setError(translateNativeError(String(e)) || String(e));
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [isOpen, tvmazeId, revision]);
 
   async function handleChannelSelect(channel: StoredChannel | null) {
     try {
@@ -323,15 +321,7 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
 
   // Calculate next episode and upcoming episodes
   const { nextEpisode, upcomingEpisodes } = useMemo(() => {
-    const now = new Date();
-    const futureEpisodes = episodes
-      .filter(ep => ep.airdate && new Date(ep.airdate) >= now)
-      .sort((a, b) => {
-        const dateA = a.airdate ? new Date(a.airdate).getTime() : 0;
-        const dateB = b.airdate ? new Date(b.airdate).getTime() : 0;
-        return dateA - dateB;
-      });
-
+    const futureEpisodes = upcomingBroadcasts(episodes);
     return {
       nextEpisode: futureEpisodes[0] || null,
       upcomingEpisodes: futureEpisodes.slice(1, 6) // Next 5 episodes after the next one
@@ -343,9 +333,10 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
     return html.replace(/<[^>]*>/g, '');
   }
 
-  function formatShowDate(dateStr?: string): string {
-    if (!dateStr) return t('tba');
-    return formatDate(new Date(dateStr), {
+  function formatShowDate(value?: string | Episode): string {
+    if (!value) return t('tba');
+    const date = typeof value === 'string' ? calendarDay(value) : new Date(episodeStart(value));
+    return formatDate(date, {
       weekday: 'long',
       year: 'numeric',
       month: 'long',
@@ -384,14 +375,21 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
   // Build TVMaze URL
   const tvmazeUrl = details?.id ? `https://www.tvmaze.com/shows/${details.id}` : details?.url;
 
-  return (
-    <div className="sdm-overlay" onClick={onClose}>
-      <div className="sdm-panel" onClick={e => e.stopPropagation()}>
+  if (!isOpen) return null;
+  const dismiss = () => {
+    if (showChannelSelector) setShowChannelSelector(false);
+    else onClose();
+  };
+
+  return createPortal(
+    <div className="sdm-overlay" onClick={e => { if (e.target === e.currentTarget) dismiss(); }}>
+      <DialogSurface className="sdm-panel" label={showName} onDismiss={dismiss}>
         {/* Header */}
         <div className="sdm-header">
           <div className="sdm-header-actions">
             <button
               className="sdm-notifications-btn"
+              disabled={loading || !details}
               onClick={() => setShowNotificationsModal(true)}
               title={t('setupNotifications')}
             >
@@ -401,7 +399,7 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
               </svg>
               <span>{t('notifications')}</span>
             </button>
-            <button className="sdm-close-btn" onClick={onClose}>
+            <button ref={closeButton} className="sdm-close-btn" aria-label={i18n.t('common:close')} onClick={onClose}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="18" y1="6" x2="6" y2="18" />
                 <line x1="6" y1="6" x2="18" y2="18" />
@@ -411,12 +409,12 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
         </div>
 
         {loading ? (
-          <div className="sdm-loading">
+          <div role="status" className="sdm-loading">
             <div className="sdm-spinner" />
             <span>{t('loadingDetails')}</span>
           </div>
         ) : error ? (
-          <div className="sdm-error">
+          <div role="alert" className="sdm-error">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
               <circle cx="12" cy="12" r="10" />
               <line x1="12" y1="8" x2="12" y2="12" />
@@ -424,6 +422,7 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
             </svg>
             <p>{t('failedToLoadDetails')}</p>
             <span>{error}</span>
+            <button type="button" className="sdm-retry-btn" onClick={() => { closeButton.current?.focus(); setRevision(v => v + 1); }}>{i18n.t('common:retry')}</button>
           </div>
         ) : details ? (
           <div className="sdm-content">
@@ -565,10 +564,10 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
                 <div className="sdm-episode-card sdm-next">
                   <div className="sdm-episode-date">
                     <span className="sdm-episode-day">
-                      {nextEpisode.airdate ? formatDate(new Date(nextEpisode.airdate), { weekday: 'short' }) : t('tba')}
+                      {nextEpisode.airdate ? formatDate(new Date(episodeStart(nextEpisode)), { weekday: 'short' }) : t('tba')}
                     </span>
                     <span className="sdm-episode-num">
-                      {nextEpisode.airdate ? new Date(nextEpisode.airdate).getDate() : '?'}
+                      {nextEpisode.airdate ? new Date(episodeStart(nextEpisode)).getDate() : '?'}
                     </span>
                   </div>
                   <div className="sdm-episode-info">
@@ -580,7 +579,7 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
                     </h4>
                     <div className="sdm-episode-meta">
                       {nextEpisode.airdate && (
-                        <span>{formatShowDate(nextEpisode.airdate)}</span>
+                        <span>{formatShowDate(nextEpisode)}</span>
                       )}
                       {/* Use airstamp for accurate local timezone conversion */}
                       {(nextEpisode.airstamp || nextEpisode.airtime) && (
@@ -629,10 +628,10 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
                     <div key={episode.id} className="sdm-episode-card">
                       <div className="sdm-episode-date">
                         <span className="sdm-episode-day">
-                          {episode.airdate ? formatDate(new Date(episode.airdate), { weekday: 'short' }) : t('tba')}
+                          {episode.airdate ? formatDate(new Date(episodeStart(episode)), { weekday: 'short' }) : t('tba')}
                         </span>
                         <span className="sdm-episode-num">
-                          {episode.airdate ? new Date(episode.airdate).getDate() : '?'}
+                          {episode.airdate ? new Date(episodeStart(episode)).getDate() : '?'}
                         </span>
                       </div>
                       <div className="sdm-episode-info">
@@ -644,7 +643,7 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
                         </h4>
                         <div className="sdm-episode-meta">
                           {episode.airdate && (
-                            <span>{formatShowDate(episode.airdate)}</span>
+                            <span>{formatShowDate(episode)}</span>
                           )}
                           {/* Use airstamp for accurate local timezone conversion */}
                           {(episode.airstamp || episode.airtime) && (
@@ -783,7 +782,7 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
               <line x1="12" y1="16" x2="12.01" y2="16" />
             </svg>
             <p>{t('noDetailsAvailable')}</p>
-            <button className="sdm-retry-btn" onClick={loadShowDetails}>{i18n.t('common:retry')}</button>
+            <button className="sdm-retry-btn" onClick={() => { closeButton.current?.focus(); setRevision(v => v + 1); }}>{i18n.t('common:retry')}</button>
           </div>
         )}
 
@@ -821,8 +820,8 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
             channelName={currentChannel}
             episodes={episodes}
             configureOnly={true}
-            onConfirm={(addedCount, reminderEnabled, reminderMinutes, autoswitchEnabled, autoswitchSeconds) => {
-              handleAutoAddConfigConfirm(addedCount, reminderEnabled, reminderMinutes, autoswitchEnabled, autoswitchSeconds);
+            onConfirm={(_addedCount, reminderEnabled, reminderMinutes, autoswitchEnabled, autoswitchSeconds) => {
+              handleAutoAddConfigConfirm(reminderEnabled, reminderMinutes, autoswitchEnabled, autoswitchSeconds);
             }}
             onCancel={handleAutoAddConfigCancel}
           />
@@ -848,7 +847,8 @@ export function ShowDetailsModal({ isOpen, tvmazeId, showName, channelName, onCl
             {autoAddSuccess}
           </div>
         )}
-      </div>
-    </div>
+      </DialogSurface>
+    </div>,
+    document.body
   );
 }

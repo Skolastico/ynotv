@@ -55,7 +55,7 @@ export function SettingsTab({}: SettingsTabProps) {
     <div className="sports-tab-content">
       <div className="sports-settings-header">
         <div>
-          <h2 className="sports-settings-title" style={{ fontSize: '1.4rem', fontWeight: 750, color: 'var(--text-primary, #ffffff)' }}>
+          <h2 className="sports-settings-title">
             {t('configureActiveLeagues')}
           </h2>
           <p className="sports-settings-subtitle">{t('enabledLeaguesDesc')}</p>
@@ -76,6 +76,7 @@ export function SettingsTab({}: SettingsTabProps) {
               <label className="sports-settings-toggle">
                 <input
                   type="checkbox"
+                  aria-label={t('showWorldCupTab')}
                   checked={showWorldCupTab}
                   onChange={(e) => setShowWorldCupTab(e.target.checked)}
                 />
@@ -134,6 +135,7 @@ export function SettingsTab({}: SettingsTabProps) {
                 <label className="sports-settings-toggle">
                   <input
                     type="checkbox"
+                    aria-label={`${categoryLabels[category]} · ${t('all')}`}
                     checked={isAllEnabled}
                     onChange={(e) => setCategoryAll(category, e.target.checked)}
                   />
@@ -151,6 +153,7 @@ export function SettingsTab({}: SettingsTabProps) {
                       <label className="sports-settings-toggle">
                         <input
                           type="checkbox"
+                          aria-label={league.name}
                           checked={isEnabled}
                           onChange={() => toggleLeagueAll(league.id)}
                         />

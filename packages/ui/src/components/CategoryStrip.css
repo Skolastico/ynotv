@@ -1,4 +1,5 @@
 .category-strip {
+  container: live-sidebar / size;
   position: fixed;
   left: 0;
   /* Full bleed to left edge */
@@ -34,11 +35,15 @@
 .category-strip-top {
   flex-shrink: 0;
   padding: 0;
-  /* No scrolling - stays fixed at top */
+  /* Keep the sources below reachable even with many pinned groups. */
+  max-height: 48%;
+  overflow: hidden auto;
+  scrollbar-width: thin;
 }
 
 .category-strip-scrollable {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   padding: 0 0 8px 0;
@@ -221,7 +226,7 @@ html.modern-ui-v3[data-theme]:has(.guide-transparent-mode) .category-strip.autoh
   z-index: 110;
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
               opacity 0.2s ease,
               background 0.2s ease,
               color 0.2s ease,
@@ -254,6 +259,8 @@ html.modern-ui-v3[data-theme]:has(.guide-transparent-mode) .category-strip.autoh
    while the sidebar is hidden so users can find it; hovering it pops the
    sidebar open OVER the guide (higher z-index, no content reflow). */
 .category-strip-autohide-handle {
+  border: none;
+  padding: 0;
   position: fixed;
   left: 0;
   top: var(--page-top, 32px);
@@ -998,7 +1005,7 @@ html.modern-ui-v3[data-theme]:has(.guide-transparent-mode) .category-strip.autoh
 .category-empty {
   padding: 20px 12px;
   text-align: center;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--text-primary, #fff);
 }
 
 .category-empty p {
@@ -1009,7 +1016,7 @@ html.modern-ui-v3[data-theme]:has(.guide-transparent-mode) .category-strip.autoh
 .category-empty .hint {
   margin-top: 8px;
   font-size: 0.75rem;
-  opacity: 0.7;
+  color: var(--text-secondary, #ccc);
 }
 
 /* Category Strip Resizer - sits just outside the right edge so it doesn't overlap the scrollbar */
@@ -1413,6 +1420,56 @@ html.modern-ui-v3[data-theme]:has(.guide-transparent-mode) .category-strip.autoh
      the row's own onClick/onContextMenu handlers; making the copy inert keeps a
      short-drag release from selecting or opening the context menu via overlay. */
   pointer-events: none;
+}
+
+@container live-sidebar (height < 420px) {
+  .category-strip .category-strip-top {
+    max-height: 36%;
+    border-bottom: 1px solid var(--surface-border);
+  }
+
+  .category-strip .category-strip-header {
+    padding: 6px 8px;
+  }
+
+  .category-strip .category-search-container {
+    padding-block: 4px;
+  }
+}
+
+@container live-sidebar (height < 250px) {
+  .app .category-strip .category-strip-header {
+    justify-content: flex-end;
+    min-height: 32px;
+    padding: 5px 7px;
+  }
+
+  .category-strip .category-strip-actions {
+    margin-inline-start: auto;
+  }
+
+  .category-strip-title {
+    display: none;
+  }
+
+  .app .category-strip .category-search-container {
+    position: absolute;
+    top: calc(var(--page-pad-top, 0px) + 1px);
+    left: 0;
+    right: 72px;
+    padding-inline: 5px;
+    --cat-search-width: 100%;
+    --cat-search-margin: 0;
+  }
+
+  .category-strip .category-search-input {
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+
+  .category-strip .category-strip-top {
+    max-height: 32%;
+  }
 }
 
 

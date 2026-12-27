@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { SettingsSubTabs } from './SettingsSubTabs';
 import { useTranslation } from 'react-i18next';
 import i18n, { translateNativeError } from '../../i18n';
 import { validateSubSourceApiKey } from '../../services/subsource';
@@ -282,22 +283,11 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
 
   return (
     <div className="playback-tab-content" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div className="settings-tabs" style={{ padding: '0 20px', flexShrink: 0 }}>
-        <button
-          className={`settings-tab ${activeSubTab === 'subtitles' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('subtitles')}
-        >
-          {i18n.t('settings:subtitles.tabs.subtitles')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'audio' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('audio')}
-        >
-          {i18n.t('settings:subtitles.tabs.audio')}
-        </button>
-      </div>
-
-      <div className="settings-tab-content">
+      <SettingsSubTabs label={i18n.t('settings:tabs.subtitles')}
+        active={activeSubTab} onChange={setActiveSubTab} items={[
+          { id: 'subtitles', label: i18n.t('settings:subtitles.tabs.subtitles') },
+          { id: 'audio', label: i18n.t('settings:subtitles.tabs.audio') },
+        ]}>
 
       {activeSubTab === 'subtitles' ? (
         <>
@@ -323,6 +313,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
               <div className="form-group inline">
                 <label>{i18n.t('settings:subtitles.apiKey')}</label>
                 <input
+                  aria-label={i18n.t('settings:subtitles.apiKey')}
                   type="password"
                   value={localKey}
                   onChange={(e) => {
@@ -390,6 +381,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                 <div className="form-group inline">
                   <label>{i18n.t('settings:subtitles.username')}</label>
                   <input
+                    aria-label={i18n.t('settings:subtitles.username')}
                     type="text"
                     value={osUsername}
                     onChange={(e) => { setOsUsername(e.target.value); setOsError(''); }}
@@ -399,6 +391,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                 <div className="form-group inline">
                   <label>{i18n.t('settings:subtitles.password')}</label>
                   <input
+                    aria-label={i18n.t('settings:subtitles.password')}
                     type="password"
                     value={osPassword}
                     onChange={(e) => { setOsPassword(e.target.value); setOsError(''); }}
@@ -441,6 +434,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                 </div>
                 <div className="timeshift-retention-select">
                   <select
+                    aria-label={i18n.t('settings:subtitles.preferredProvider')}
                     value={merged.preferredProvider || 'subsource'}
                     onChange={async (e) => {
                       const val = e.target.value as 'subsource' | 'opensubtitles';
@@ -494,6 +488,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                   <span className="timeshift-toggle-sub">{i18n.t('settings:subtitles.defaultLanguageSub')}</span>
                 </div>
                 <select
+                  aria-label={i18n.t('settings:subtitles.defaultLanguage')}
                   value={merged.defaultLanguage}
                   onChange={(e) => update({ defaultLanguage: e.target.value })}
                 >
@@ -514,6 +509,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: '200px', justifyContent: 'flex-end' }}>
                   <input
+                    aria-label={i18n.t('settings:subtitles.defaultSize')}
                     type="range"
                     min="10"
                     max="80"
@@ -535,6 +531,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: '200px', justifyContent: 'flex-end' }}>
                   <input
+                    aria-label={i18n.t('settings:subtitles.verticalPosition')}
                     type="range"
                     min="0"
                     max="100"
@@ -555,6 +552,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                   <span className="timeshift-toggle-sub">{i18n.t('settings:subtitles.overrideEmbeddedSub')}</span>
                 </div>
                 <select
+                  aria-label={i18n.t('settings:subtitles.overrideEmbedded')}
                   value={merged.subAssOverride || 'yes'}
                   onChange={(e) => update({ subAssOverride: e.target.value as any })}
                 >
@@ -573,6 +571,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <input
+                    aria-label={i18n.t('settings:subtitles.textColor')}
                     type="color"
                     value={merged.subColor}
                     onChange={(e) => update({ subColor: e.target.value })}
@@ -593,6 +592,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <label className="toggle-switch">
                     <input
+                      aria-label={i18n.t('settings:subtitles.background')}
                       type="checkbox"
                       checked={merged.subBackgroundEnabled}
                       onChange={(e) => update({ subBackgroundEnabled: e.target.checked })}
@@ -611,6 +611,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <input
+                        aria-label={i18n.t('settings:subtitles.backgroundColor')}
                         type="color"
                         value={merged.subBackgroundColor}
                         onChange={(e) => update({ subBackgroundColor: e.target.value })}
@@ -628,6 +629,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: '200px', justifyContent: 'flex-end' }}>
                       <input
+                        aria-label={i18n.t('settings:subtitles.bgOpacity')}
                         type="range"
                         min="0"
                         max="100"
@@ -651,6 +653,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <input
+                    aria-label={i18n.t('settings:subtitles.outlineColor')}
                     type="color"
                     value={merged.subOutlineColor}
                     onChange={(e) => update({ subOutlineColor: e.target.value })}
@@ -746,6 +749,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:subtitles.normalizeLoudness')}
                     type="checkbox"
                     checked={merged.audioNormalize ?? false}
                     onChange={(e) => handleAudioNormalizeChange(e.target.checked)}
@@ -762,6 +766,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:subtitles.downmixStereo')}
                     type="checkbox"
                     checked={merged.audioDownmixStereo ?? false}
                     onChange={(e) => handleAudioDownmixChange(e.target.checked)}
@@ -830,6 +835,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                   <span className="timeshift-toggle-sub">{i18n.t('settings:subtitles.maxVolumeBoostSub')}</span>
                 </div>
                 <select
+                  aria-label={i18n.t('settings:subtitles.maxVolumeBoost')}
                   value={merged.audioMaxVolume || 100}
                   onChange={(e) => handleAudioMaxVolumeChange(Number(e.target.value))}
                 >
@@ -859,6 +865,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                   <span className="timeshift-toggle-sub">{i18n.t('settings:subtitles.defaultAudioLanguageSub')}</span>
                 </div>
                 <select
+                  aria-label={i18n.t('settings:subtitles.defaultAudioLanguage')}
                   value={merged.defaultAudioLanguage || 'default'}
                   onChange={(e) => update({ defaultAudioLanguage: e.target.value })}
                 >
@@ -889,6 +896,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
                   <span className="timeshift-toggle-sub">{i18n.t('settings:subtitles.audioDeviceSub')}</span>
                 </div>
                 <select
+                  aria-label={i18n.t('settings:subtitles.audioDevice')}
                   value={merged.audioDevice || 'auto'}
                   onChange={(e) => handleAudioDeviceChange(e.target.value)}
                 >
@@ -904,7 +912,7 @@ export function SubtitlesTab({ initialSubTab, settings, onSettingsChange }: Subt
           </div>
         </>
       )}
-      </div>
+      </SettingsSubTabs>
     </div>
   );
 }

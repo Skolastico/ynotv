@@ -230,6 +230,7 @@
 
 /* Row 2: Controls row */
 .npb-controls-row {
+  container: playback-controls / inline-size;
   gap: 16px;
   flex-wrap: wrap;
 }
@@ -239,7 +240,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 1;
+  flex: 1 1 170px;
   min-width: 0;
   min-height: 40px;
 }
@@ -359,7 +360,6 @@
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-  flex-shrink: 0;
 }
 
 /* Extra controls group - add left margin to separate from play/stop */
@@ -379,6 +379,10 @@
 
 .npb-aspect-menu {
   position: absolute;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   bottom: calc(100% + 8px);
   right: 0;
   background: var(--npb-menu-bg, rgba(20, 20, 20, 0.95));
@@ -410,6 +414,8 @@
 
 .npb-aspect-item {
   background: none;
+  flex-shrink: 0;
+  min-height: 26px;
   border: none;
   color: var(--npb-menu-item-color, rgba(255, 255, 255, 0.8));
   padding: 6px 10px;
@@ -429,6 +435,16 @@
   background: var(--npb-menu-item-active-bg, rgba(0, 212, 255, 0.15));
   color: var(--npb-menu-item-active-color, #00d4ff);
   font-weight: 600;
+}
+
+[data-theme="light"] .now-playing-bar .npb-aspect-item.active {
+  background: var(--accent-primary, #0067bc);
+  color: #fff;
+}
+
+.now-playing-bar .npb-aspect-item:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
 }
 
 .npb-btn {
@@ -633,9 +649,59 @@
   gap: 16px;
 }
 
+/* CSS zoom changes how much space is available inside the player even
+   when the viewport media queries still match a wider window. */
+@container playback-controls (width < 760px) {
+  .npb-controls-row .npb-progress-section {
+    min-height: 28px;
+  }
+  .npb-controls-row .npb-controls {
+    gap: 4px;
+    margin-left: 0;
+    padding-left: 0;
+    border-left: none;
+  }
+  .npb-controls-row .npb-btn {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+@container playback-controls (width < 400px) {
+  .npb-controls-row .npb-progress-section {
+    flex-basis: 60px;
+    gap: 4px;
+  }
+  .npb-controls-row .npb-progress-vod {
+    flex-basis: 100%;
+  }
+  .npb-controls-row :is(.npb-time-remaining, .npb-volume-value) {
+    display: none;
+  }
+  .npb-controls-row .npb-btn {
+    width: 26px;
+    height: 27px;
+  }
+  .npb-controls-row .npb-volume-slider {
+    width: 46px;
+  }
+}
+
+@media (max-width: 700px), (max-height: 400px) {
+  .now-playing-bar .npb-controls-row {
+    gap: 8px;
+    justify-content: center;
+  }
+  .now-playing-bar .npb-channel-section {
+    max-width: 100%;
+  }
+}
+
 /* Quick Record Modal */
 .npb-modal-overlay {
   position: fixed;
+  padding: 38px 0 8px;
+  box-sizing: border-box;
   top: 0;
   left: 0;
   right: 0;
@@ -648,6 +714,10 @@
 }
 
 .npb-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  box-sizing: border-box;
   background: var(--npb-modal-bg, var(--surface-color, #1a1a1a));
   border: var(--npb-modal-border, 1px solid rgba(255, 255, 255, 0.1));
   border-radius: var(--npb-modal-radius, 12px);
@@ -692,11 +762,14 @@
 
 .npb-modal-body {
   padding: 20px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
 }
 
 .npb-modal-body p {
   margin: 0 0 12px 0;
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--text-primary, #fff);
   font-size: 0.9rem;
 }
 
@@ -713,7 +786,7 @@
   display: block;
   margin-bottom: 8px;
   font-size: 0.85rem;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--text-secondary, #ccc);
 }
 
 /* "Record until Stop" checkbox row in the Quick Record modal */
@@ -762,6 +835,8 @@
 
 .npb-modal-footer .npb-btn {
   width: auto;
+  min-height: 34px;
+  height: auto;
   padding: 8px 16px;
   font-size: 0.9rem;
 }
@@ -769,6 +844,26 @@
 .npb-modal-footer .npb-btn.secondary {
   background: transparent;
   border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+[data-theme="light"] .npb-modal-overlay .npb-modal {
+  --npb-modal-bg: rgba(255, 255, 255, 0.98);
+  --npb-modal-input-bg: rgba(0, 0, 0, 0.04);
+  --npb-modal-input-border: 1px solid rgba(0, 0, 0, 0.16);
+}
+
+[data-theme="light"] .npb-modal :is(.npb-modal-close, .npb-btn.secondary) {
+  color: var(--text-primary, #111);
+  border-color: rgba(0, 0, 0, 0.15);
+}
+
+@media (max-height: 450px) {
+  .npb-modal :is(.npb-modal-header, .npb-modal-body, .npb-modal-footer) {
+    padding: 8px 12px;
+  }
+  .npb-modal .npb-form-group {
+    margin-top: 8px;
+  }
 }
 
 .npb-modal-footer .npb-btn.secondary:hover {
@@ -994,13 +1089,13 @@ html.modern-ui-v3 .now-playing-bar.clean-design,
   right: 0 !important;
   width: 100% !important;
   border-radius: 0 !important;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 55%, rgba(0, 0, 0, 0) 100%) !important;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.92), rgba(0, 0, 0, 0.65) calc(100% - 22px), transparent) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   border: none !important;
   border-top: none !important;
   box-shadow: none !important;
-  padding: 16px 24px 20px 24px !important;
+  padding: 22px clamp(8px, 2.5vw, 24px) clamp(10px, 2.5vh, 20px) !important;
   box-sizing: border-box;
 }
 
@@ -1022,6 +1117,7 @@ html.modern-ui-v3 .now-playing-bar.clean-design::after,
 }
 
 .npb-clean-layout {
+  container: playback / inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1143,6 +1239,8 @@ html.modern-ui-v3 .now-playing-bar.clean-design::after,
 /* Bottom controls row */
 .npb-clean-controls-row {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
   width: 100%;
@@ -1153,12 +1251,10 @@ html.modern-ui-v3 .now-playing-bar.clean-design::after,
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
 }
 
 .npb-clean-center {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1195,6 +1291,8 @@ html.modern-ui-v3 .now-playing-bar.clean-design::after,
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .npb-clean-right > div {
@@ -1311,5 +1409,58 @@ html.modern-ui-v3 .now-playing-bar.clean-design::after,
   min-width: 26px;
   text-align: left;
   white-space: nowrap;
+}
+
+/* Keep the transport centred while both sides fit. Below that, let each
+   group occupy its natural width instead of layering buttons over play. */
+@container playback (width >= 1100px) {
+  .npb-clean-controls-row :is(.npb-clean-left, .npb-clean-right) {
+    flex: 1 1 0;
+  }
+}
+
+@container playback (width < 960px) {
+  .npb-clean-controls-row :is(.npb-clean-left, .npb-clean-right, .npb-clean-center) {
+    gap: 5px;
+  }
+  .npb-clean-controls-row .npb-clean-volume-slider {
+    width: 52px;
+  }
+  .npb-clean-controls-row .npb-clean-play-btn {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@container playback (width < 740px) {
+  .npb-clean-controls-row .npb-clean-right {
+    flex: 1 1 100%;
+    justify-content: space-evenly;
+  }
+}
+
+@container playback (width < 440px) {
+  .npb-clean-controls-row :is(.npb-clean-left, .npb-clean-right, .npb-clean-center) {
+    gap: 2px;
+  }
+  .npb-clean-controls-row .npb-clean-btn {
+    width: 26px;
+    height: 28px;
+  }
+  .npb-clean-controls-row .npb-clean-volume-slider {
+    width: 42px;
+  }
+  .npb-clean-controls-row :is(.npb-clean-volume-value, .npb-clean-dvr-dash) {
+    display: none;
+  }
+  .npb-clean-controls-row .npb-speed-menu {
+    left: 0;
+    right: auto;
+  }
+}
+
+.now-playing-bar :is(button, input):focus-visible {
+  outline: 2px solid var(--accent-primary, #00d4ff);
+  outline-offset: 1px;
 }
 

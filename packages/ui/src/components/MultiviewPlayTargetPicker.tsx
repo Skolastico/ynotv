@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { StoredChannel } from '../db';
 import type { LayoutMode, ViewerSlot } from '../hooks/useMultiview';
 import { applyTvFocus } from '../services/spatialNavigation';
+import { DialogSurface } from './common/DialogSurface';
 import './MultiviewPlayTargetPicker.css';
 
 interface MultiviewPlayTargetPickerProps {
@@ -48,16 +49,6 @@ export function MultiviewPlayTargetPicker({
     return [] as (2 | 3 | 4)[];
   }, [layout]);
 
-  // Escape closes (matches the other sports modals).
-  useEffect(() => {
-    if (!channel) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [channel, onClose]);
-
   // Drop the D-pad highlight on the first target when opened (controller
   // flows), so users can press OK / Down without a dead first press.
   useEffect(() => {
@@ -89,11 +80,10 @@ export function MultiviewPlayTargetPicker({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div
+      <DialogSurface
         className="mvtp-modal multiview-target-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('sports:sendToScreen', 'Send to screen')}
+        label={t('sports:sendToScreen', 'Send to screen')}
+        onDismiss={onClose}
       >
         <div className="mvtp-header">
           <div className="mvtp-title-row">
@@ -117,7 +107,7 @@ export function MultiviewPlayTargetPicker({
         </div>
 
         <div className="mvtp-targets">
-          <button className="mvtp-target mvtp-main" onClick={() => onPlayMain(channel)}>
+          <button className="mvtp-target mvtp-main" title={mainLabel} onClick={() => onPlayMain(channel)}>
             <span className="mvtp-target-slot">1</span>
             <span className="mvtp-target-label">{mainLabel}</span>
           </button>
@@ -125,6 +115,7 @@ export function MultiviewPlayTargetPicker({
             <button
               key={slotId}
               className="mvtp-target"
+              title={slotLabel(slotId)}
               onClick={() => onSendToSlot(slotId, channel)}
             >
               <span className="mvtp-target-slot">{slotId}</span>
@@ -132,7 +123,7 @@ export function MultiviewPlayTargetPicker({
             </button>
           ))}
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

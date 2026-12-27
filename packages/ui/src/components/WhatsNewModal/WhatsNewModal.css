@@ -1,4 +1,5 @@
 .whats-new-overlay {
+  container: welcome / size;
   position: fixed;
   top: 0;
   left: 0;
@@ -24,7 +25,8 @@
   border-radius: 20px;
   width: 90%;
   max-width: 520px;
-  max-height: 85vh;
+  max-height: 85%;
+  box-sizing: border-box;
   overflow: hidden;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6),
               inset 0 1px 0 rgba(255, 255, 255, 0.1);
@@ -75,9 +77,6 @@
   font-weight: 700;
   color: #ffffff;
   letter-spacing: -0.3px;
-  background: linear-gradient(90deg, #ffffff, #e0e0e0);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
 }
 
 .whats-new-badge {
@@ -95,9 +94,10 @@
 }
 
 .whats-new-close {
+  flex-shrink: 0;
   background: none;
   border: none;
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.78);
   font-size: 1.1rem;
   cursor: pointer;
   padding: 6px;
@@ -109,6 +109,11 @@
   transition: all 0.2s;
   width: 32px;
   height: 32px;
+}
+
+.whats-new-panel :is(button, .whats-new-content):focus-visible {
+  outline: 2px solid #78d9ff;
+  outline-offset: -2px;
 }
 
 .whats-new-close:hover {
@@ -238,8 +243,8 @@
 }
 
 .whats-new-btn-primary {
-  background: linear-gradient(135deg, #00d4ff, #0072ff);
-  color: #ffffff;
+  background: linear-gradient(135deg, #00d4ff, #1887ff);
+  color: #061523;
   border: none;
   border-radius: 10px;
   padding: 12px 28px;
@@ -259,4 +264,45 @@
 .whats-new-btn-primary:active {
   transform: translateY(0);
   box-shadow: 0 2px 10px rgba(0, 212, 255, 0.2);
+}
+
+@container welcome (height < 550px) or (width < 560px) {
+  .whats-new-panel {
+    max-height: calc(100% - 16px);
+    width: calc(100% - 24px);
+    border-radius: 14px;
+  }
+
+  .whats-new-header, .whats-new-footer {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .whats-new-header h2 {
+    font-size: 17px;
+  }
+
+  .whats-new-content {
+    padding: 12px 16px;
+  }
+
+  .whats-new-badge {
+    margin-right: 0;
+    white-space: nowrap;
+  }
+
+  .whats-new-btn-primary {
+    padding: 8px 16px;
+  }
+}
+
+@container welcome (width < 365px) {
+  .whats-new-sparkle { display: none; }
+  .whats-new-badge { font-size: 10px; padding: 3px 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whats-new-overlay, .whats-new-panel, .whats-new-sparkle {
+    animation: none;
+  }
 }

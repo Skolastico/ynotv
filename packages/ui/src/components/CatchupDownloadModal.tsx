@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from './common/DialogSurface';
 import { createPortal } from 'react-dom';
 import './DvrScheduleOptionsModal.css';
 
@@ -27,7 +28,7 @@ export function CatchupDownloadModal({
   onConfirm,
   onCancel,
 }: CatchupDownloadModalProps) {
-  const { t } = useTranslation('dvr');
+  const { t, i18n } = useTranslation('dvr');
   const [startPadding, setStartPadding] = useState(defaultStartPadding);
   const [endPadding, setEndPadding] = useState(defaultEndPadding);
 
@@ -37,20 +38,6 @@ export function CatchupDownloadModal({
       setEndPadding(defaultEndPadding);
     }
   }, [isOpen, defaultStartPadding, defaultEndPadding]);
-
-  // Handle escape key
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCancel();
-      }
-    };
-
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, onCancel]);
 
   const handleConfirm = useCallback(() => {
     onConfirm({
@@ -62,11 +49,11 @@ export function CatchupDownloadModal({
   if (!isOpen) return null;
 
   return createPortal(
-    <div className="dvr-options-modal-overlay" onClick={onCancel}>
-      <div className="dvr-options-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="dvr-options-modal-overlay" onClick={e => { if (e.target === e.currentTarget) onCancel(); }}>
+      <DialogSurface className="dvr-options-modal" label={i18n.t('vod:download') + ' · Catchup'} onDismiss={onCancel}>
         <div className="dvr-options-modal-header">
-          <h3>📥 Download Catchup Program</h3>
-          <button className="dvr-options-modal-close" onClick={onCancel}>
+          <h3>📥 {i18n.t('vod:download') + ' · Catchup'}</h3>
+          <button className="dvr-options-modal-close" aria-label={i18n.t('common:close')} onClick={onCancel}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -84,10 +71,11 @@ export function CatchupDownloadModal({
 
           {/* Padding */}
           <div className="dvr-options-form-group">
-            <label className="dvr-options-label">{t('startPaddingMinutes')}</label>
+            <label className="dvr-options-label" htmlFor="dvr-options-startPaddingMinutes">{t('startPaddingMinutes')}</label>
             <input
               type="number"
               min="0"
+              id="dvr-options-startPaddingMinutes"
               value={startPadding}
               onChange={(e) => setStartPadding(Math.max(0, parseInt(e.target.value, 10) || 0))}
               className="dvr-options-number-input"
@@ -96,10 +84,11 @@ export function CatchupDownloadModal({
           </div>
 
           <div className="dvr-options-form-group">
-            <label className="dvr-options-label">{t('endPaddingMinutes')}</label>
+            <label className="dvr-options-label" htmlFor="dvr-options-endPaddingMinutes">{t('endPaddingMinutes')}</label>
             <input
               type="number"
               min="0"
+              id="dvr-options-endPaddingMinutes"
               value={endPadding}
               onChange={(e) => setEndPadding(Math.max(0, parseInt(e.target.value, 10) || 0))}
               className="dvr-options-number-input"
@@ -110,13 +99,13 @@ export function CatchupDownloadModal({
 
         <div className="dvr-options-modal-footer">
           <button className="dvr-options-btn dvr-options-btn-secondary" onClick={onCancel}>
-            Cancel
+            {i18n.t('common:cancel')}
           </button>
           <button className="dvr-options-btn dvr-options-btn-primary" onClick={handleConfirm}>
-            Download
+            {i18n.t('vod:download')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

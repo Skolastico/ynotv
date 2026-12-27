@@ -113,6 +113,7 @@ export function StartupTab({
             </div>
           </div>
           <select
+            aria-label={i18n.t('settings:startup.startupView')}
             value={startupView}
             onChange={(e) => onStartupViewChange(e.target.value as StartupTabProps['startupView'])}
             style={{
@@ -159,6 +160,7 @@ export function StartupTab({
               </div>
             </div>
             <input
+              aria-label={i18n.t('settings:startup.rememberLastChannels')}
               type="checkbox"
               checked={localValue}
               onChange={(e) => handleToggle(e.target.checked)}
@@ -187,6 +189,7 @@ export function StartupTab({
               </div>
             </div>
             <input
+              aria-label={i18n.t('settings:startup.reopenLastOnStartup')}
               type="checkbox"
               checked={localReopenValue}
               onChange={(e) => handleReopenToggle(e.target.checked)}

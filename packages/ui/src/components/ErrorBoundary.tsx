@@ -105,29 +105,36 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         style={{
           position: 'fixed',
           inset: 0,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 1fr)',
+          gridAutoRows: 'max-content',
+          justifyItems: 'center',
+          alignContent: 'safe center',
+          overflow: 'auto',
+          overflowWrap: 'anywhere',
+          boxSizing: 'border-box',
           gap: '14px',
           background: '#0b0e14',
           color: '#e8ecf3',
           fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
           textAlign: 'center',
-          padding: '32px',
+          padding: 'clamp(12px, 4vw, 32px)',
         }}
       >
         <div style={{ fontSize: '22px', fontWeight: 600, letterSpacing: '1px', color: '#00d4ff' }}>
           ynoTV
         </div>
-        <div style={{ fontSize: '15px', fontWeight: 600 }}>
+        <div role="alert" style={{ fontSize: '15px', fontWeight: 600 }}>
           Something went wrong{quota ? ' — storage is full' : ''}
         </div>
         <div
+          role="region"
+          aria-label="Error details"
+          tabIndex={0}
           style={{
             fontSize: '13px',
             color: '#9aa3b2',
-            maxWidth: '520px',
+            maxWidth: 'min(520px, 100%)',
             wordBreak: 'break-word',
             whiteSpace: 'pre-wrap',
             maxHeight: '160px',
@@ -147,7 +154,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               border: '1px solid #232b3a',
               borderRadius: '8px',
               padding: '10px 14px',
-              maxWidth: '480px',
+              maxWidth: 'min(480px, 100%)',
+              boxSizing: 'border-box',
               textAlign: 'left',
               lineHeight: 1.6,
             }}
@@ -163,7 +171,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               </div>
             ))}
             {usage.entries.length > 5 && (
-              <div style={{ color: '#6b7280' }}>…and {usage.entries.length - 5} more</div>
+              <div style={{ color: '#9aa3b2' }}>…and {usage.entries.length - 5} more</div>
             )}
           </div>
         )}
@@ -201,7 +209,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             {this.state.clearing ? 'Clearing…' : 'Clear app storage'}
           </button>
         </div>
-        <div style={{ fontSize: '12px', color: '#6b7280' }}>
+        <div style={{ fontSize: '12px', color: '#9aa3b2' }}>
           If this keeps happening, enable Debug logging in Settings and share the log.
         </div>
       </div>

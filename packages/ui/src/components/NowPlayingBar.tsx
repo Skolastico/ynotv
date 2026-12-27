@@ -1,4 +1,6 @@
-import { type ChangeEvent, useEffect, useState, useRef, useCallback, useMemo } from 'react';
+import { type ChangeEvent, useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo } from 'react';
+import { useToolbarDisclosure } from '../hooks/useToolbarDisclosure';
+import { DialogSurface } from './common/DialogSurface';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
@@ -110,6 +112,40 @@ function formatTime(seconds: number): string {
     return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   }
   return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+/** Keep menus anchored to their trigger when controls wrap or the UI is zoomed. */
+function usePlaybackMenu(open: boolean, setOpen: (open: boolean) => void) {
+  const disclosure = useToolbarDisclosure<HTMLDivElement>(open, setOpen);
+  const { ref } = disclosure;
+  useLayoutEffect(() => {
+    const group = ref.current;
+    const menu = group?.querySelector<HTMLElement>('.npb-aspect-menu');
+    if (!open || !group || !menu) return;
+    const position = () => {
+      const rect = group.getBoundingClientRect();
+      if (!rect.width || !group.offsetWidth) return;
+      const zoom = rect.width / group.offsetWidth;
+      const above = rect.top / zoom - 46;
+      const below = (window.innerHeight - rect.bottom) / zoom - 16;
+      const left = Math.max(8, Math.min(rect.right / zoom - menu.offsetWidth, window.innerWidth / zoom - menu.offsetWidth - 8));
+      menu.style.left = `${left - rect.left / zoom}px`;
+      menu.style.right = 'auto';
+      menu.style.top = below > above ? 'calc(100% + 8px)' : 'auto';
+      menu.style.bottom = below > above ? 'auto' : 'calc(100% + 8px)';
+      menu.style.maxHeight = `${Math.max(40, above, below)}px`;
+    };
+    position();
+    window.addEventListener('resize', position);
+    const observer = new ResizeObserver(position);
+    observer.observe(group.closest('.now-playing-bar') ?? group);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', position);
+      if (menu.contains(document.activeElement)) group.querySelector('button')?.focus({ preventScroll: true });
+    };
+  }, [open, ref]);
+  return disclosure;
 }
 
 export function NowPlayingBar({
@@ -344,7 +380,7 @@ export function NowPlayingBar({
   // Playback speed state
   const [speed, setSpeed] = useState<number>(1);
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
-  const speedMenuRef = useRef<HTMLDivElement>(null);
+  const speedDisclosure = usePlaybackMenu(showSpeedMenu, setShowSpeedMenu);
   const lastUrlRef = useRef<string | null>(null);
   const currentUrl = isVod ? vodInfo?.url : channel?.direct_url;
 
@@ -355,18 +391,6 @@ export function NowPlayingBar({
       lastUrlRef.current = currentUrl || null;
     }
   }, [currentUrl, isVod]);
-
-  // Close playback speed menu on outside click
-  useEffect(() => {
-    if (!showSpeedMenu) return;
-    const handleClick = (e: MouseEvent) => {
-      if (speedMenuRef.current && !speedMenuRef.current.contains(e.target as Node)) {
-        setShowSpeedMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, [showSpeedMenu]);
 
   const SPEED_OPTIONS = [1.0, 1.25, 1.5, 1.75, 2.0];
 
@@ -386,26 +410,11 @@ export function NowPlayingBar({
 
   // Aspect ratio menu state
   const [showAspectMenu, setShowAspectMenu] = useState(false);
-  const aspectMenuRef = useRef<HTMLDivElement>(null);
+  const aspectDisclosure = usePlaybackMenu(showAspectMenu, setShowAspectMenu);
 
   // Visualizer menu state
   const [showVisualizerMenu, setShowVisualizerMenu] = useState(false);
-  const visualizerMenuRef = useRef<HTMLDivElement>(null);
-
-  // Close aspect ratio menu & visualizer menu on outside click
-  useEffect(() => {
-    if (!showAspectMenu && !showVisualizerMenu) return;
-    const handleClick = (e: MouseEvent) => {
-      if (aspectMenuRef.current && !aspectMenuRef.current.contains(e.target as Node)) {
-        setShowAspectMenu(false);
-      }
-      if (visualizerMenuRef.current && !visualizerMenuRef.current.contains(e.target as Node)) {
-        setShowVisualizerMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, [showAspectMenu, showVisualizerMenu]);
+  const visualizerDisclosure = usePlaybackMenu(showVisualizerMenu, setShowVisualizerMenu);
 
   const isClean = playerControlDesign === 'clean';
   // When channel info overlay is enabled or clean design is active, hide channel details from the bar for live TV
@@ -550,6 +559,7 @@ export function NowPlayingBar({
   const progressBarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!visible) return;
     if (!currentProgram) {
       setProgress(0);
       setTimeRemaining('');
@@ -581,7 +591,7 @@ export function NowPlayingBar({
     updateProgress();
     const interval = setInterval(updateProgress, 1000);
     return () => clearInterval(interval);
-  }, [currentProgram]);
+  }, [currentProgram, visible]);
 
   // Calculate position from mouse/touch event on progress bar
   const getSeekPosition = useCallback((clientX: number): number => {
@@ -782,8 +792,19 @@ export function NowPlayingBar({
   return (
     <div
       className={`now-playing-bar ${isClean ? 'clean-design' : ''} ${visible ? 'visible' : 'hidden'}`}
+      inert={!visible && !showRecordModal && !showSourcePicker}
       onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
+      onMouseLeave={event => {
+        if (!event.currentTarget.querySelector(':focus-visible')) onMouseLeave?.();
+      }}
+      onFocus={event => {
+        if (event.target.matches(':focus-visible')) onMouseEnter?.();
+      }}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(':hover')) {
+          onMouseLeave?.();
+        }
+      }}
     >
       {/* Overlay slot — rendered above the bar, e.g. failover group members */}
       {overlay && (
@@ -873,6 +894,7 @@ export function NowPlayingBar({
                 <input
                   type="range"
                   className="npb-clean-volume-slider"
+                  aria-label={t('volume')}
                   min="0"
                   max={maxVolume}
                   value={volume}
@@ -993,9 +1015,10 @@ export function NowPlayingBar({
               {/* Right Group: Toggle Stats, Aspect Ratio, Speed, Audio, Subtitles, Source Picker, PiP, Fullscreen */}
               <div className="npb-clean-right">
                 {isVod && (
-                  <div style={{ position: 'relative' }} ref={speedMenuRef}>
+                  <div style={{ position: 'relative' }} {...speedDisclosure}>
                     <button
                       className={`npb-clean-btn npb-speed-btn${showSpeedMenu ? ' active' : ''}`}
+                      aria-expanded={showSpeedMenu}
                       onClick={() => setShowSpeedMenu(v => !v)}
                       disabled={!canControl}
                       title={t('playbackSpeed', { speed })}
@@ -1066,9 +1089,10 @@ export function NowPlayingBar({
                 )}
 
                 {onSetAspectRatio && (
-                  <div style={{ position: 'relative' }} ref={aspectMenuRef}>
+                  <div style={{ position: 'relative' }} {...aspectDisclosure}>
                     <button
                       className="npb-clean-btn"
+                      aria-expanded={showAspectMenu}
                       onClick={() => setShowAspectMenu(v => !v)}
                       disabled={!canControl}
                       title={t('aspectRatio')}
@@ -1095,9 +1119,10 @@ export function NowPlayingBar({
                 )}
 
                 {isAudioOnly && onSetAudioVisualizerMode && (
-                  <div style={{ position: 'relative' }} ref={visualizerMenuRef}>
+                  <div style={{ position: 'relative' }} {...visualizerDisclosure}>
                     <button
                       className={`npb-clean-btn ${showVisualizerMenu ? 'active' : ''}`}
+                      aria-expanded={showVisualizerMenu}
                       onClick={() => setShowVisualizerMenu(v => !v)}
                       title={t('audioVisualizerStyle')}
                     >
@@ -1660,9 +1685,10 @@ export function NowPlayingBar({
 
               {/* Aspect Ratio controls */}
               {onSetAspectRatio && (
-                <div className="npb-controls npb-aspect-controls" ref={aspectMenuRef}>
+                <div className="npb-controls npb-aspect-controls" {...aspectDisclosure}>
                   <button
                     className="npb-btn"
+                    aria-expanded={showAspectMenu}
                     onClick={() => setShowAspectMenu(v => !v)}
                     disabled={!canControl}
                     title={t('aspectRatio')}
@@ -1690,9 +1716,10 @@ export function NowPlayingBar({
 
               {/* Audio Visualizer controls */}
               {isAudioOnly && onSetAudioVisualizerMode && (
-                <div className="npb-controls npb-aspect-controls" ref={visualizerMenuRef}>
+                <div className="npb-controls npb-aspect-controls" {...visualizerDisclosure}>
                   <button
                     className={`npb-btn ${showVisualizerMenu ? 'active' : ''}`}
+                    aria-expanded={showVisualizerMenu}
                     onClick={() => setShowVisualizerMenu(v => !v)}
                     disabled={!canControl}
                     title={t('audioVisualizerStyle')}
@@ -1734,9 +1761,10 @@ export function NowPlayingBar({
 
               {/* Playback speed controls (VOD only) */}
               {isVod && (
-                <div className="npb-controls npb-speed-controls" style={{ position: 'relative' }} ref={speedMenuRef}>
+                <div className="npb-controls npb-speed-controls" style={{ position: 'relative' }} {...speedDisclosure}>
                   <button
                     className={`npb-btn npb-speed-btn${showSpeedMenu ? ' active' : ''}`}
+                    aria-expanded={showSpeedMenu}
                     onClick={() => setShowSpeedMenu(v => !v)}
                     disabled={!canControl}
                     title={t('playbackSpeed', { speed })}
@@ -1772,6 +1800,7 @@ export function NowPlayingBar({
                 <input
                   type="range"
                   className="npb-volume-slider"
+                  aria-label={t('volume')}
                   min="0"
                   max={maxVolume}
                   value={volume}
@@ -1812,11 +1841,11 @@ export function NowPlayingBar({
 
         {/* Quick Record Modal - rendered via portal to center in viewport */}
         {showRecordModal && createPortal(
-          <div className="npb-modal-overlay" onClick={() => setShowRecordModal(false)}>
-            <div className="npb-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="npb-modal-overlay" onClick={e => { if (e.target === e.currentTarget) setShowRecordModal(false); }}>
+            <DialogSurface className="npb-modal" label={t('quickRecord')} onDismiss={() => setShowRecordModal(false)}>
               <div className="npb-modal-header">
                 <h3>{t('quickRecord')}</h3>
-                <button className="npb-modal-close" onClick={() => setShowRecordModal(false)}>
+                <button className="npb-modal-close" aria-label={t('close')} onClick={() => setShowRecordModal(false)}>
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <line x1="18" y1="6" x2="6" y2="18" />
                     <line x1="6" y1="6" x2="18" y2="18" />
@@ -1826,8 +1855,9 @@ export function NowPlayingBar({
               <div className="npb-modal-body">
                 <p>{t('recordChannel', { name: channel?.name })}</p>
                 <div className="npb-form-group">
-                  <label>{t('recordingTitle')}</label>
+                  <label htmlFor="quick-record-title">{t('recordingTitle')}</label>
                   <input
+                    id="quick-record-title"
                     type="text"
                     value={recordTitle}
                     onChange={(e) => setRecordTitle(e.target.value)}
@@ -1846,8 +1876,9 @@ export function NowPlayingBar({
                   </label>
                 </div>
                 <div className="npb-form-group">
-                  <label>{t('durationMinutes')}</label>
+                  <label htmlFor="quick-record-minutes">{t('durationMinutes')}</label>
                   <input
+                    id="quick-record-minutes"
                     type="number"
                     min="1"
                     max="180"
@@ -1861,7 +1892,7 @@ export function NowPlayingBar({
                 <button className="npb-btn secondary" onClick={() => setShowRecordModal(false)}>{t('cancel')}</button>
                 <button className="npb-btn primary" onClick={handleStartRecording}>{t('startRecording')}</button>
               </div>
-            </div>
+            </DialogSurface>
           </div>,
           document.body
         )}
@@ -1899,6 +1930,7 @@ export function NowPlayingBar({
             <input
               type="range"
               className="npb-volume-slider"
+              aria-label={t('volume')}
               min="0"
               max={maxVolume}
               value={volume}

@@ -24,8 +24,6 @@ import {
   useNuvioGoBack,
   useTraktCatalogRefreshToken,
   useUIStore,
-  useNuvioHasUnsavedHomeLayout,
-  useNuvioTabSaveFn
 } from '../../stores/uiStore';
 import {
   fetchNuvioLibrary,
@@ -52,6 +50,7 @@ import { PosterSizeSlider } from '../PosterSizeSlider';
 import { NuvioPersonDetail } from './NuvioPersonDetail';
 import { NuvioPinModal } from './NuvioPinModal';
 import { useModal } from '../Modal';
+import { confirmNuvioLayoutChange } from './confirmNuvioLayoutChange';
 import type { StremioStream, StremioVideo, StremioMeta, BadgeSource, StreamAutoPlayMode, StreamAutoPlaySourceScope } from '../../types/stremio';
 import type { StremioMetaPreview, InstalledAddon } from '../../types/stremio';
 import { scrobbler, TRAKT_CATALOG_DEFINITIONS } from '../../services/scrobbler';
@@ -420,9 +419,7 @@ function NuvioPageContent({
   const authStore = useNuvioAuthStore();
   const collectionStore = useNuvioCollectionStore();
   const pluginStore = useNuvioPluginStore();
-  const { showConfirm, ModalComponent } = useModal();
-  const nuvioHasUnsavedHomeLayout = useNuvioHasUnsavedHomeLayout();
-  const nuvioTabSaveFn = useNuvioTabSaveFn();
+  const { showConfirmThree, ModalComponent } = useModal();
 
   const nuvioPosterSize = useUIStore((s) => s.nuvioPosterSize);
   const setNuvioPosterSize = useUIStore((s) => s.setNuvioPosterSize);
@@ -475,18 +472,20 @@ function NuvioPageContent({
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isLoginMode, setIsLoginMode] = useState(true);
 
-  const handleAuthSubmit = async (e: React.FormEvent) => {
+  const handleAuthSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (authStore.isSyncing) return;
     setLoginError(null);
-    if (!loginEmail || !loginPassword) {
+    if (!loginEmail.trim() || !loginPassword) {
       setLoginError(t('pleaseFillAllFields'));
+      e.currentTarget.querySelector<HTMLInputElement>(loginEmail.trim() ? '[type=password]' : '[type=email]')?.focus();
       return;
     }
     try {
       if (isLoginMode) {
-        await authStore.login(loginEmail, loginPassword);
+        await authStore.login(loginEmail.trim(), loginPassword);
       } else {
-        await authStore.signup(loginEmail, loginPassword);
+        await authStore.signup(loginEmail.trim(), loginPassword);
       }
       setLoginEmail('');
       setLoginPassword('');
@@ -497,6 +496,10 @@ function NuvioPageContent({
 
   const [catalogFilter, setCatalogFilter] = useState('');
   const [nuvioSearchQuery, setNuvioSearchQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (nuvioView === 'search') searchInputRef.current?.focus({ preventScroll: true });
+  }, [nuvioView]);
   const [editableCollections, setEditableCollections] = useState<NuvioCollection[]>([]);
 
   const tmdbApiKey = useSettingsStore((s) => s.tmdbApiKey);
@@ -533,26 +536,8 @@ function NuvioPageContent({
 
   // Helper to navigate to a top-level view and clear any detail overlay
   const navigateToView = (view: 'home' | 'library' | 'search' | 'collections' | 'addons' | 'scrapers' | 'settings') => {
-    if (nuvioView === 'settings' && nuvioHasUnsavedHomeLayout) {
-      showConfirm(
-        'Unsaved Changes',
-        "Changes aren't saved, would you like to save homepage layout?",
-        async () => {
-          try {
-            await nuvioTabSaveFn?.();
-            useUIStore.setState({ nuvioHasUnsavedHomeLayout: false });
-            performNavigation(view);
-          } catch (err) {
-            // Error was already alerted inside child component
-          }
-        },
-        () => {
-          useUIStore.setState({ nuvioHasUnsavedHomeLayout: false });
-          performNavigation(view);
-        },
-        'Save',
-        'Discard Changes'
-      );
+    if (nuvioView === 'settings') {
+      confirmNuvioLayoutChange(showConfirmThree, () => performNavigation(view));
     } else {
       performNavigation(view);
     }
@@ -897,48 +882,63 @@ function NuvioPageContent({
     }
   }, [nuvioView, nuvioActiveMeta, token, profile?.profile_index, libraryLoaded]);
 
+  const lastCard = useRef<HTMLElement | null>(null);
+  const lastFolder = useRef<string | null>(null);
   useEffect(() => {
-    const handleMouseBack = (e: MouseEvent) => {
-      if (isMouseBackButtonActive(shortcuts, e.button)) {
-        e.preventDefault();
-        e.stopPropagation();
-
-        if (pinPromptProfile) {
-          setPinPromptProfile(null);
-        } else if (nuvioActivePersonId) {
-          nuvioGoBack();
-        } else if (nuvioActiveMeta) {
-          nuvioGoBack();
-        } else if (selectedFolder) {
-          handleBackFromFolder();
-        } else if (selectedService) {
-          setSelectedService(null);
-        } else if (nuvioHistory.length > 1) {
-          nuvioGoBack();
-        } else if (nuvioView !== 'home') {
-          setNuvioView('home');
-        } else {
-          onClose();
-        }
+    if (nuvioActiveMeta) {
+      document.querySelector<HTMLButtonElement>('.nuvio-page .stremio-detail-back-btn')?.focus({ preventScroll: true });
+    } else if (!nuvioActivePersonId && lastCard.current) {
+      if (lastCard.current.isConnected && lastCard.current.getClientRects().length) {
+        lastCard.current.focus({ preventScroll: true });
       }
+      lastCard.current = null;
+    }
+  }, [nuvioActiveMeta, nuvioActivePersonId]);
+
+  useEffect(() => {
+    if (selectedFolder) {
+      document.querySelector<HTMLButtonElement>('.nuvio-folder-detail-back-btn')?.focus({ preventScroll: true });
+    } else if (lastFolder.current) {
+      document.querySelector<HTMLButtonElement>(`.nuvio-folder-card[data-folder-id="${CSS.escape(lastFolder.current)}"]`)?.focus();
+      lastFolder.current = null;
+    }
+  }, [selectedFolder]);
+
+  useEffect(() => {
+    const back = () => {
+      if (pinPromptProfile) setPinPromptProfile(null);
+      else if (nuvioActivePersonId || nuvioActiveMeta) nuvioGoBack();
+      else if (selectedFolder) handleBackFromFolder();
+      else if (selectedService) setSelectedService(null);
+      else if (nuvioHistory.length > 1) nuvioGoBack();
+      else if (nuvioView !== 'home') navigateToView('home');
+      else onClose();
     };
 
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || pinPromptProfile) return;
+      if (e.target instanceof Element && e.target.closest('[aria-modal="true"], [role="menu"], .title-bar')) return;
+      if (!nuvioActiveMeta && !nuvioActivePersonId && !selectedFolder && !selectedService &&
+          nuvioHistory.length <= 1 && nuvioView === 'home') return;
+      e.preventDefault();
+      if (!e.repeat) back();
+    };
+    const handleMouseBack = (e: MouseEvent) => {
+      if (!isMouseBackButtonActive(shortcuts, e.button) || e.defaultPrevented) return;
+      if (e.target instanceof Element && e.target.closest('[aria-modal="true"], [role="menu"]')) return;
+      e.preventDefault();
+      back();
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
     window.addEventListener('mousedown', handleMouseBack);
     return () => {
+      document.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('mousedown', handleMouseBack);
     };
   }, [
-    shortcuts,
-    pinPromptProfile,
-    nuvioActivePersonId,
-    nuvioActiveMeta,
-    selectedFolder,
-    selectedService,
-    nuvioHistory,
-    nuvioView,
-    onClose,
-    nuvioGoBack,
-    setNuvioView,
+    shortcuts, pinPromptProfile, nuvioActivePersonId, nuvioActiveMeta, selectedFolder,
+    selectedService, nuvioHistory, nuvioView, onClose, nuvioGoBack, setNuvioView, showConfirmThree,
   ]);
 
 
@@ -1470,6 +1470,9 @@ function NuvioPageContent({
 
   const handleItemClick = (item: { content_id: string; content_type: string; name: string; poster: string | null; background?: string | null; video_id?: string | null }) => {
     const el = document.querySelector('.nuvio-main');
+    if (document.activeElement instanceof HTMLElement && el?.contains(document.activeElement)) {
+      lastCard.current = document.activeElement;
+    }
     if (el && selectedFolder) {
       folderScrollPosRef.current = el.scrollTop;
     }
@@ -1570,6 +1573,7 @@ function NuvioPageContent({
   };
 
   const handleFolderClick = async (collectionTitle: string, folder: NuvioCollectionFolder) => {
+    lastFolder.current = String(folder.id);
     const el = document.querySelector('.nuvio-main');
     if (el) {
       homeScrollPosRef.current = el.scrollTop;
@@ -1931,10 +1935,10 @@ function NuvioPageContent({
   };
 
   return (
-    <div className="nuvio-page" style={{ '--nuvio-poster-width': `${nuvioPosterSize}px` } as React.CSSProperties}>
+    <div className="nuvio-page catalog-page" style={{ '--nuvio-poster-width': `${nuvioPosterSize}px` } as React.CSSProperties}>
       {/* Nuvio Dedicated Topbar */}
-      <div className="nuvio-topbar">
-        <div className="nuvio-topbar-left">
+      <div className="nuvio-topbar catalog-toolbar">
+        <div className="nuvio-topbar-left catalog-toolbar-left">
           <div className="nuvio-brand">
             <svg className="nuvio-brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <rect x="2" y="7" width="20" height="14" rx="3" />
@@ -1944,14 +1948,16 @@ function NuvioPageContent({
               Nuvio
             </span>
           </div>
-          <PosterSizeSlider value={nuvioPosterSize} onChange={setNuvioPosterSize} />
+          {profile && <PosterSizeSlider value={nuvioPosterSize} onChange={setNuvioPosterSize} />}
         </div>
 
         {/* Centered Navigation Tabs */}
-        {token && (
-          <div className="nuvio-topbar-center">
+        {token && profile && (
+          <div className="nuvio-topbar-center catalog-toolbar-center">
             <button
               className={`nuvio-topbar-item ${nuvioView === 'home' ? 'active' : ''}`}
+              title={t('home')}
+              aria-pressed={nuvioView === 'home'}
               onClick={() => navigateToView('home')}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="nuvio-topbar-icon">
@@ -1965,6 +1971,8 @@ function NuvioPageContent({
 
             <button
               className={`nuvio-topbar-item ${nuvioView === 'library' ? 'active' : ''}`}
+              title={t('library')}
+              aria-pressed={nuvioView === 'library'}
               onClick={() => navigateToView('library')}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="nuvio-topbar-icon">
@@ -1978,6 +1986,8 @@ function NuvioPageContent({
 
             <button
               className={`nuvio-topbar-item ${nuvioView === 'search' ? 'active' : ''}`}
+              title={t('discover')}
+              aria-pressed={nuvioView === 'search'}
               onClick={() => navigateToView('search')}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="nuvio-topbar-icon">
@@ -1990,6 +2000,8 @@ function NuvioPageContent({
             {/* Collections tab hidden — code kept for future implementation
             <button
               className={`nuvio-topbar-item ${nuvioView === 'collections' ? 'active' : ''}`}
+              title={t('collections')}
+              aria-pressed={nuvioView === 'collections'}
               onClick={() => setNuvioView('collections')}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="nuvio-topbar-icon">
@@ -2001,11 +2013,15 @@ function NuvioPageContent({
 
             <button
               className={`nuvio-topbar-item ${nuvioView === 'addons' ? 'active' : ''}`}
+              title={t('addons')}
+              aria-pressed={nuvioView === 'addons'}
               onClick={() => navigateToView('addons')}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="nuvio-topbar-icon">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                <path d="M17.5 3v7M14 6.5h7" strokeLinecap="round" />
               </svg>
               <span>{t('addons')}</span>
             </button>
@@ -2013,6 +2029,8 @@ function NuvioPageContent({
             {/* Scrapers tab hidden — code kept for future implementation
             <button
               className={`nuvio-topbar-item ${nuvioView === 'scrapers' ? 'active' : ''}`}
+              title={t('scrapers')}
+              aria-pressed={nuvioView === 'scrapers'}
               onClick={() => setNuvioView('scrapers')}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="nuvio-topbar-icon">
@@ -2025,6 +2043,8 @@ function NuvioPageContent({
 
             <button
               className={`nuvio-topbar-item ${nuvioView === 'settings' ? 'active' : ''}`}
+              title={t('settings')}
+              aria-pressed={nuvioView === 'settings'}
               onClick={() => navigateToView('settings')}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="nuvio-topbar-icon">
@@ -2036,7 +2056,7 @@ function NuvioPageContent({
           </div>
         )}
 
-        <div className="nuvio-topbar-right">
+        <div className="nuvio-topbar-right catalog-toolbar-right">
           {profile && (
             <>
               <div className="nuvio-topbar-search">
@@ -2045,7 +2065,8 @@ function NuvioPageContent({
                   <path d="m21 21-4.3-4.3" />
                 </svg>
                 <KeyboardSearchInput
-                  placeholder={t('quickSearch')}
+                  inputRef={searchInputRef}
+                  placeholder={nuvioView === 'search' ? t('searchPlaceholder') : t('quickSearch')}
                   label={t('quickSearch')}
                   value={nuvioSearchQuery}
                   onValueChange={(v) => {
@@ -2059,7 +2080,11 @@ function NuvioPageContent({
                 {nuvioSearchQuery && (
                   <button
                     className="nuvio-topbar-search-clear"
-                    onClick={() => setNuvioSearchQuery('')}
+                    aria-label={i18n.t('common:clearSearch')}
+                    onClick={() => {
+                      setNuvioSearchQuery('');
+                      searchInputRef.current?.focus();
+                    }}
                   >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -2069,9 +2094,21 @@ function NuvioPageContent({
                 )}
               </div>
 
-              <div className="nuvio-profile-badge-wrapper" ref={profileMenuRef}>
-              <div className="nuvio-profile-badge" onClick={() => setShowProfileMenu(!showProfileMenu)}>
-                <div style={{
+              <div className="nuvio-profile-badge-wrapper" ref={profileMenuRef}
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node)) setShowProfileMenu(false);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && showProfileMenu) {
+                    event.stopPropagation();
+                    setShowProfileMenu(false);
+                    event.currentTarget.querySelector('button')?.focus();
+                  }
+                }}>
+              <button type="button" className="nuvio-profile-badge" aria-expanded={showProfileMenu}
+                aria-label={`${t('switchProfile')} · ${profile.name}`} title={profile.name}
+                onClick={() => setShowProfileMenu(!showProfileMenu)}>
+                <span style={{
                   width: '18px',
                   height: '18px',
                   borderRadius: '50%',
@@ -2084,17 +2121,18 @@ function NuvioPageContent({
                   color: '#000'
                 }}>
                   {profile.name.charAt(0).toUpperCase()}
-                </div>
-                <span>{profile.name}</span>
+                </span>
+                <span className="nuvio-profile-name">{profile.name}</span>
                 <span className="nuvio-profile-chevron">{showProfileMenu ? '▲' : '▼'}</span>
-              </div>
+              </button>
               {showProfileMenu && authStore.profiles.length > 0 && (
                 <div className="nuvio-profile-dropdown">
                   <div className="nuvio-profile-dropdown-header">{t('switchProfile')}</div>
                   {authStore.profiles.map((p) => {
                     const isActive = p.profile_index === profile.profile_index;
                     return (
-                      <div
+                      <button type="button"
+                        aria-pressed={isActive}
                         key={p.profile_index}
                         className={`nuvio-profile-dropdown-item ${isActive ? 'active' : ''}`}
                         onClick={() => {
@@ -2108,7 +2146,7 @@ function NuvioPageContent({
                           setShowProfileMenu(false);
                         }}
                       >
-                        <div style={{
+                        <span style={{
                           width: '18px',
                           height: '18px',
                           borderRadius: '50%',
@@ -2121,15 +2159,15 @@ function NuvioPageContent({
                           color: '#000'
                         }}>
                           {p.name.charAt(0).toUpperCase()}
-                        </div>
+                        </span>
                         <span>{p.name}</span>
                         {isActive && <span className="nuvio-profile-dropdown-active-marker">✓</span>}
-                      </div>
+                      </button>
                     );
                   })}
-                  <div className="nuvio-profile-dropdown-footer" onClick={() => { setShowProfileMenu(false); navigateToView('settings'); }}>
-                    Manage Profiles...
-                  </div>
+                  <button type="button" className="nuvio-profile-dropdown-footer" onClick={() => { setShowProfileMenu(false); navigateToView('settings'); }}>
+                    {t('manageProfilesIn')} {t('settings')}
+                  </button>
                 </div>
               )}
             </div>
@@ -2159,10 +2197,15 @@ function NuvioPageContent({
               <h4 className="nuvio-login-card-title">
                 {isLoginMode ? t('signInToNuvio') : t('createNuvioAccount')}
               </h4>
-              <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <form onSubmit={handleAuthSubmit} aria-busy={authStore.isSyncing}
+                onInput={() => { if (loginError) setLoginError(null); }}>
                 <input
                   type="email"
                   placeholder={t('emailAddress')}
+                  aria-label={t('emailAddress')}
+                  aria-required="true"
+                  aria-invalid={Boolean(loginError && !loginEmail.trim())}
+                  autoComplete="email"
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
                   className="nuvio-login-input"
@@ -2170,34 +2213,32 @@ function NuvioPageContent({
                 <input
                   type="password"
                   placeholder={t('password')}
+                  aria-label={t('password')}
+                  aria-required="true"
+                  aria-invalid={Boolean(loginError && !loginPassword)}
+                  autoComplete={isLoginMode ? 'current-password' : 'new-password'}
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
                   className="nuvio-login-input"
                 />
                 {loginError && (
-                  <div style={{ color: '#ff4f4f', fontSize: '0.75rem' }}>{loginError}</div>
+                  <div role="alert" className="nuvio-login-error">{loginError}</div>
                 )}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '6px' }}>
+                <div className="nuvio-login-actions">
                   <button
                     type="submit"
                     disabled={authStore.isSyncing}
-                    style={{
-                      background: 'linear-gradient(135deg, var(--accent-primary, #00d4ff), color-mix(in srgb, var(--accent-primary, #00d4ff) 70%, black))',
-                      border: 'none',
-                      color: '#000',
-                      borderRadius: '6px',
-                      padding: '10px 20px',
-                      fontSize: '0.8rem',
-                      fontWeight: 700,
-                      cursor: authStore.isSyncing ? 'not-allowed' : 'pointer',
-                      opacity: authStore.isSyncing ? 0.7 : 1
-                    }}
+                    className="nuvio-login-submit"
                   >
-                    {authStore.isSyncing ? 'Authenticating...' : isLoginMode ? 'Login' : 'Sign Up'}
+                    {authStore.isSyncing ? i18n.t('common:loading') : isLoginMode ? i18n.t('common:login') : i18n.t('settings:nuvio.registerTab')}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setIsLoginMode(!isLoginMode)}
+                    disabled={authStore.isSyncing}
+                    onClick={() => {
+                      setLoginError(null);
+                      setIsLoginMode(!isLoginMode);
+                    }}
                     className="nuvio-login-toggle-btn"
                   >
                     {isLoginMode ? t('needAccountRegister') : t('haveAccountLogin')}
@@ -2210,31 +2251,21 @@ function NuvioPageContent({
               Disclaimer: ynoTV is an independent open source desktop client and is not affiliated with or endorsed by Nuvio. Your login credentials are only used to connect to Nuvio's servers directly to sync &mdash; ynoTV never stores or transmits them.
             </p>
 
-            <div style={{ textAlign: 'center', marginTop: '4px' }}>
-              <button
-                onClick={handleOpenSettings}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'rgba(255,255,255,0.4)',
-                  fontSize: '0.75rem',
-                  cursor: 'pointer',
-                  textDecoration: 'underline'
-                }}
-              >
-                Advanced settings &rarr;
-              </button>
-            </div>
+            <button type="button" className="nuvio-login-toggle-btn" onClick={handleOpenSettings} aria-haspopup="dialog">
+              {t('settings')} <span aria-hidden="true">&rarr;</span>
+            </button>
           </div>
         ) : !profile && authStore.profiles.length > 0 ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '80px 20px', minHeight: '400px' }}>
-            <h2 style={{ color: '#fff', fontSize: '1.3rem', fontWeight: 700, margin: '0 0 8px 0' }}>{t('selectProfile')}</h2>
-            <p style={{ margin: '0 0 36px 0', fontSize: '0.82rem', color: 'rgba(255,255,255,0.4)' }}>
+          <div className="nuvio-profile-selection">
+            <h2>{t('selectProfile')}</h2>
+            <p>
               {t('chooseProfileHint')}
             </p>
-            <div style={{ display: 'flex', gap: '28px', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <div className="nuvio-profile-list">
               {authStore.profiles.map((p) => (
-                <div
+                <button
+                  type="button"
+                  className="nuvio-profile-card"
                   key={p.profile_index}
                   onClick={() => {
                     if (p.pin_enabled) {
@@ -2243,23 +2274,8 @@ function NuvioPageContent({
                       authStore.selectProfile(p.profile_index);
                     }
                   }}
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: '10px',
-                    cursor: 'pointer',
-                    transition: 'transform 0.2s ease',
-                    padding: '16px',
-                    borderRadius: '12px',
-                    background: 'rgba(255,255,255,0.02)',
-                    border: '1px solid rgba(255,255,255,0.06)',
-                    minWidth: '100px',
-                  }}
-                  onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.transform = 'translateY(-4px)'; (e.currentTarget as HTMLElement).style.borderColor = 'rgba(0,212,255,0.3)'; (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.04)'; }}
-                  onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.transform = ''; (e.currentTarget as HTMLElement).style.borderColor = ''; (e.currentTarget as HTMLElement).style.background = ''; }}
                 >
-                  <div style={{
+                  <div aria-hidden="true" style={{
                     width: '64px',
                     height: '64px',
                     borderRadius: '50%',
@@ -2283,15 +2299,18 @@ function NuvioPageContent({
                       </svg>
                     )}
                   </div>
-                  <span style={{ fontSize: '0.9rem', fontWeight: 600, color: '#fff' }}>{p.name}</span>
+                  <strong>{p.name}</strong>
                   {p.pin_enabled && (
-                    <span style={{ fontSize: '0.72rem', color: 'rgba(255,200,0,0.6)', fontWeight: 500 }}>{i18n.t('nuvio:pinRequired')}</span>
+                    <span>{i18n.t('nuvio:pinRequired')}</span>
                   )}
-                </div>
+                </button>
               ))}
             </div>
-            <div style={{ marginTop: '36px', fontSize: '0.75rem', color: 'rgba(255,255,255,0.3)' }}>
-              {t('manageProfilesIn')} <span onClick={() => navigateToView('settings')} style={{ color: 'var(--accent-primary, #00d4ff)', cursor: 'pointer', textDecoration: 'underline' }}>{t('settings')}</span>
+            <div>
+              {t('manageProfilesIn')}{' '}
+              <button type="button" className="nuvio-login-toggle-btn" onClick={handleOpenSettings} aria-haspopup="dialog">
+                {t('settings')}
+              </button>
             </div>
           </div>
         ) : loading && resolvedWatchProgress.length === 0 && library.length === 0 ? (
@@ -2373,7 +2392,9 @@ function NuvioPageContent({
                       <>
                         <div className="nuvio-folder-detail-grid">
                           {folderItems.map((item, idx) => (
-                            <div
+                            <button
+                              type="button"
+                              aria-label={item.name}
                               key={`${item.id}-${idx}`}
                               className="nuvio-folder-detail-item"
                               onMouseEnter={(e) => onCardMouseEnter(item, e.currentTarget, e)}
@@ -2391,7 +2412,7 @@ function NuvioPageContent({
                                 )}
                               </div>
                               <div className="nuvio-folder-detail-item-title">{item.name}</div>
-                            </div>
+                            </button>
                           ))}
                         </div>
                         {/* Sentinel for infinite scroll */}
@@ -2431,12 +2452,13 @@ function NuvioPageContent({
                       <input
                         className="nuvio-catalog-filter-input"
                         type="text"
+                        aria-label={t('filterCatalogs')}
                         placeholder={t('filterCatalogs')}
                         value={catalogFilter}
                         onChange={(e) => setCatalogFilter(e.target.value)}
                       />
                       {catalogFilter && (
-                        <button className="nuvio-catalog-filter-clear" onClick={() => setCatalogFilter('')}>
+                        <button className="nuvio-catalog-filter-clear" aria-label={i18n.t('common:clearSearch')} onClick={() => setCatalogFilter('')}>
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <path d="M18 6L6 18M6 6l12 12" />
                           </svg>
@@ -2503,7 +2525,9 @@ function NuvioPageContent({
                                 ? `Up Next • ${entry.episodeTitle || ''}`
                                 : (isEpisode ? entry.episodeTitle || '' : (entry.content_type === 'movie' ? 'Movie' : entry.content_type));
                               return (
-                                <div
+                                <button
+                                  type="button"
+                                  aria-label={entry.name || entry.progress_key}
                                   key={entry.progress_key}
                                   className="nuvio-cw-wide-card"
                                   onClick={() => handleItemClick({ content_id: entry.content_id, content_type: entry.content_type, name: entry.name || entry.progress_key, poster: entry.poster || null, video_id: entry.video_id })}
@@ -2522,7 +2546,7 @@ function NuvioPageContent({
                                     </div>
                                   </div>
                                   <div className="nuvio-cw-wide-pct-badge">{progressInt}%</div>
-                                </div>
+                                </button>
                               );
                             });
                           }
@@ -2541,7 +2565,9 @@ function NuvioPageContent({
                                     : `${remainingMin}m`)
                                   : '');
                               return (
-                                <div
+                                <button
+                                  type="button"
+                                  aria-label={entry.name || entry.progress_key}
                                   key={entry.progress_key}
                                   className="nuvio-cw-poster-card"
                                   onClick={() => handleItemClick({ content_id: entry.content_id, content_type: entry.content_type, name: entry.name || entry.progress_key, poster: entry.poster || null, video_id: entry.video_id })}
@@ -2561,7 +2587,7 @@ function NuvioPageContent({
                                     {badgeText && <span className="nuvio-cw-poster-pct">{badgeText}</span>}
                                   </div>
                                   <div className="nuvio-cw-poster-title">{entry.name || entry.content_id}</div>
-                                </div>
+                                </button>
                               );
                             });
                           }
@@ -2584,7 +2610,9 @@ function NuvioPageContent({
                               ? entry.episodeTitle || ''
                               : entry.content_type === 'movie' ? 'Movie' : entry.content_type;
                             return (
-                              <div
+                              <button
+                                type="button"
+                                aria-label={entry.name || entry.progress_key}
                                 key={entry.progress_key}
                                 className="nuvio-cw-card"
                                 onClick={() => handleItemClick({ content_id: entry.content_id, content_type: entry.content_type, name: entry.name || entry.progress_key, poster: entry.poster || null, video_id: entry.video_id })}
@@ -2610,7 +2638,7 @@ function NuvioPageContent({
                                 <div className="nuvio-cw-progress-track">
                                   <div className="nuvio-cw-progress-fill" style={{ width: `${progressPct}%` }} />
                                 </div>
-                              </div>
+                              </button>
                             );
                           });
                         })()}
@@ -2684,9 +2712,14 @@ function NuvioPageContent({
                   {/* Unified Home Rows (Collections and Catalogs sorted/filtered) */}
                   {filteredRows.length === 0 && filteredTraktRows.length === 0 ? (
                     <div className="nuvio-catalog-filter-empty">
-                      {catalogFilter.trim()
-                        ? t('noCatalogsMatch')
-                        : t('noCatalogsAvailable')}
+                      <div>{catalogFilter.trim() ? t('noCatalogsMatch') : t('noCatalogsAvailable')}</div>
+                      <button
+                        type="button"
+                        className="nuvio-btn"
+                        onClick={catalogFilter.trim() ? () => setCatalogFilter('') : () => navigateToView('addons')}
+                      >
+                        {catalogFilter.trim() ? i18n.t('common:clearSearch') : i18n.t('stremio:manageAddons')}
+                      </button>
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -2745,7 +2778,10 @@ function NuvioPageContent({
                                   const tileShape = getFolderShapeClass(folder.tileShape);
                                   const folderImgUrl = (folder.focusGifEnabled && folder.focusGifUrl) || folder.coverImageUrl;
                                   return (
-                                    <div
+                                    <button
+                                      type="button"
+                                      aria-label={folder.title}
+                                      data-folder-id={folder.id}
                                       key={folder.id}
                                       className={`nuvio-folder-card nuvio-folder-card-${tileShape}`}
                                       onClick={() => handleFolderClick(row.title, folder)}
@@ -2766,7 +2802,7 @@ function NuvioPageContent({
                                           </div>
                                         )}
                                       </div>
-                                    </div>
+                                    </button>
                                   );
                                 })}
                               </div>
@@ -2813,12 +2849,14 @@ function NuvioPageContent({
                 <div className="nuvio-library-view-tabs">
                   <button
                     className={`nuvio-library-view-tab ${libraryViewTab === 'library' ? 'active' : ''}`}
+                    aria-pressed={libraryViewTab === 'library'}
                     onClick={() => setLibraryViewTab('library')}
                   >
                     {t('library')}
                   </button>
                   <button
                     className={`nuvio-library-view-tab ${libraryViewTab === 'cloud' ? 'active' : ''}`}
+                    aria-pressed={libraryViewTab === 'cloud'}
                     onClick={() => setLibraryViewTab('cloud')}
                   >
                     Cloud
@@ -2834,10 +2872,7 @@ function NuvioPageContent({
                   />
                 ) : (
                   /* Sync Library */
-                  <div className="nuvio-row">
-                    <div className="nuvio-row-header">
-                      <h3 className="nuvio-row-title">{t('library')}</h3>
-                    </div>
+                  <div className="nuvio-row" aria-label={t('library')} role="region">
                     {library.length > 0 ? (
                       <div className="nuvio-library-grid">
                         {library.map((item) => {
@@ -2853,7 +2888,9 @@ function NuvioPageContent({
                             genres: item.genres,
                           };
                           return (
-                            <div
+                            <button
+                              type="button"
+                              aria-label={item.name}
                               key={item.content_id}
                               className="nuvio-card"
                               onMouseEnter={(e) => onCardMouseEnter(previewItem, e.currentTarget, e)}
@@ -2866,15 +2903,18 @@ function NuvioPageContent({
                               {item.poster ? (
                                 <LazyImage src={item.poster} alt={item.name} className="nuvio-card-img" fetchPriority="low" />
                               ) : (
-                                <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.02)', color: 'rgba(255,255,255,0.3)', padding: '12px', boxSizing: 'border-box', textAlign: 'center', fontSize: '0.75rem' }}>
-                                  {item.name}
+                                <div className="nuvio-poster-placeholder" aria-hidden="true">
+                                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                                    <rect x="3" y="3" width="18" height="18" rx="2" />
+                                    <path d="M7 3v18M17 3v18M3 8h4m-4 8h4m10-8h4m-4 8h4M7 12h10" />
+                                  </svg>
                                 </div>
                               )}
                               <div className="nuvio-card-info">
                                 <div className="nuvio-card-title">{item.name}</div>
                                 <div className="nuvio-card-sub">{item.release_info} · {item.content_type}</div>
                               </div>
-                            </div>
+                            </button>
                           );
                         })}
                       </div>
@@ -2891,6 +2931,7 @@ function NuvioPageContent({
             {nuvioView === 'search' && (
               <NuvioSearchPage
                 addons={addons}
+                onOpenAddons={() => navigateToView('addons')}
                 onItemClick={(item) => handleItemClick(item)}
                 initialCatalogKey={initialCatalogKey}
                 onBack={() => nuvioGoBack()}
@@ -3092,50 +3133,54 @@ function NuvioPageContent({
               <div className="nuvio-editor-container">
                 <div className="nuvio-editor-section">
                   <h4 className="nuvio-editor-title">{t('installCustomAddon')}</h4>
-                  <p style={{ margin: '0 0 16px 0', fontSize: '0.82rem', color: 'rgba(255,255,255,0.5)' }}>
+                  <p style={{ margin: '0 0 16px 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                     {t('installCustomAddonHint')}
                   </p>
-                  <form onSubmit={handleAddAddon} style={{ display: 'flex', gap: '8px' }}>
+                  <form onSubmit={handleAddAddon} className="nuvio-addon-form">
                     <input
                       type="text"
+                      aria-label={t('installCustomAddon')}
+                      aria-invalid={Boolean(addonError)}
                       placeholder="https://example.com/manifest.json"
                       value={addonUrl}
-                      onChange={(e) => setAddonUrl(e.target.value)}
+                      onChange={(e) => {
+                        setAddonUrl(e.target.value);
+                        if (addonError) setAddonError(null);
+                      }}
                       className="nuvio-input"
-                      style={{ flex: 1 }}
                     />
                     <button type="submit" className="nuvio-btn nuvio-btn-primary" disabled={installingAddon || !addonUrl.trim()}>
                       {installingAddon ? 'Installing...' : 'Install'}
                     </button>
                   </form>
-                  {addonError && <div style={{ color: '#ff4f4f', fontSize: '0.75rem', marginTop: '8px' }}>{addonError}</div>}
+                  {addonError && <div className="nuvio-addon-error" role="alert">{addonError}</div>}
                   {addonsStore.error && <div style={{ color: '#ff4f4f', fontSize: '0.75rem', marginTop: '8px' }}>{addonsStore.error}</div>}
                 </div>
 
                 <div className="nuvio-editor-section" style={{ marginTop: '20px' }}>
                   <h4 className="nuvio-editor-title">Installed Addons ({addonsStore.addons.length})</h4>
                   {addonsStore.addons.length === 0 ? (
-                    <div style={{ padding: '24px 0', textAlign: 'center', color: 'rgba(255,255,255,0.3)', fontSize: '0.85rem' }}>
-                      No addons installed.
+                    <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                      {i18n.t('stremio:noAddonsInstalled')}
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                       {addonsStore.addons.map((addon) => (
-                        <div key={`${addon.id}-${addon.baseUrl}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(255,255,255,0.01)', border: '1px solid rgba(255,255,255,0.04)', borderRadius: '6px', padding: '12px 16px' }}>
-                          <div style={{ overflow: 'hidden', marginRight: '10px' }}>
-                            <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#fff' }}>
-                              {addon.manifest.name} <span style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.3)', marginLeft: '4px' }}>v{addon.manifest.version}</span>
+                        <div key={`${addon.id}-${addon.baseUrl}`} className="nuvio-addon-row">
+                          <div className="nuvio-addon-summary">
+                            <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                              {addon.manifest.name} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginLeft: '4px' }}>v{addon.manifest.version}</span>
                             </div>
                             {addon.manifest.description && (
-                              <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.4)', marginTop: '2px' }}>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                                 {addon.manifest.description}
                               </div>
                             )}
-                            <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.35)', marginTop: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {addon.baseUrl}
                             </div>
                           </div>
-                          <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                          <div className="nuvio-addon-actions">
                             <button className="nuvio-btn" style={{ padding: '0', width: '30px', height: '30px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} title={i18n.t('stremio:configureAddon')} onClick={() => openAddonConfigureUrl(addon.baseUrl)}>
                               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                                 <path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.486.486 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/>
@@ -3320,6 +3365,7 @@ function NuvioPageContent({
       {/* Scroll to Top Button */}
       <button
         className={`nuvio-scroll-top ${showScrollTop ? 'visible' : ''}`}
+        disabled={!showScrollTop || !!nuvioActiveMeta}
         onClick={scrollToTop}
         aria-label={t('scrollToTop')}
       >

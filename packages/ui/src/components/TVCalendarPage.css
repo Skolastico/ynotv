@@ -160,6 +160,8 @@
 
 /* Main Content */
 .tvcp-main {
+  min-height: 0;
+  container: tv-calendar / inline-size;
   flex: 1;
   overflow-y: auto;
   padding: 24px 32px;
@@ -204,10 +206,7 @@
   font-size: 28px;
   font-weight: 700;
   margin: 0 0 8px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: var(--text-primary);
 }
 
 .tvcp-search-header p {
@@ -223,6 +222,8 @@
 
 .tvcp-search-box input {
   flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 14px 20px;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -322,6 +323,7 @@
 .tvcp-result-info {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
 }
@@ -341,6 +343,8 @@
 }
 
 .tvcp-result-status {
+  align-self: flex-start;
+  color: #141414;
   display: inline-block;
   padding: 4px 10px;
   border-radius: 20px;
@@ -421,6 +425,7 @@
 }
 
 .tvcp-calendar-controls {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -461,7 +466,7 @@
 
 .tvcp-weekdays {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 8px;
 }
@@ -478,7 +483,7 @@
 
 .tvcp-calendar-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -497,7 +502,22 @@
 }
 
 .tvcp-day.other-month {
-  opacity: 0.4;
+  background: transparent;
+  border-style: dashed;
+}
+
+.tvcp-day.other-month .tvcp-daynum {
+  color: color-mix(in srgb, var(--text-secondary, #ddd) 82%, var(--bg-primary, #111));
+  font-weight: 400;
+}
+
+[data-theme="light"] .tvcp-day.other-month {
+  background: var(--lt-bg-subtle, #f8fafc) !important;
+  border-style: dashed !important;
+}
+
+[data-theme="light"] .tvcp-day.other-month .tvcp-daynum {
+  color: #59697f !important;
 }
 
 .tvcp-day.today {
@@ -523,6 +543,12 @@
 }
 
 .tvcp-episode {
+  border: 0;
+  font-family: inherit;
+  text-align: left;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
   padding: 6px 8px;
   background: rgba(255, 255, 255, 0.05);
   border-radius: 6px;
@@ -550,10 +576,54 @@
 }
 
 .tvcp-more-episodes {
+  border: none;
+  background: transparent;
+  color: var(--accent-primary, #00d4ff);
+  border-radius: 6px;
+  cursor: pointer;
   text-align: center;
-  padding: 4px;
-  font-size: 10px;
-  color: var(--text-secondary, #888);
+  padding: 5px 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tvcp-more-episodes:hover {
+  background: var(--surface-hover, rgba(255,255,255,.1));
+}
+
+.tvcp-more-episodes.compact-only, .tvcp-more-episodes span:last-child {
+  display: none;
+}
+
+.tvcp-day-list h2 {
+  margin: 0;
+  padding: 24px 70px 20px 20px;
+  font-size: 18px;
+}
+
+.tvcp-day-list .tvcp-episode-modal-content {
+  padding: 6px 20px 20px;
+}
+
+.tvcp-day-list .tvcp-episode {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 6px;
+  padding: 12px;
+  color: var(--text-primary, #fff);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.tvcp-day-list .tvcp-ep-time {
+  flex-shrink: 0;
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.tvcp-day-list .tvcp-episode-modal-close {
+  font-size: 22px;
 }
 
 .tvcp-calendar-loading {
@@ -581,10 +651,7 @@
   font-size: 28px;
   font-weight: 700;
   margin: 0 0 8px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: var(--text-primary);
 }
 
 .tvcp-upcoming-header p {
@@ -1063,10 +1130,12 @@
 
 .tvcp-myshows-search {
   flex: 1;
+  min-width: 0;
   max-width: 300px;
 }
 
 .tvcp-myshows-search input {
+  box-sizing: border-box;
   width: 100%;
   padding: 12px 16px;
   background: rgba(255, 255, 255, 0.05);
@@ -1094,6 +1163,7 @@
 }
 
 .tvcp-myshow-card {
+  position: relative;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 12px;
@@ -1142,7 +1212,7 @@
   font-size: 10px;
   font-weight: 600;
   text-transform: uppercase;
-  color: #fff;
+  color: #0c1929;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
@@ -1161,6 +1231,7 @@
 }
 
 .tvcp-myshow-channel {
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1203,11 +1274,12 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #667eea;
+  color: #a5b4fc;
   margin-bottom: 4px;
 }
 
 .tvcp-myshow-upcoming-title {
+  overflow-wrap: anywhere;
   font-size: 12px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.9);
@@ -1234,7 +1306,7 @@
 }
 
 .tvcp-myshow-upcoming-time {
-  color: rgba(167, 139, 250, 0.8);
+  color: #b7a3ff;
   margin-left: 4px;
 }
 
@@ -1244,7 +1316,34 @@
   font-style: italic;
 }
 
+.tvcp-show-details {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  border: none;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tvcp-show-details::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.tvcp-myshow-card:has(.tvcp-show-details:focus-visible) {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
 .tvcp-myshow-actions {
+  position: relative;
   display: flex;
   gap: 8px;
   padding: 0 12px 12px;
@@ -1326,6 +1425,7 @@
 .tvcp-delete-modal-overlay {
   position: fixed;
   inset: 0;
+  padding: 16px;
   background: rgba(0, 0, 0, 0.7);
   backdrop-filter: blur(4px);
   display: flex;
@@ -1336,6 +1436,10 @@
 }
 
 .tvcp-delete-modal {
+  box-sizing: border-box;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   width: 100%;
   max-width: 400px;
   background: linear-gradient(145deg, #1a1a2e 0%, #16213e 100%);
@@ -1396,6 +1500,7 @@
 
 .tvcp-delete-modal-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   justify-content: center;
 }
@@ -1458,7 +1563,8 @@
 .tvcp-episode-modal {
   width: 100%;
   max-width: 600px;
-  max-height: 90vh;
+  max-height: 100%;
+  overflow-wrap: anywhere;
   background: linear-gradient(145deg, #1a1a2e 0%, #16213e 100%);
   border-radius: 16px;
   box-shadow:
@@ -1553,6 +1659,7 @@
 }
 
 .tvcp-episode-modal-info h2 {
+  padding-right: 40px;
   font-size: 24px;
   font-weight: 700;
   margin: 0 0 12px;
@@ -1790,3 +1897,190 @@
   flex: 1;
   min-width: 200px;
 }
+
+@container tv-calendar (width < 760px) {
+  .tvcp-calendar-header {
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .tvcp-calendar-controls {
+    flex: 1 1 auto;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .tvcp-calendar-controls button {
+    padding: 8px 10px;
+    white-space: nowrap;
+  }
+  .tvcp-month-label {
+    min-width: 0;
+    font-size: 0.9rem;
+  }
+  .tvcp-calendar-grid, .tvcp-weekdays {
+    gap: 4px;
+  }
+  .tvcp-weekday {
+    padding: 6px 0;
+    letter-spacing: normal;
+    font-size: 0.68rem;
+    overflow: hidden;
+  }
+  .tvcp-day {
+    padding: 4px;
+    min-height: 62px;
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+  }
+  .tvcp-episode {
+    padding: 4px 2px;
+  }
+  .tvcp-upcoming-date-picker, .tvcp-date-picker-center, .tvcp-upcoming-date-header {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tvcp-results-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container tv-calendar (width < 600px) {
+  .tvcp-search-box, .tvcp-myshows-header {
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .tvcp-myshows-header {
+    flex-wrap: wrap;
+  }
+  .tvcp-myshows-search {
+    flex-basis: 180px;
+    max-width: none;
+  }
+  .tvcp-search-box input, .tvcp-search-box button, .tvcp-myshows-search input {
+    padding: 10px;
+    font-size: 14px;
+  }
+  .tvcp-search-box button {
+    max-width: 50%;
+    overflow-wrap: anywhere;
+  }
+  .tvcp-search-header, .tvcp-upcoming-header {
+    margin-bottom: 16px;
+  }
+  .tvcp-search-header h2, .tvcp-upcoming-header h2, .tvcp-myshows-header h2 {
+    font-size: 20px;
+  }
+  .tvcp-upcoming-date-display, .tvcp-upcoming-date-picker {
+    padding: 10px 6px;
+    gap: 8px;
+  }
+  .tvcp-upcoming-date-picker {
+    flex-wrap: nowrap;
+  }
+  .tvcp-date-nav-btn {
+    flex-shrink: 0;
+  }
+  .tvcp-date-input {
+    box-sizing: border-box;
+    max-width: 100%;
+    padding: 8px;
+    font-size: 14px;
+  }
+  .tvcp-date-full {
+    font-size: 14px;
+  }
+  .tvcp-date-count {
+    padding: 5px 7px;
+  }
+  .tvcp-upcoming-error, .tvcp-upcoming-loading, .tvcp-upcoming-empty,
+  .tvcp-calendar-loading, .tvcp-myshows-empty, .tvcp-myshows-loading, .tvcp-search-empty {
+    padding: 16px 6px;
+  }
+  .tvcp-myshows-empty svg, .tvcp-search-empty svg, .tvcp-upcoming-empty svg {
+    width: 36px;
+    height: 36px;
+    margin-bottom: 8px;
+  }
+  .tvcp-result-card {
+    padding: 10px;
+    gap: 10px;
+  }
+  .tvcp-result-poster {
+    width: 78px;
+    height: 117px;
+  }
+  .tvcp-calendar-header h2 {
+    display: none;
+  }
+  .tvcp-calendar-controls button {
+    padding: 7px;
+    font-size: 0.78rem;
+  }
+  .tvcp-day {
+    min-height: 34px;
+  }
+  .tvcp-daynum {
+    text-align: center;
+    font-size: 0.8rem;
+    margin: 0;
+  }
+  /* At less than 80px per day a count opens a readable list instead of clipped titles. */
+  .tvcp-daycontent .tvcp-episode, .tvcp-more-episodes span:first-child {
+    display: none;
+  }
+  .tvcp-more-episodes.compact-only, .tvcp-more-episodes span:last-child {
+    display: block;
+  }
+  .tvcp-more-episodes {
+    background: var(--surface-hover, rgba(255,255,255,.1));
+  }
+  .tvcp-daycontent:not(:empty) {
+    margin-top: 4px;
+  }
+  .tvcp-date-picker-center {
+    justify-content: center;
+    min-width: 0;
+  }
+}
+
+@container tv-calendar (width < 360px) {
+  .tvcp-month-label {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .tvcp-day {
+    padding-inline: 1px;
+  }
+}
+
+@media (max-height: 420px) {
+  .tvcp-delete-modal {
+    padding: 14px;
+  }
+  .tvcp-delete-modal-icon, .tvcp-myshows-empty svg {
+    display: none;
+  }
+  .tvcp-delete-modal-actions button {
+    padding: 9px 14px;
+  }
+}
+
+.tvcp-myshow-upcoming--none, .tvcp-myshow-upcoming--loading,
+.tvcp-myshow-upcoming-date, .tvcp-myshow-channel, .tvcp-upcoming-error span {
+  color: var(--text-secondary);
+}
+
+.tvcp-myshows-search input::placeholder { color: var(--text-secondary); }
+.tvcp-myshow-info h4, .tvcp-myshow-upcoming-title, .tvcp-upcoming-error p { color: var(--text-primary); }
+
+[data-theme="light"] .tvcp-myshows-search input {
+  background: var(--lt-bg-surface, #fff);
+  border: var(--lt-bd, 1px solid #cbd5e1);
+  color: var(--text-primary);
+}
+
+[data-theme="light"] .tvcp-myshows-search input:focus { border-color: var(--accent-primary); }
+[data-theme="light"] .tvcp-myshow-card { border: var(--lt-bd, 1px solid #cbd5e1); }
+[data-theme="light"] .tvcp-myshow-upcoming-time,
+[data-theme="light"] .tvcp-myshow-upcoming-label,
+[data-theme="light"] .tvcp-myshow-se-num { color: #443298; }

@@ -41,10 +41,12 @@ export interface VideoMetadata {
 export async function captureVideoMetadata(): Promise<VideoMetadata | null> {
     try {
         // Get video properties from MPV
-        const width = await Bridge.getProperty('width');
-        const height = await Bridge.getProperty('height');
-        const fps = await Bridge.getProperty('estimated-vf-fps');
-        const audioParams = await Bridge.getProperty('audio-params');
+        const [width, height, fps, audioParams] = await Promise.all([
+            Bridge.getProperty('width'),
+            Bridge.getProperty('height'),
+            Bridge.getProperty('estimated-vf-fps'),
+            Bridge.getProperty('audio-params'),
+        ]);
 
         // audio-params might be null if audio isn't loaded yet
         const audioChannels = audioParams?.channels || 2;
@@ -198,14 +200,16 @@ export async function getChannelMetadata(streamId: string, forceRefresh = false)
  * Should be called after video starts playing successfully.
  * Retries with exponential backoff if stream hasn't loaded yet.
  */
-export async function captureAndSaveMetadata(streamId: string, sourceId: string): Promise<void> {
+export async function captureAndSaveMetadata(streamId: string, sourceId: string, isCurrent: () => boolean = () => true): Promise<void> {
     const maxRetries = 10;
     const baseDelay = 1000;
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
         await new Promise(resolve => setTimeout(resolve, attempt === 0 ? 1500 : baseDelay * Math.pow(1.5, attempt)));
 
+        if (!isCurrent()) return;
         const metadata = await captureVideoMetadata();
+        if (!isCurrent()) return;
         if (metadata && metadata.width > 0) {
             await saveChannelMetadata(streamId, sourceId, metadata);
             return;

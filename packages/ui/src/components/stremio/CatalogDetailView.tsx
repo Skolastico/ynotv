@@ -274,7 +274,7 @@ export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetail
 
   return (
     <div className="stremio-catalog-detail-view" ref={containerRef}>
-      <div style={{ padding: '24px' }}>
+      <div className="stremio-discover-content">
         <div className="stremio-discover-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
             <button
@@ -298,6 +298,7 @@ export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetail
             {/* Type selector */}
             <select
               className="stremio-discover-select"
+              aria-label={i18n.t('nuvio:type')}
               value={catalog.type}
               onChange={(e) => handleTypeChange(e.target.value)}
             >
@@ -311,6 +312,7 @@ export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetail
             {/* Catalog selector */}
             <select
               className="stremio-discover-select"
+              aria-label={i18n.t('nuvio:catalog')}
               value={`${addon.id}|${catalog.id}|${catalog.type}`}
               onChange={(e) => handleCatalogChange(e.target.value)}
             >
@@ -325,6 +327,7 @@ export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetail
             {genreOptions.length > 0 && (
               <select
                 className="stremio-discover-select"
+                aria-label={i18n.t('nuvio:allGenres')}
                 value={selectedGenre}
                 onChange={(e) => setSelectedGenre(e.target.value)}
               >
@@ -349,7 +352,9 @@ export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetail
           <>
             <div className="stremio-meta-grid">
               {items.map((item) => (
-                <div
+                <button
+                  type="button"
+                  aria-label={item.name}
                   key={`${item.type}:${item.id}`}
                   className="stremio-meta-card"
                   onMouseEnter={(e) => onCardMouseEnter(item, e.currentTarget, e)}
@@ -372,7 +377,7 @@ export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetail
                     <div className="stremio-meta-card-title">{item.name}</div>
                     {item.imdbRating && <div className="stremio-meta-card-rating">★ {item.imdbRating}</div>}
                   </div>
-                </div>
+                </button>
               ))}
             </div>
             {hasMore && (

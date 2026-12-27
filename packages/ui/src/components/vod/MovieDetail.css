@@ -98,12 +98,10 @@
 /* Header */
 .movie-detail__header {
   position: relative;
+  flex-wrap: wrap;
   z-index: 10;
-  /* v1/v2 pages span the full window and cover the frameless titlebar with
-     content padding (--page-pad-top = 32px); the detail pages must do the
-     same or the back/action buttons end up clipped behind the titlebar.
-     v3 leaves the token undefined so it stays at the plain 16px. */
-  padding: calc(var(--page-pad-top, 0px) + 16px) 24px 16px;
+  /* Keep the actions below the draggable title bar. */
+  padding: calc(var(--page-pad-top, 32px) + 16px) 24px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -182,6 +180,7 @@
 .movie-detail__info {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -212,6 +211,7 @@
 
 .movie-detail__meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   margin-bottom: 12px;
@@ -449,6 +449,20 @@
 }
 
 /* Responsive */
+@media (max-width: 480px) {
+  .movie-detail__header {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+
+  .movie-detail__header .movie-detail__back,
+  .movie-detail__header .movie-detail__edit-meta {
+    padding-inline: 12px;
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+
 @media (max-width: 768px) {
   .movie-detail__content {
     padding: 0 24px 32px;
@@ -511,4 +525,18 @@ button.movie-detail__cast-member:hover {
 button.movie-detail__cast-member:hover .movie-detail__cast-photo {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
   filter: brightness(1.1);
+}
+
+@media (max-width: 640px), (max-height: 420px) {
+  .movie-detail__header { padding-block: calc(var(--page-pad-top, 32px) + 8px) 8px; }
+  .movie-detail__content { margin-top: 6px; padding-inline: 14px; }
+  .movie-detail__hero { gap: 12px; }
+  .movie-detail__poster { width: 84px; }
+  .movie-detail__title { font-size: 1.25rem; }
+  .movie-detail__back, .movie-detail__edit-meta { padding: 8px 12px; }
+}
+
+.movie-detail button:focus-visible {
+  outline: 2px solid var(--accent-primary, #78d9ff);
+  outline-offset: 2px;
 }

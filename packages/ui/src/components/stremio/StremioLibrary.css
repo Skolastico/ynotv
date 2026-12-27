@@ -1,6 +1,7 @@
 .stremio-library {
   padding: 32px 24px;
   min-height: 100%;
+  box-sizing: border-box;
 }
 
 .stremio-library-header {
@@ -20,6 +21,10 @@
 }
 
 .stremio-library-controls {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -34,13 +39,14 @@
   font-size: 0.85rem;
   outline: none;
   width: 200px;
-  transition: all 0.15s;
+  transition: background-color 0.15s, border-color 0.15s;
 }
 
 .stremio-library-search:focus {
   border-color: var(--accent-primary, rgba(0, 212, 255, 0.5));
   background: var(--surface-hover, rgba(255, 255, 255, 0.1));
-  box-shadow: 0 0 10px var(--accent-glow, rgba(0, 212, 255, 0.05));
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
 }
 
 .stremio-library-select {
@@ -52,7 +58,7 @@
   font-size: 0.85rem;
   outline: none;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color 0.15s, border-color 0.15s;
 }
 
 .stremio-library-select:hover {
@@ -69,27 +75,35 @@
   color: var(--text-primary, white);
 }
 
+.stremio-library-grid > button {
+  font: inherit;
+  color: var(--text-primary);
+  padding: 0;
+  min-width: 0;
+}
+
 .stremio-library-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(var(--strem-poster-width, 150px) * 0.933), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--strem-poster-width, 150px) * 0.933)), 1fr));
   gap: 20px;
 }
 
 .stremio-library-empty {
   text-align: center;
-  color: var(--text-muted, rgba(255, 255, 255, 0.4));
-  padding: 80px 0;
+  color: var(--text-secondary);
+  padding: clamp(16px, 6vh, 80px) 0;
   font-size: 1rem;
 }
 
 .stremio-library-refreshing {
   font-size: 0.75rem;
   font-weight: 400;
-  color: var(--text-muted, rgba(255, 255, 255, 0.5));
+  color: var(--text-secondary);
   margin-left: 8px;
 }
 
 .stremio-library-poster-wrap {
+  display: block;
   position: relative;
 }
 
@@ -114,12 +128,20 @@
 
 /* Tabs & Title group */
 .stremio-library-title-group {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 24px;
 }
 
 .stremio-library-tabs {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   display: flex;
   background: var(--bg-tertiary, #1c1c24);
   padding: 4px;
@@ -144,9 +166,8 @@
 }
 
 .stremio-library-tab.active {
-  background: var(--accent-primary, #7b61ff);
-  color: #ffffff;
-  box-shadow: 0 2px 8px rgba(123, 97, 255, 0.3);
+  background: var(--accent-primary);
+  color: var(--bg-secondary);
 }
 
 /* History Card Progress Bar and Badges */
@@ -196,4 +217,48 @@
 .stremio-library-card-sub.next {
   color: var(--accent-primary, #7b61ff);
   font-weight: 600;
+}
+
+.stremio-library-select:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+@container catalog (width < 720px) {
+  .stremio-library {
+    padding: 12px 14px;
+  }
+
+  .stremio-library-title {
+    font-size: 1.25rem;
+  }
+
+  .stremio-library-header, .stremio-library-title-group, .stremio-library-controls {
+    gap: 8px;
+    width: 100%;
+  }
+
+  .stremio-library-tabs {
+    flex: 1 1 auto;
+  }
+
+  .stremio-library-tab {
+    flex: 1 1 auto;
+    padding-inline: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .stremio-library-search {
+    flex: 1 1 175px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .stremio-library-select {
+    flex: 1 1 100px;
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: 6px;
+  }
 }

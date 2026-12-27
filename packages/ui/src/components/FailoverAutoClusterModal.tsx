@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from './common/DialogSurface';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
 import { db, type StoredCategory } from '../db';
@@ -233,16 +234,6 @@ export function FailoverAutoClusterModal({
       isMounted = false;
     };
   }, [isOpen]);
-
-  // Handle escape key
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   // Fast Source Name Map for results badges
   const sourceNameMap = useMemo(() => {
@@ -525,7 +516,7 @@ export function FailoverAutoClusterModal({
 
   return createPortal(
     <div className="fac-overlay">
-      <div className="fac-modal" onClick={(e) => e.stopPropagation()}>
+      <DialogSurface className="fac-modal" label={i18n.t('settings:failover.autoClusterTitle', { defaultValue: 'Smart Failover Group Clustering' })} onDismiss={onClose}>
         {/* Header */}
         <div className="fac-header">
           <div className="fac-header-left">
@@ -541,14 +532,14 @@ export function FailoverAutoClusterModal({
         <div className="fac-nav-tabs">
           <button
             className={`fac-tab-btn ${activeTab === 'strategy' ? 'active' : ''}`}
-            onClick={() => setActiveTab('strategy')}
+            aria-pressed={activeTab === 'strategy'} onClick={() => setActiveTab('strategy')}
           >
             <SettingsSvg size={15} />
             <span>{i18n.t('settings:failover.tabStrategy', { defaultValue: 'Matching Rules' })}</span>
           </button>
           <button
             className={`fac-tab-btn ${activeTab === 'sources' ? 'active' : ''}`}
-            onClick={() => setActiveTab('sources')}
+            aria-pressed={activeTab === 'sources'} onClick={() => setActiveTab('sources')}
           >
             <AntennaSvg size={15} />
             <span>{i18n.t('settings:failover.tabSources', { defaultValue: 'Sources' })}</span>
@@ -558,7 +549,7 @@ export function FailoverAutoClusterModal({
           </button>
           <button
             className={`fac-tab-btn ${activeTab === 'categories' ? 'active' : ''}`}
-            onClick={() => setActiveTab('categories')}
+            aria-pressed={activeTab === 'categories'} onClick={() => setActiveTab('categories')}
           >
             <FolderSvg size={15} />
             <span>{i18n.t('settings:failover.tabCategories', { defaultValue: 'Categories' })}</span>
@@ -569,7 +560,7 @@ export function FailoverAutoClusterModal({
           {(proposedGroups.length > 0 || existingAdditions.length > 0 || isScanning) && (
             <button
               className={`fac-tab-btn ${activeTab === 'results' ? 'active' : ''}`}
-              onClick={() => setActiveTab('results')}
+              aria-pressed={activeTab === 'results'} onClick={() => setActiveTab('results')}
             >
               <SparklesSvg size={15} />
               <span>{i18n.t('settings:failover.tabSuggestions', { defaultValue: 'Suggested Groups' })}</span>
@@ -600,6 +591,7 @@ export function FailoverAutoClusterModal({
                     <input
                       type="checkbox"
                       checked={stripCountryPrefixes}
+                      aria-label={i18n.t('settings:failover.stripCountryPrefixes', { defaultValue: 'Strip Country & Provider Prefixes' })}
                       onChange={(e) => setStripCountryPrefixes(e.target.checked)}
                     />
                   </label>
@@ -614,6 +606,7 @@ export function FailoverAutoClusterModal({
                     <input
                       type="checkbox"
                       checked={groupQualityVariants}
+                      aria-label={i18n.t('settings:failover.groupQuality', { defaultValue: 'Group Quality Variants' })}
                       onChange={(e) => setGroupQualityVariants(e.target.checked)}
                     />
                   </label>
@@ -628,6 +621,7 @@ export function FailoverAutoClusterModal({
                     <input
                       type="checkbox"
                       checked={matchByCallsign}
+                      aria-label={i18n.t('settings:failover.matchCallsign', { defaultValue: 'Match Local Stations by Callsign' })}
                       onChange={(e) => setMatchByCallsign(e.target.checked)}
                     />
                   </label>
@@ -644,10 +638,10 @@ export function FailoverAutoClusterModal({
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', width: '100%', marginTop: '4px' }}>
                     <button
                       className={`fac-btn-secondary ${feedMode === 'merge_neutral_east' ? 'active' : ''}`}
+                      aria-pressed={feedMode === 'merge_neutral_east'}
                       style={{
                         background: feedMode === 'merge_neutral_east' ? 'rgba(0, 212, 255, 0.2)' : undefined,
                         borderColor: feedMode === 'merge_neutral_east' ? 'var(--accent-primary, #00d4ff)' : undefined,
-                        color: feedMode === 'merge_neutral_east' ? '#fff' : undefined,
                         fontSize: '0.8rem',
                         padding: '6px 12px',
                         display: 'inline-flex',
@@ -663,10 +657,10 @@ export function FailoverAutoClusterModal({
 
                     <button
                       className={`fac-btn-secondary ${feedMode === 'combine_all' ? 'active' : ''}`}
+                      aria-pressed={feedMode === 'combine_all'}
                       style={{
                         background: feedMode === 'combine_all' ? 'rgba(0, 212, 255, 0.2)' : undefined,
                         borderColor: feedMode === 'combine_all' ? 'var(--accent-primary, #00d4ff)' : undefined,
-                        color: feedMode === 'combine_all' ? '#fff' : undefined,
                         fontSize: '0.8rem',
                         padding: '6px 12px',
                         display: 'inline-flex',
@@ -682,10 +676,10 @@ export function FailoverAutoClusterModal({
 
                     <button
                       className={`fac-btn-secondary ${feedMode === 'strict_separate' ? 'active' : ''}`}
+                      aria-pressed={feedMode === 'strict_separate'}
                       style={{
                         background: feedMode === 'strict_separate' ? 'rgba(0, 212, 255, 0.2)' : undefined,
                         borderColor: feedMode === 'strict_separate' ? 'var(--accent-primary, #00d4ff)' : undefined,
-                        color: feedMode === 'strict_separate' ? '#fff' : undefined,
                         fontSize: '0.8rem',
                         padding: '6px 12px',
                         display: 'inline-flex',
@@ -709,6 +703,8 @@ export function FailoverAutoClusterModal({
                   <div className="fac-slider-wrap">
                     <input
                       type="range"
+                      aria-label={i18n.t('settings:failover.minConfidence', { defaultValue: 'Minimum Confidence Score' })}
+                      aria-valuetext={`${Math.round(minConfidence * 100)}%`}
                       min="0.5"
                       max="1.0"
                       step="0.05"
@@ -735,10 +731,10 @@ export function FailoverAutoClusterModal({
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <button
                       className={`fac-btn-secondary ${countryMode === 'same_only' ? 'active' : ''}`}
+                      aria-pressed={countryMode === 'same_only'}
                       style={{
                         background: countryMode === 'same_only' ? 'rgba(0, 212, 255, 0.2)' : undefined,
                         borderColor: countryMode === 'same_only' ? 'var(--accent-primary, #00d4ff)' : undefined,
-                        color: countryMode === 'same_only' ? '#fff' : undefined,
                       }}
                       onClick={() => setCountryMode('same_only')}
                     >
@@ -746,10 +742,10 @@ export function FailoverAutoClusterModal({
                     </button>
                     <button
                       className={`fac-btn-secondary ${countryMode === 'acceptable_set' ? 'active' : ''}`}
+                      aria-pressed={countryMode === 'acceptable_set'}
                       style={{
                         background: countryMode === 'acceptable_set' ? 'rgba(0, 212, 255, 0.2)' : undefined,
                         borderColor: countryMode === 'acceptable_set' ? 'var(--accent-primary, #00d4ff)' : undefined,
-                        color: countryMode === 'acceptable_set' ? '#fff' : undefined,
                       }}
                       onClick={() => setCountryMode('acceptable_set')}
                     >
@@ -762,33 +758,32 @@ export function FailoverAutoClusterModal({
                   <div style={{ marginTop: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
                     {/* User Editable Comma-Separated Country Codes Input */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      <div style={{ fontSize: '0.82rem', color: 'rgba(255, 255, 255, 0.85)', fontWeight: 500 }}>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
                         {i18n.t('settings:failover.allowedCountriesInput', { defaultValue: 'Allowed Country Codes (comma-separated):' })}
                       </div>
                       <input
                         type="text"
                         className="fac-search-input"
+                        aria-label={i18n.t('settings:failover.allowedCountriesInput', { defaultValue: 'Allowed Country Codes (comma-separated):' })}
                         style={{
                           width: '100%',
                           padding: '8px 12px',
                           borderRadius: '6px',
                           fontSize: '0.85rem',
-                          background: 'rgba(0, 0, 0, 0.35)',
                           border: '1px solid rgba(255, 255, 255, 0.15)',
-                          color: '#fff',
                         }}
                         placeholder={i18n.t('settings:failover.countryCodesPlaceholder', { defaultValue: 'e.g. US, CA, UK, AU, MX, ES, LATIN' })}
                         value={customCountriesText}
                         onChange={(e) => handleCustomCountriesInputChange(e.target.value)}
                       />
-                      <span style={{ fontSize: '0.72rem', color: 'rgba(255, 255, 255, 0.45)' }}>
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
                         {i18n.t('settings:failover.allowedCountriesHint', { defaultValue: 'Type any custom country codes or click the quick presets below to toggle.' })}
                       </span>
                     </div>
 
                     {/* Quick Presets Chips */}
                     <div>
-                      <div style={{ fontSize: '0.76rem', color: 'rgba(255, 255, 255, 0.6)', marginBottom: '6px' }}>
+                      <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>
                         {i18n.t('settings:failover.quickSelectPresets', { defaultValue: 'Quick Presets:' })}
                       </div>
                       <div className="fac-country-chips">
@@ -798,6 +793,7 @@ export function FailoverAutoClusterModal({
                             <button
                               key={c}
                               className={`fac-country-chip ${isSelected ? 'selected' : ''}`}
+                              aria-pressed={isSelected}
                               onClick={() => toggleCountry(c)}
                             >
                               {isSelected && <CheckSvg size={12} />}
@@ -836,7 +832,7 @@ export function FailoverAutoClusterModal({
                   )}
                 </button>
               </div>
-              <p style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.6)', margin: '0 0 12px 0' }}>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0 0 12px 0' }}>
                 {i18n.t('settings:failover.sourcesScopeDesc', { defaultValue: 'Leave all unselected to scan across all enabled sources, or check specific sources to narrow clustering.' })}
               </p>
               <div className="fac-scope-grid">
@@ -877,6 +873,7 @@ export function FailoverAutoClusterModal({
                   <input
                     type="text"
                     className="fac-search-input"
+                    aria-label={i18n.t('settings:failover.searchCategories', { defaultValue: 'Search categories...' })}
                     placeholder={i18n.t('settings:failover.searchCategories', { defaultValue: 'Search categories...' })}
                     value={categorySearch}
                     onChange={(e) => setCategorySearch(e.target.value)}
@@ -939,7 +936,7 @@ export function FailoverAutoClusterModal({
               {/* Accordion List grouped by Source */}
               <div className="fac-categories-list">
                 {categoriesBySource.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '30px 10px', color: 'rgba(255,255,255,0.5)', fontSize: '0.85rem' }}>
+                  <div style={{ textAlign: 'center', padding: '30px 10px', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
                     {i18n.t('settings:failover.noCategoriesFound', { defaultValue: 'No categories matching filter' })}
                   </div>
                 ) : (
@@ -985,6 +982,7 @@ export function FailoverAutoClusterModal({
                             <input
                               type="checkbox"
                               checked={isAllGroupSelected}
+                              aria-label={group.sourceName}
                               ref={(el) => {
                                 if (el) el.indeterminate = isSomeGroupSelected;
                               }}
@@ -994,9 +992,9 @@ export function FailoverAutoClusterModal({
                               }}
                               onClick={(e) => e.stopPropagation()}
                             />
-                            <span className="fac-source-group-title" title={group.sourceName}>
+                            <button className="fac-source-group-title" aria-expanded={isExpanded} title={group.sourceName}>
                               {group.sourceName}
-                            </span>
+                            </button>
                           </div>
 
                           <div className="fac-source-group-right">
@@ -1041,7 +1039,7 @@ export function FailoverAutoClusterModal({
           {activeTab === 'results' && (
             <>
               {isScanning ? (
-                <div style={{ textAlign: 'center', padding: '60px 20px', color: 'rgba(255,255,255,0.7)' }}>
+                <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-secondary)' }}>
                   <div style={{ fontSize: '1.8rem', marginBottom: '16px', display: 'flex', justifyContent: 'center' }}>
                     <RefreshSvg size={36} />
                   </div>
@@ -1060,7 +1058,7 @@ export function FailoverAutoClusterModal({
                   </button>
                 </div>
               ) : proposedGroups.length === 0 && existingAdditions.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '60px 20px', color: 'rgba(255,255,255,0.5)' }}>
+                <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-secondary)' }}>
                   <div style={{ fontSize: '1.8rem', marginBottom: '14px', display: 'flex', justifyContent: 'center', opacity: 0.6 }}>
                     <TvSvg size={36} />
                   </div>
@@ -1071,17 +1069,17 @@ export function FailoverAutoClusterModal({
                   {proposedGroups.length > 0 && acceptedGroupKeys.size === proposedGroups.length ? (
                     <div className="fac-results-summary" style={{ background: 'rgba(76, 175, 80, 0.15)', borderColor: 'rgba(76, 175, 80, 0.4)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <span style={{ color: '#81c784' }}><CheckSvg size={20} /></span>
+                        <span style={{ color: 'var(--status-success-text, #81c784)' }}><CheckSvg size={20} /></span>
                         <div>
-                          <div style={{ fontWeight: 600, color: '#81c784' }}>
+                          <div style={{ fontWeight: 600, color: 'var(--status-success-text, #81c784)' }}>
                             {i18n.t('settings:failover.allGroupsSaved', { defaultValue: 'All {{count}} Groups Successfully Saved!', count: proposedGroups.length })}
                           </div>
-                          <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.7)', marginTop: '2px' }}>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                             {i18n.t('settings:failover.streamsAddedToDatabase', { defaultValue: '{{count}} streams have been added to your failover database.', count: proposedGroups.reduce((acc, g) => acc + g.channels.length, 0) })}
                           </div>
                         </div>
                       </div>
-                      <button className="fac-btn-primary" onClick={onClose} style={{ background: '#4caf50', color: '#fff' }}>
+                      <button className="fac-btn-primary" onClick={onClose} style={{ background: 'var(--status-success, #4caf50)', color: '#fff' }}>
                         {i18n.t('settings:failover.doneViewGroups', { defaultValue: 'Done & View Groups ➜' })}
                       </button>
                     </div>
@@ -1302,7 +1300,7 @@ export function FailoverAutoClusterModal({
             </button>
           </div>
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

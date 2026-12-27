@@ -1504,6 +1504,7 @@
       "disclaimer": "Sorumluluk Reddi: ynoTV bağımsız açık kaynaklı bir masaüstü istemcisidir ve Nuvio ile bağlantılı veya onun tarafından onaylanmış değildir. Giriş bilgileriniz yalnızca Nuvio sunucularına doğrudan bağlanmak ve senkronizasyon yapmak için kullanılır — ynoTV bunları asla saklamaz veya iletmez.",
       "syncedAt": "Senkronize: {{time}}",
       "profileNamePlaceholder": "Profil Adı",
+      "profileColor": "Profil rengi",
       "deleteProfileConfirm": "\"{{name}}\" profilini silmek istediğinize emin misiniz? Bu, profil için senkronize edilen tüm verileri siler.",
       "deleteProfileTooltip": "Profil verilerini sil",
       "tmdbTokenPlaceholder": "eyJhbGciOiJIUzI1Ni...",
@@ -2921,6 +2922,21 @@
     "matches": "Maçlar",
     "searchEpgForTeam": "{{home}} - {{away}} maçı için EPG'de ara",
     "searchEpgForQuery": "{{query}} için EPG'de ara",
+    "alerts": {
+      "follow": "Maçı takip et",
+      "unfollow": "Takibi bırak",
+      "following": "Takip edilenler",
+      "started": "Maç başladı",
+      "goal": "Gol",
+      "points": "Skor değişti",
+      "correction": "Skor düzeltildi",
+      "period": "{{period}}. periyot",
+      "break": "Ara",
+      "resumed": "Oyun devam ediyor",
+      "finished": "Maç sonucu",
+      "postponed": "Ertelendi",
+      "cancelled": "İptal edildi"
+    },
     "gameCardAria": "{{away}} - {{home}}, {{status}}",
     "statusScheduled": "Planlandı",
     "league": "Lig",
@@ -3914,6 +3930,7 @@
     "logoLockedHint": "Logo kilitli — EPG eşleşmesi, kaynak veya otomatik eşleşme değiştirildiğinde bu logo korunur."
   },
   "live": {
+    "groupPickerDescription": "Kanallarını ve şu anda yayınlanan programlarını diğer bileşenlerin yanında göstermek için bir grup seçin.",
     "active": "Etkin",
     "clickPlusToSelect": "Kanal seçmek için + tıklayın",
     "current": "Geçerli",

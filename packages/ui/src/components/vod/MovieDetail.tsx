@@ -5,7 +5,7 @@
  * and play button. Slides in as a full page, not a modal.
  */
 
-import { useEffect, useCallback, useState, useMemo } from 'react';
+import { useEffect, useCallback, useState, useMemo, useRef } from 'react';
 import { getTmdbImageUrl, TMDB_POSTER_SIZES } from '../../services/tmdb';
 import { useLazyBackdrop } from '../../hooks/useLazyBackdrop';
 import { useLazyPlot } from '../../hooks/useLazyPlot';
@@ -58,16 +58,23 @@ export function MovieDetail({ movie: movieProp, onClose, onPlay, apiKey, onCastC
   const metadataVersion = metadataOverride?.updated_at ?? 0;
   const overrideTmdbId = metadataOverride?.tmdb_id ?? undefined;
 
+  const containerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    containerRef.current?.focus({ preventScroll: true });
+  }, []);
+
   // Handle escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && !document.querySelector('[aria-modal="true"]')) {
+        e.preventDefault();
+        e.stopPropagation();
         onClose();
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
   // Lazy-load backdrop, plot, genre from TMDB if available
@@ -226,7 +233,7 @@ export function MovieDetail({ movie: movieProp, onClose, onPlay, apiKey, onCastC
         <div className="movie-detail-fixed-backdrop-gradient" />
       </div>
 
-      <div className="movie-detail">
+      <div className="movie-detail" ref={containerRef} tabIndex={-1}>
         {/* Header with back button */}
         <header className="movie-detail__header">
           <button

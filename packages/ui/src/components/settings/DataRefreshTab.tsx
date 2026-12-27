@@ -90,6 +90,7 @@ export function DataRefreshTab({
           <div className="form-group inline">
             <label>{i18n.t('settings:dataRefresh.vodLabel')}</label>
             <select
+              aria-label={i18n.t('settings:dataRefresh.vodLabel')}
               value={vodRefreshHours}
               onChange={(e) => {
                 const val = parseFloat(e.target.value);
@@ -110,6 +111,7 @@ export function DataRefreshTab({
           <div className="form-group inline">
             <label>{i18n.t('settings:dataRefresh.epgLabel')}</label>
             <select
+              aria-label={i18n.t('settings:dataRefresh.epgLabel')}
               value={epgRefreshHours}
               onChange={(e) => {
                 const val = parseFloat(e.target.value);
@@ -136,6 +138,7 @@ export function DataRefreshTab({
               </span>
             </div>
             <input
+              aria-label={i18n.t('settings:dataRefresh.simSyncs')}
               id="epg-sync-concurrency"
               type="number"
               min={0}

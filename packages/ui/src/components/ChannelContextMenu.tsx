@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useLayoutEffect, type CSSProperties } from 'react';
+import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { scheduleRecording, detectScheduleConflicts, type DvrSchedule, db, updateChannelAlias, getDvrSettings } from '../db';
 import type { StoredChannel } from '../db';
@@ -13,7 +13,7 @@ import { quickProbeChannel, formatProbeResultSummary, activeQuickProbes } from '
 import { useToastStore } from '../stores/toastStore';
 import { useTranslation } from 'react-i18next';
 import i18n, { translateNativeError } from '../i18n';
-import './ProgramContextMenu.css'; // Reuse the same styles
+import { ProgramMenuSurface } from './ProgramMenuSurface';
 
 type MenuView = 'main' | 'quick' | 'custom' | 'group' | 'failover';
 
@@ -63,7 +63,6 @@ export function ChannelContextMenu({
 }: ChannelContextMenuProps) {
     useTranslation();
     const epgClockFormat = useEpgClockFormat();
-    const menuRef = useRef<HTMLDivElement>(null);
     const [currentView, setCurrentView] = useState<MenuView>('main');
     const [durationMinutes, setDurationMinutes] = useState(30);
     const [customHours, setCustomHours] = useState<string>('');
@@ -72,7 +71,6 @@ export function ChannelContextMenu({
     const [quickTitle, setQuickTitle] = useState('');
     const [customTitle, setCustomTitle] = useState('');
     const [scheduling, setScheduling] = useState(false);
-    const [adjustedPosition, setAdjustedPosition] = useState(position);
     const [showEpgEditor, setShowEpgEditor] = useState(false);
     const [menuHidden, setMenuHidden] = useState(false);
     const { showSuccess, showError, showPrompt, showConfirm, showModal, ModalComponent } = useModal();
@@ -145,68 +143,6 @@ export function ChannelContextMenu({
         });
         return () => { isMounted = false; };
     }, [currentView]);
-
-    // Adjust position to keep menu within viewport
-    useLayoutEffect(() => {
-        if (menuRef.current) {
-            const menu = menuRef.current;
-            const menuWidth = menu.offsetWidth;
-            const menuHeight = menu.offsetHeight;
-            const viewportWidth = window.innerWidth;
-            const viewportHeight = window.innerHeight;
-
-            let x = position.x;
-            let y = position.y;
-
-            // Determine if click was in top or bottom half of the screen
-            const isBottomHalf = position.y > viewportHeight / 2;
-
-            if (isBottomHalf) {
-                // If bottom half, menu pops UP (bottom left is at cursor)
-                y = position.y - menuHeight;
-            }
-
-            if (x + menuWidth > viewportWidth) x = viewportWidth - menuWidth - 10;
-            if (x < 10) x = 10;
-
-            // Safety bounds for Y-axis
-            if (y + menuHeight > viewportHeight) y = viewportHeight - menuHeight - 10;
-            if (y < 10) y = 10;
-
-            setAdjustedPosition({ x, y });
-        }
-    }, [position, currentView, customGroups, failoverGroups, creatingFailoverGroup, scheduling]);
-
-    const getMenuStyle = (extra: React.CSSProperties = {}): React.CSSProperties => ({
-        left: `${adjustedPosition.x}px`,
-        top: `${adjustedPosition.y}px`,
-        display: menuHidden ? 'none' : undefined,
-        ...extra,
-    });
-
-    // Close on click outside (ignore clicks inside modals since they are rendered in portals)
-    useEffect(() => {
-        function isInsideModal(target: Node): boolean {
-            const el = target as HTMLElement;
-            return !!el.closest?.('.modal-overlay') || !!el.closest?.('.modal-container');
-        }
-        function handleClickOutside(e: MouseEvent) {
-            if (menuRef.current && !menuRef.current.contains(e.target as Node) && !isInsideModal(e.target as Node)) {
-                onClose();
-            }
-        }
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [onClose]);
-
-    // Close on escape
-    useEffect(() => {
-        function handleEscape(e: KeyboardEvent) {
-            if (e.key === 'Escape') onClose();
-        }
-        document.addEventListener('keydown', handleEscape);
-        return () => document.removeEventListener('keydown', handleEscape);
-    }, [onClose]);
 
     const handleQuickProbe = async () => {
         onClose();
@@ -690,10 +626,9 @@ export function ChannelContextMenu({
     // ── ADD TO GROUP VIEW ──
     if (currentView === 'group') {
         return createPortal(
-            <div
-                ref={menuRef}
-                className="program-context-menu"
-                style={getMenuStyle({ minWidth: '200px' })}
+            <ProgramMenuSurface
+                position={position} onClose={onClose}
+                label={channel.alias || channel.name} view={currentView} hidden={menuHidden} minWidth={200}
             >
                 <div className="context-menu-header">
                     {i18n.t('contextMenu.addToGroup')}
@@ -705,7 +640,13 @@ export function ChannelContextMenu({
                         placeholder={i18n.t('contextMenu.searchGroupsPlaceholder')}
                         value={customGroupSearch}
                         onChange={e => setCustomGroupSearch(e.target.value)}
-                        onKeyDown={e => { if (e.key === 'Escape') setCustomGroupSearch(''); }}
+                        onKeyDown={e => {
+                            if (e.key === 'Escape' && customGroupSearch) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setCustomGroupSearch('');
+                            }
+                        }}
                         style={groupSearchInputStyle}
                     />
                 </div>
@@ -725,22 +666,23 @@ export function ChannelContextMenu({
                     {customGroups.filter(g =>
                         !customGroupSearch.trim() || g.name.toLowerCase().includes(customGroupSearch.trim().toLowerCase())
                     ).map(group => (
-                        <div
+                        <button type="button"
                             key={group.group_id}
                             className="context-menu-item"
                             onClick={() => handleAddToGroup(group.group_id, group.name)}
+                            disabled={addingToGroup !== null}
                             style={{ opacity: addingToGroup === group.group_id ? 0.5 : 1 }}
                         >
                             {group.name}
-                        </div>
+                        </button>
                     ))}
                 </div>
                 <div className="context-menu-separator" />
-                <div className="context-menu-item context-menu-item-secondary" onClick={() => setCurrentView('main')}>
+                <button type="button" className="context-menu-item context-menu-item-secondary" onClick={() => setCurrentView('main')}>
                     ← {i18n.t('contextMenu.back')}
-                </div>
+                </button>
                 <ModalComponent />
-            </div>,
+            </ProgramMenuSurface>,
             document.body
         );
     }
@@ -748,10 +690,9 @@ export function ChannelContextMenu({
     // ── ADD TO FAILOVER GROUP VIEW ──
     if (currentView === 'failover') {
         return createPortal(
-            <div
-                ref={menuRef}
-                className="program-context-menu"
-                style={getMenuStyle({ minWidth: '200px' })}
+            <ProgramMenuSurface
+                position={position} onClose={onClose}
+                label={channel.alias || channel.name} view={currentView} hidden={menuHidden} minWidth={200}
             >
                 <div className="context-menu-header">
                     {i18n.t('contextMenu.addToFailoverGroup')}
@@ -763,13 +704,19 @@ export function ChannelContextMenu({
                         placeholder={i18n.t('contextMenu.searchGroupsPlaceholder')}
                         value={failoverGroupSearch}
                         onChange={e => setFailoverGroupSearch(e.target.value)}
-                        onKeyDown={e => { if (e.key === 'Escape') setFailoverGroupSearch(''); }}
+                        onKeyDown={e => {
+                            if (e.key === 'Escape' && failoverGroupSearch) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setFailoverGroupSearch('');
+                            }
+                        }}
                         style={groupSearchInputStyle}
                     />
                 </div>
                 <div className="context-menu-scrollable-container">
                     {!creatingFailoverGroup ? (
-                        <div
+                        <button type="button"
                             className="context-menu-item"
                             onClick={() => {
                                 setCreatingFailoverGroup(true);
@@ -777,7 +724,7 @@ export function ChannelContextMenu({
                             }}
                         >
                             {i18n.t('contextMenu.createNewFailoverGroup')}
-                        </div>
+                        </button>
                     ) : (
                         <div style={{ padding: '6px 12px', display: 'flex', gap: '6px', alignItems: 'center' }}>
                             <input
@@ -789,6 +736,8 @@ export function ChannelContextMenu({
                                 onKeyDown={e => {
                                     if (e.key === 'Enter') handleCreateAndAddToFailoverGroup();
                                     if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
                                         setCreatingFailoverGroup(false);
                                         setNewFailoverGroupName('');
                                     }
@@ -854,22 +803,23 @@ export function ChannelContextMenu({
                     {failoverGroups.filter(g =>
                         !failoverGroupSearch.trim() || g.name.toLowerCase().includes(failoverGroupSearch.trim().toLowerCase())
                     ).map(group => (
-                        <div
+                        <button type="button"
                             key={group.group_id}
                             className="context-menu-item"
                             onClick={() => handleAddToFailoverGroup(group.group_id, group.name)}
+                            disabled={addingToFailoverGroup !== null}
                             style={{ opacity: addingToFailoverGroup === group.group_id ? 0.5 : 1 }}
                         >
                             {group.name}
-                        </div>
+                        </button>
                     ))}
                 </div>
                 <div className="context-menu-separator" />
-                <div className="context-menu-item context-menu-item-secondary" onClick={() => setCurrentView('main')}>
+                <button type="button" className="context-menu-item context-menu-item-secondary" onClick={() => setCurrentView('main')}>
                     ← {i18n.t('contextMenu.back')}
-                </div>
+                </button>
                 <ModalComponent />
-            </div>,
+            </ProgramMenuSurface>,
             document.body
         );
     }
@@ -882,10 +832,9 @@ export function ChannelContextMenu({
         const isRecordDisabled = scheduling || (isCustomActive && finalDuration <= 0);
 
         return createPortal(
-            <div
-                ref={menuRef}
-                className="program-context-menu"
-                style={getMenuStyle({ minWidth: '220px' })}
+            <ProgramMenuSurface
+                position={position} onClose={onClose}
+                label={channel.alias || channel.name} view={currentView} hidden={menuHidden} minWidth={220}
             >
                 <div className="context-menu-header">
                     {i18n.t('contextMenu.quickRecord', { name: channel.name })}
@@ -962,7 +911,7 @@ export function ChannelContextMenu({
                     </button>
                 </div>
                 <ModalComponent />
-            </div>,
+            </ProgramMenuSurface>,
             document.body
         );
     }
@@ -970,10 +919,9 @@ export function ChannelContextMenu({
     // ── CUSTOM RECORD VIEW ──
     if (currentView === 'custom') {
         return createPortal(
-            <div
-                ref={menuRef}
-                className="program-context-menu"
-                style={getMenuStyle({ minWidth: '260px' })}
+            <ProgramMenuSurface
+                position={position} onClose={onClose}
+                label={channel.alias || channel.name} view={currentView} hidden={menuHidden} minWidth={260}
             >
                 <div className="context-menu-header">{i18n.t('contextMenu.scheduleRecording')}</div>
                 <div className="context-menu-separator" />
@@ -1117,7 +1065,7 @@ export function ChannelContextMenu({
                     </button>
                 </div>
                 <ModalComponent />
-            </div>,
+            </ProgramMenuSurface>,
             document.body
         );
     }
@@ -1171,22 +1119,21 @@ export function ChannelContextMenu({
     }
 
     return createPortal(
-        <div
-            ref={menuRef}
-            className="program-context-menu"
-            style={getMenuStyle()}
+        <ProgramMenuSurface
+            position={position} onClose={onClose}
+            label={channel.alias || channel.name} view={currentView} hidden={menuHidden}
         >
             {/* Send to Viewer - only shown when a multiview layout is active */}
             {viewerSlots.length > 0 && (
                 <>
                     {viewerSlots.map(slotId => (
-                        <div
+                        <button type="button"
                             key={slotId}
                             className="context-menu-item"
                             onClick={() => handleSendToSlot(slotId)}
                         >
                             {i18n.t('contextMenu.sendToViewer', { slot: slotId })}
-                        </div>
+                        </button>
                     ))}
                     <div className="context-menu-separator" />
                 </>
@@ -1194,7 +1141,7 @@ export function ChannelContextMenu({
             {/* Play in Popout */}
             {onPlayInPopout && (
                 <>
-                    <div
+                    <button type="button"
                         className="context-menu-item"
                         onClick={() => {
                             onPlayInPopout(channel);
@@ -1202,13 +1149,13 @@ export function ChannelContextMenu({
                         }}
                     >
                         {i18n.t('contextMenu.playInPopout')}
-                    </div>
+                    </button>
                     <div className="context-menu-separator" />
                 </>
             )}
             {onPlayInExternal && (
                 <>
-                    <div
+                    <button type="button"
                         className="context-menu-item"
                         onClick={() => {
                             onPlayInExternal(channel);
@@ -1216,47 +1163,47 @@ export function ChannelContextMenu({
                         }}
                     >
                         {i18n.t('contextMenu.sendToExternalPlayer')}
-                    </div>
+                    </button>
                     <div className="context-menu-separator" />
                 </>
             )}
-            <div className="context-menu-item" onClick={() => setCurrentView('custom')}>
+            <button type="button" className="context-menu-item" onClick={() => setCurrentView('custom')}>
                 {i18n.t('contextMenu.recordEllipsis')}
-            </div>
-            <div className="context-menu-item" onClick={() => setCurrentView('quick')}>
+            </button>
+            <button type="button" className="context-menu-item" onClick={() => setCurrentView('quick')}>
                 {i18n.t('contextMenu.quickRecordLabel')}
-            </div>
+            </button>
             <div className="context-menu-separator" />
-            <div className="context-menu-item" onClick={() => setCurrentView('group')}>
+            <button type="button" className="context-menu-item" onClick={() => setCurrentView('group')}>
                 {i18n.t('contextMenu.addToGroup')} →
-            </div>
-            <div className="context-menu-item" onClick={() => setCurrentView('failover')}>
+            </button>
+            <button type="button" className="context-menu-item" onClick={() => setCurrentView('failover')}>
                 {i18n.t('contextMenu.addToFailoverGroup')} →
-            </div>
+            </button>
             <div className="context-menu-separator" />
-            <div className="context-menu-item" onClick={handleCopyStreamUrl}>
+            <button type="button" className="context-menu-item" onClick={handleCopyStreamUrl}>
                 {i18n.t('contextMenu.copyStreamUrl')}
-            </div>
-            <div className="context-menu-item" onClick={() => { setShowEpgEditor(true); }}>
+            </button>
+            <button type="button" className="context-menu-item" onClick={() => { setShowEpgEditor(true); }}>
                 {i18n.t('contextMenu.editEpg')}
-            </div>
-            <div className="context-menu-item" onClick={handleQuickProbe}>
+            </button>
+            <button type="button" className="context-menu-item" onClick={handleQuickProbe}>
                 {i18n.t('contextMenu.quickProbe', { defaultValue: 'Quick Probe' })}
-            </div>
+            </button>
             <div className="context-menu-separator" />
-            <div className="context-menu-item" onClick={handleRenameChannel}>
+            <button type="button" className="context-menu-item" onClick={handleRenameChannel}>
                 {i18n.t('contextMenu.renameChannel')}
-            </div>
+            </button>
             <div className="context-menu-separator" />
-            <div className="context-menu-item" onClick={handleHideChannel}>
+            <button type="button" className="context-menu-item" onClick={handleHideChannel}>
                 {i18n.t('contextMenu.hideChannel')}
-            </div>
+            </button>
             <div className="context-menu-separator" />
-            <div className="context-menu-item context-menu-item-secondary" onClick={onClose}>
+            <button type="button" className="context-menu-item context-menu-item-secondary" onClick={onClose}>
                 {i18n.t('common:cancel')}
-            </div>
+            </button>
             <ModalComponent />
-        </div>,
+        </ProgramMenuSurface>,
         document.body
     );
 }

@@ -27,6 +27,7 @@ import { useSportsSettingsStore } from '../../stores/sportsSettingsStore';
 import { useSportsFavoritesStore, matchesFavorite } from '../../stores/sportsFavoritesStore';
 
 interface LeaguesTabProps {
+  onConfigure?: () => void;
   onSearchChannels?: (channelName: string) => void;
   onPlayChannel?: (channel: import('../../db').StoredChannel) => void;
 }
@@ -491,6 +492,8 @@ function HorizontalDateRail({ selectedDate, onSelectDate, onOpenCalendar }: Date
               <button
                 key={day.toISOString()}
                 className={`date-rail-pill${active ? ' active' : ''}`}
+                aria-pressed={active}
+                aria-label={formatDate(day, { weekday: 'long', month: 'long', day: 'numeric' })}
                 onClick={() => onSelectDate(day)}
               >
                 <span className="date-rail-day-name">{dayName}</span>
@@ -529,7 +532,7 @@ function HorizontalDateRail({ selectedDate, onSelectDate, onOpenCalendar }: Date
         )}
       </div>
 
-      <div
+      <button
         className="date-rail-title-container"
         onClick={onOpenCalendar}
         title={t('clickCustomDate')}
@@ -541,7 +544,7 @@ function HorizontalDateRail({ selectedDate, onSelectDate, onOpenCalendar }: Date
           <line x1="8" y1="2" x2="8" y2="6" />
           <line x1="3" y1="10" x2="21" y2="10" />
         </svg>
-      </div>
+      </button>
     </div>
   );
 }
@@ -962,9 +965,8 @@ function LeagueIcon({ leagueId, sport, size = 48, logo }: { leagueId: string; sp
   }
 }
 
-export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps) {
-  const { t } = useTranslation('sports');
-  const [leagues, setLeagues] = useState<SportsLeague[]>([]);
+export function LeaguesTab({ onSearchChannels, onPlayChannel, onConfigure }: LeaguesTabProps) {
+  const { t, i18n } = useTranslation('sports');
   const [selectedLeague, setSelectedLeague] = useState<SportsLeague | null>(null);
   const [leagueEvents, setLeagueEvents] = useState<SportsEvent[]>([]);
   const [leagueLogos, setLeagueLogos] = useState<Record<string, string>>({});
@@ -1003,13 +1005,9 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
     }
   }, [loaded, loadSettings]);
 
-  useEffect(() => {
+  const leagues = useMemo(() => {
     const allLeagues = getAvailableLeagues();
-    if (loaded) {
-      setLeagues(allLeagues.filter(l => enabledLeagues.includes(l.id)));
-    } else {
-      setLeagues(allLeagues);
-    }
+    return loaded ? allLeagues.filter(l => enabledLeagues.includes(l.id)) : allLeagues;
   }, [loaded, enabledLeagues]);
 
   // Fetch official league logos from ESPN once the (enabled) league list is known.
@@ -1211,6 +1209,16 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
     );
   }
 
+  if (loaded && !leagues.length && onConfigure) {
+    return (
+      <div className="sports-empty">
+        <h3>{t('configureActiveLeagues')}</h3>
+        <p>{t('enabledLeaguesDesc')}</p>
+        <button className="sports-btn" onClick={onConfigure}>{t('configureLeagues')}</button>
+      </div>
+    );
+  }
+
   return (
     <div className="sports-tab-content">
       {!selectedLeague ? (
@@ -1224,6 +1232,7 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
                 <button
                   key={sport}
                   className={`sports-sport-rail-btn${isActive ? ' active' : ''}`}
+                  aria-pressed={isActive}
                   onClick={() => setActiveSport(sport)}
                 >
                   <div
@@ -1276,7 +1285,10 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
               <button
                 key={league.id}
                 className="sports-league-card-hero"
-                onClick={() => setSelectedLeague(league)}
+                onClick={event => {
+                  event.currentTarget.closest('.sports-content')?.scrollTo(0, 0);
+                  setSelectedLeague(league);
+                }}
               >
                 <div className="sports-league-card-hero-left">
                   <div className="sports-league-card-icon-badge">
@@ -1305,7 +1317,8 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
           <div className="sports-league-header">
             <button
               className="sports-back-link"
-              onClick={() => {
+              onClick={event => {
+                event.currentTarget.closest('.sports-content')?.scrollTo(0, 0);
                 setSelectedLeague(null);
                 setLeagueEvents([]);
                 setLeagueTeams([]);
@@ -1319,7 +1332,7 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <path d="M19 12H5M12 19l-7-7 7-7" />
               </svg>
-              Back to All Leagues
+              {t('allLeagues')}
             </button>
 
             <div className="sports-league-info">
@@ -1334,10 +1347,11 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
               </div>
             </div>
 
-            <div className="sports-league-nav" style={{ marginTop: 20 }}>
+            <div className="sports-league-nav">
               {!isIndividualSport && (
                 <button
                   className={`sports-league-nav-btn ${activeView === 'teams' ? 'active' : ''}`}
+                  aria-pressed={activeView === 'teams'}
                   onClick={() => handleViewChange('teams')}
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1351,6 +1365,7 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
               )}
               <button
                 className={`sports-league-nav-btn ${activeView === 'schedule' ? 'active' : ''}`}
+                aria-pressed={activeView === 'schedule'}
                 onClick={() => handleViewChange('schedule')}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1364,6 +1379,7 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
               {!isUFC && (
                 <button
                   className={`sports-league-nav-btn ${activeView === 'standings' ? 'active' : ''}`}
+                  aria-pressed={activeView === 'standings'}
                   onClick={() => handleViewChange('standings')}
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1395,12 +1411,13 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
                       <input
                         type="text"
                         className="league-teams-search-input"
+                        aria-label={t('searchTeams')}
                         placeholder={t('searchTeamsPlaceholder')}
                         value={teamSearchQuery}
                         onChange={(e) => setTeamSearchQuery(e.target.value)}
                       />
                       {teamSearchQuery && (
-                        <button className="league-teams-search-clear" onClick={() => setTeamSearchQuery('')}>
+                        <button className="league-teams-search-clear" aria-label={i18n.t('common:clearSearch')} title={i18n.t('common:clearSearch')} onClick={() => setTeamSearchQuery('')}>
                           ✕
                         </button>
                       )}
@@ -1408,6 +1425,7 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
                     <div className="league-teams-layout-toggles">
                       <button 
                         className={`league-teams-layout-btn${teamsLayout === 'stacked' ? ' active' : ''}`}
+                        aria-pressed={teamsLayout === 'stacked'}
                         onClick={() => setTeamsLayout('stacked')}
                         title={t('stackedList')}
                       >
@@ -1420,6 +1438,7 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
                       </button>
                       <button 
                         className={`league-teams-layout-btn${teamsLayout === 'columns' ? ' active' : ''}`}
+                        aria-pressed={teamsLayout === 'columns'}
                         onClick={() => setTeamsLayout('columns')}
                         title={t('columnsBoard')}
                       >
@@ -1432,6 +1451,7 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
                       </button>
                       <button 
                         className={`league-teams-layout-btn${teamsLayout === 'grid' ? ' active' : ''}`}
+                        aria-pressed={teamsLayout === 'grid'}
                         onClick={() => setTeamsLayout('grid')}
                         title={t('cardsGrid')}
                       >
@@ -1449,6 +1469,15 @@ export function LeaguesTab({ onSearchChannels, onPlayChannel }: LeaguesTabProps)
                       {filteredTeams.length} {filteredTeams.length === 1 ? 'team' : 'teams'}
                     </span>
                   </div>
+
+                  {!filteredTeams.length && (
+                    <div className="sports-empty" role="status">
+                      <h3>{leagueTeams.length ? t('noTeamsMatchFilter') : t('noTeamsData')}</h3>
+                      {!!leagueTeams.length && (
+                        <button className="sports-btn" onClick={() => setTeamSearchQuery('')}>{i18n.t('common:clearSearch')}</button>
+                      )}
+                    </div>
+                  )}
 
                   {/* Mode 1: Stacked Vertical List (Default) */}
                   {teamsLayout === 'stacked' && (

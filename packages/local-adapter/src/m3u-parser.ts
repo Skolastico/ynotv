@@ -46,12 +46,13 @@ function generateStableStreamId(
   sourceId: string,
   tvgId: string,
   url: string,
-  seenIds: Set<string>
+  seenIds: Set<string>,
+  nextSuffix: Map<string, number>
 ): string {
   // Sanitize tvg-id for use in ID (remove special chars)
   const sanitizedTvgId = tvgId ? tvgId.replace(/[^a-zA-Z0-9._-]/g, '_') : '';
 
-  // Try using tvg-id first
+  let uniqueId: string;
   if (sanitizedTvgId) {
     const baseId = `${sourceId}_${sanitizedTvgId}`;
 
@@ -63,46 +64,27 @@ function generateStableStreamId(
 
     // Tvg-id collision - add URL hash suffix to make it unique but stable
     // This handles cases like multiple ESPN backup channels with same tvg-id
-    const urlHash = stableHash(url);
-    const uniqueId = `${baseId}_${urlHash}`;
-    if (!seenIds.has(uniqueId)) {
-      seenIds.add(uniqueId);
-      return uniqueId;
-    }
-
-    // If both tvg-id and URL are duplicated, keep incrementing until unique.
-    let counter = 1;
-    let finalId = `${uniqueId}_${counter}`;
-    while (seenIds.has(finalId)) {
-      counter++;
-      finalId = `${uniqueId}_${counter}`;
-    }
-    seenIds.add(finalId);
-    return finalId;
+    uniqueId = `${baseId}_${stableHash(url)}`;
+  } else {
+    uniqueId = `${sourceId}_url_${stableHash(url)}`;
   }
 
-  // No tvg-id - use URL hash for stable ID
-  const urlHash = stableHash(url);
-  const fallbackId = `${sourceId}_url_${urlHash}`;
-
-  // Handle rare case of URL hash collision
-  if (!seenIds.has(fallbackId)) {
-    seenIds.add(fallbackId);
-    return fallbackId;
+  if (!seenIds.has(uniqueId)) {
+    seenIds.add(uniqueId);
+    return uniqueId;
   }
 
-  // Extremely rare: hash collision - add counter
-  let counter = 1;
-  let finalId = `${fallbackId}_${counter}`;
-  while (seenIds.has(finalId)) {
-    counter++;
-    finalId = `${fallbackId}_${counter}`;
-  }
+  // Repeated placeholder URLs can occur thousands of times. Resume at the
+  // next suffix, still checking for IDs occupied by literal tvg-id values.
+  let counter = nextSuffix.get(uniqueId) ?? 1;
+  let finalId: string;
+  do {
+    finalId = `${uniqueId}_${counter++}`;
+  } while (seenIds.has(finalId));
+  nextSuffix.set(uniqueId, counter);
   seenIds.add(finalId);
   return finalId;
 }
-
-
 
 export interface M3UParseResult {
   channels: Channel[];
@@ -110,21 +92,16 @@ export interface M3UParseResult {
   epgUrl: string | null;
 }
 
-interface ExtInfMetadata {
-  duration: number;
+interface ExtInfMetadata extends CatchupSettings {
   tvgId: string;
   tvgName: string;
   tvgLogo: string;
   tvgChno: number | null;  // Channel number for ordering
   groupTitle: string;
   displayName: string;
-  tvArchive: boolean;
-  catchupType?: string;
-  catchupDays?: number;
-  catchupSource?: string;
 }
 
-interface HeaderCatchupDefaults {
+interface CatchupSettings {
   catchupType?: string;
   catchupDays?: number;
   catchupSource?: string;
@@ -132,92 +109,96 @@ interface HeaderCatchupDefaults {
 }
 
 /**
- * Extract attribute value supporting double quotes, single quotes, and unquoted values
+ * Compile each attribute's patterns once. Keep alias order and the original
+ * double-quoted, single-quoted, then unquoted precedence for repeated keys.
  */
-function extractAttribute(text: string, keys: string[]): string {
-  for (const key of keys) {
-    // 1. Double quoted: key="value"
-    const doubleMatch = text.match(new RegExp(`${key}\\s*=\\s*"([^"]*)"`, 'i'));
-    if (doubleMatch && doubleMatch[1] !== undefined) return doubleMatch[1].trim();
-
-    // 2. Single quoted: key='value'
-    const singleMatch = text.match(new RegExp(`${key}\\s*=\\s*'([^']*)'`, 'i'));
-    if (singleMatch && singleMatch[1] !== undefined) return singleMatch[1].trim();
-
-    // 3. Unquoted: key=value (terminated by space, comma, or end of string)
-    const unquotedMatch = text.match(new RegExp(`${key}\\s*=\\s*([^\\s,"]+)`, 'i'));
-    if (unquotedMatch && unquotedMatch[1] !== undefined) return unquotedMatch[1].trim();
-  }
-  return '';
-}
-
-/**
- * Extract playlist-wide default catchup settings from #EXTM3U header line
- */
-function extractHeaderCatchup(line: string): HeaderCatchupDefaults {
-  const defaults: HeaderCatchupDefaults = {
-    tvArchive: false,
+function attributeReader(...keys: string[]) {
+  const patterns = keys.flatMap(key => [
+    new RegExp(`${key}\\s*=\\s*"([^"]*)"`, 'i'),
+    new RegExp(`${key}\\s*=\\s*'([^']*)'`, 'i'),
+    new RegExp(`${key}\\s*=\\s*([^\\s,"]+)`, 'i'),
+  ]);
+  return (text: string): string => {
+    for (const pattern of patterns) {
+      const match = pattern.exec(text);
+      if (match) return match[1].trim();
+    }
+    return '';
   };
+}
 
-  const catchupType = extractAttribute(line, ['catchup', 'catchup-type', 'catchup-mode']);
+const readEpgUrl = attributeReader('url-tvg', 'x-tvg-url');
+const readTvgId = attributeReader('tvg-id');
+const readTvgName = attributeReader('tvg-name');
+const readTvgLogo = attributeReader('tvg-logo', 'tvg-icon', 'logo');
+const readGroup = attributeReader('group-title', 'group');
+const readChannelNumber = attributeReader('tvg-chno', 'tvg-ch', 'channel-id');
+const readCatchupType = attributeReader('catchup', 'catchup-type', 'catchup-mode');
+const readCatchupDays = attributeReader('catchup-days', 'catchup-days-max', 'catchup-range');
+const readCatchupSource = attributeReader('catchup-source', 'catchup-url');
+const readTimeshift = attributeReader('timeshift', 'tvg-shift');
+
+function applyCatchup(line: string, settings: CatchupSettings): void {
+  // Most rows omit every catchup tag. Avoid probing each possible alias.
+  if (!/catchup|timeshift|tvg-shift/i.test(line)) return;
+
+  const catchupType = readCatchupType(line);
   if (catchupType) {
-    defaults.tvArchive = true;
-    defaults.catchupType = catchupType;
+    settings.tvArchive = true;
+    settings.catchupType = catchupType;
   }
 
-  const catchupDaysStr = extractAttribute(line, ['catchup-days', 'catchup-days-max', 'catchup-range']);
-  if (catchupDaysStr) {
-    const days = parseInt(catchupDaysStr, 10);
-    if (!isNaN(days) && days > 0) {
-      defaults.tvArchive = true;
-      defaults.catchupDays = days;
-    }
+  const days = parseInt(readCatchupDays(line), 10);
+  if (days > 0) {
+    settings.tvArchive = true;
+    settings.catchupDays = days;
   }
 
-  const catchupSource = extractAttribute(line, ['catchup-source', 'catchup-url']);
+  const catchupSource = readCatchupSource(line);
   if (catchupSource) {
-    defaults.tvArchive = true;
-    defaults.catchupSource = catchupSource;
+    settings.tvArchive = true;
+    settings.catchupSource = catchupSource;
   }
 
-  const timeshiftStr = extractAttribute(line, ['timeshift', 'tvg-shift']);
-  if (timeshiftStr && !defaults.tvArchive) {
-    const shift = parseInt(timeshiftStr, 10);
-    if (!isNaN(shift) && shift > 0) {
-      defaults.tvArchive = true;
-      defaults.catchupType = 'shift';
-    }
+  if (!settings.tvArchive && parseInt(readTimeshift(line), 10) > 0) {
+    settings.tvArchive = true;
+    settings.catchupType = 'shift';
   }
-
-  return defaults;
 }
 
 /**
  * Parse an M3U playlist content
  */
 export function parseM3U(content: string, sourceId: string): M3UParseResult {
-  const lines = content.split('\n').map(line => line.trim());
   const channels: Channel[] = [];
   const categoriesMap = new Map<string, Category>();
+  const categoryIdsByName = new Map<string, string>();
 
   let epgUrl: string | null = null;
-  let headerCatchup: HeaderCatchupDefaults = { tvArchive: false };
+  let headerCatchup: CatchupSettings = { tvArchive: false };
   let currentMetadata: ExtInfMetadata | null = null;
   let channelCounter = 0;
 
   // Track seen stream_ids to handle duplicates (e.g., multiple channels with same tvg-id)
   const seenStreamIds = new Set<string>();
+  const nextSuffix = new Map<string, number>();
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+  // Scan in place instead of allocating two arrays of every playlist line.
+  let cursor = 0;
+  while (cursor < content.length) {
+    const newline = content.indexOf('\n', cursor);
+    const end = newline === -1 ? content.length : newline;
+    const line = content.slice(cursor, end).trim();
+    cursor = end + 1;
 
     // Skip empty lines
     if (!line) continue;
 
     // Parse header for EPG URL and global catchup defaults
     if (line.startsWith('#EXTM3U')) {
-      epgUrl = extractEpgUrl(line);
-      headerCatchup = extractHeaderCatchup(line);
+      epgUrl = readEpgUrl(line) || null;
+      headerCatchup = { tvArchive: false };
+      applyCatchup(line, headerCatchup);
       continue;
     }
 
@@ -241,24 +222,24 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
         sourceId,
         currentMetadata.tvgId,
         line,
-        seenStreamIds
+        seenStreamIds,
+        nextSuffix
       );
-
-      // DEBUG: Log first few channels to verify stable ID generation
-      if (channels.length < 5) {
-        console.log(`[M3U DEBUG] Channel ${channels.length}: tvgId="${currentMetadata.tvgId}" -> stream_id="${streamId}"`);
-      }
 
       // Create category if needed — use "Uncategorized" when group-title is missing
       const categoryName = currentMetadata.groupTitle || 'Uncategorized';
-      const categoryId = createCategoryId(sourceId, categoryName);
-      if (!categoriesMap.has(categoryId)) {
-        categoriesMap.set(categoryId, {
-          category_id: categoryId,
-          category_name: categoryName,
-          source_id: sourceId,
-          display_order: categoriesMap.size,
-        });
+      let categoryId = categoryIdsByName.get(categoryName);
+      if (categoryId === undefined) {
+        categoryId = createCategoryId(sourceId, categoryName);
+        categoryIdsByName.set(categoryName, categoryId);
+        if (!categoriesMap.has(categoryId)) {
+          categoriesMap.set(categoryId, {
+            category_id: categoryId,
+            category_name: categoryName,
+            source_id: sourceId,
+            display_order: categoriesMap.size,
+          });
+        }
       }
 
       // Create channel with stable stream_id
@@ -291,122 +272,26 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
   };
 }
 
-/**
- * Extract EPG URL from #EXTM3U header
- */
-function extractEpgUrl(line: string): string | null {
-  // Try url-tvg="..." or single quote / unquoted
-  const urlTvg = extractAttribute(line, ['url-tvg', 'x-tvg-url']);
-  if (urlTvg) {
-    return urlTvg;
-  }
-
-  return null;
-}
-
-/**
- * Parse #EXTINF line metadata
- *
- * Format: #EXTINF:duration key="value" key="value"...,Display Name
- * Example: #EXTINF:-1 tvg-id="cnn" tvg-logo="http://..." group-title="News",CNN HD
- */
-function parseExtInf(line: string, headerDefaults?: HeaderCatchupDefaults): ExtInfMetadata {
+/** Parse #EXTINF:duration key="value" key="value"...,Display Name */
+function parseExtInf(line: string, header: CatchupSettings): ExtInfMetadata {
+  const comma = line.lastIndexOf(',');
+  const attrs = comma === -1 ? line.slice(8) : line.slice(8, comma);
+  const channelNumber = /tvg-ch|channel-id/i.test(attrs)
+    ? parseInt(readChannelNumber(attrs), 10)
+    : NaN;
   const metadata: ExtInfMetadata = {
-    duration: -1,
-    tvgId: '',
-    tvgName: '',
-    tvgLogo: '',
-    tvgChno: null,
-    groupTitle: '',
-    displayName: '',
-    tvArchive: headerDefaults?.tvArchive || false,
-    catchupType: headerDefaults?.catchupType,
-    catchupDays: headerDefaults?.catchupDays,
-    catchupSource: headerDefaults?.catchupSource,
+    tvgId: readTvgId(attrs),
+    tvgName: readTvgName(attrs),
+    tvgLogo: readTvgLogo(attrs),
+    tvgChno: Number.isNaN(channelNumber) ? null : channelNumber,
+    groupTitle: readGroup(attrs),
+    displayName: comma === -1 ? '' : line.slice(comma + 1).trim(),
+    tvArchive: header.tvArchive,
+    catchupType: header.catchupType,
+    catchupDays: header.catchupDays,
+    catchupSource: header.catchupSource,
   };
-
-  // Remove #EXTINF: prefix
-  const content = line.substring(8);
-
-  // Split by comma to get display name (everything after last comma)
-  const commaIndex = content.lastIndexOf(',');
-  if (commaIndex !== -1) {
-    metadata.displayName = content.substring(commaIndex + 1).trim();
-  }
-
-  // Parse the part before the comma for attributes
-  const attrPart = commaIndex !== -1 ? content.substring(0, commaIndex) : content;
-
-  // Extract duration (first number)
-  const durationMatch = attrPart.match(/^(-?\d+)/);
-  if (durationMatch) {
-    metadata.duration = parseInt(durationMatch[1], 10);
-  }
-
-  // Extract tvg-id
-  const tvgId = extractAttribute(attrPart, ['tvg-id']);
-  if (tvgId) {
-    metadata.tvgId = tvgId;
-  }
-
-  // Extract tvg-name
-  const tvgName = extractAttribute(attrPart, ['tvg-name']);
-  if (tvgName) {
-    metadata.tvgName = tvgName;
-  }
-
-  // Extract tvg-logo
-  const tvgLogo = extractAttribute(attrPart, ['tvg-logo', 'tvg-icon', 'logo']);
-  if (tvgLogo) {
-    metadata.tvgLogo = tvgLogo;
-  }
-
-  // Extract group-title
-  const groupTitle = extractAttribute(attrPart, ['group-title', 'group']);
-  if (groupTitle) {
-    metadata.groupTitle = groupTitle;
-  }
-
-  // Extract catchup tags (override header defaults if present)
-  const catchupType = extractAttribute(attrPart, ['catchup', 'catchup-type', 'catchup-mode']);
-  if (catchupType) {
-    metadata.tvArchive = true;
-    metadata.catchupType = catchupType;
-  }
-
-  const catchupDaysStr = extractAttribute(attrPart, ['catchup-days', 'catchup-days-max', 'catchup-range']);
-  if (catchupDaysStr) {
-    const days = parseInt(catchupDaysStr, 10);
-    if (!isNaN(days) && days > 0) {
-      metadata.tvArchive = true;
-      metadata.catchupDays = days;
-    }
-  }
-
-  const catchupSource = extractAttribute(attrPart, ['catchup-source', 'catchup-url']);
-  if (catchupSource) {
-    metadata.tvArchive = true;
-    metadata.catchupSource = catchupSource;
-  }
-
-  const timeshiftStr = extractAttribute(attrPart, ['timeshift', 'tvg-shift']);
-  if (timeshiftStr && !metadata.tvArchive) {
-    const shift = parseInt(timeshiftStr, 10);
-    if (!isNaN(shift) && shift > 0) {
-      metadata.tvArchive = true;
-      if (!metadata.catchupType) metadata.catchupType = 'shift';
-    }
-  }
-
-  // Extract tvg-chno (channel number for ordering)
-  const tvgChnoStr = extractAttribute(attrPart, ['tvg-chno', 'tvg-ch', 'channel-id']);
-  if (tvgChnoStr) {
-    const num = parseInt(tvgChnoStr, 10);
-    if (!isNaN(num)) {
-      metadata.tvgChno = num;
-    }
-  }
-
+  applyCatchup(attrs, metadata);
   return metadata;
 }
 

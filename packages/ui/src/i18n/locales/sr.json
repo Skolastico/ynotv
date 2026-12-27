@@ -1504,6 +1504,7 @@
       "disclaimer": "Напомена: ynoTV је независни open-source десктоп клијент и није повезан нити подржан од стране Nuvio-а. Ваши креденцијали се користе само за директно повезивање са Nuvio серверима ради синхронизације — ynoTV их никада не чува нити преноси.",
       "syncedAt": "Синхронизовано: {{time}}",
       "profileNamePlaceholder": "Назив профила",
+      "profileColor": "Боја профила",
       "deleteProfileConfirm": "Да ли сте сигурни да желите да обришете профил „{{name}}\"? Ово брише све синхронизоване податке овог профила.",
       "deleteProfileTooltip": "Обриши податке профила",
       "tmdbTokenPlaceholder": "eyJhbGciOiJIUzI1Ni...",
@@ -2921,6 +2922,21 @@
     "matches": "Утакмице",
     "searchEpgForTeam": "Претражи EPG за {{home}} x {{away}}",
     "searchEpgForQuery": "Претражи EPG за {{query}}",
+    "alerts": {
+      "follow": "Prati utakmicu",
+      "unfollow": "Prestani da pratiš",
+      "following": "Praćene utakmice",
+      "started": "Početak utakmice",
+      "goal": "Gol",
+      "points": "Promena rezultata",
+      "correction": "Ispravka rezultata",
+      "period": "Period {{period}}",
+      "break": "Pauza",
+      "resumed": "Nastavak igre",
+      "finished": "Kraj utakmice",
+      "postponed": "Odloženo",
+      "cancelled": "Otkazano"
+    },
     "gameCardAria": "{{away}} x {{home}}, {{status}}",
     "statusScheduled": "Заказано",
     "league": "Лига",
@@ -3914,6 +3930,7 @@
     "logoLockedHint": "Логотип је закључан — промена EPG подударања, извора или аутоматског подударања сачуваће овај логотип."
   },
   "live": {
+    "groupPickerDescription": "Изаберите групу да бисте приказали њене канале и тренутне емисије поред осталих виџета.",
     "active": "Активан",
     "clickPlusToSelect": "Кликните + да изаберете канал",
     "current": "Тренутни",

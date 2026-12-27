@@ -223,6 +223,7 @@ export function ChannelsTab({
               <div className="form-group inline">
                 <label>{i18n.t('settings:livetv.channels.sortOrder')}</label>
                 <select
+                  aria-label={i18n.t('settings:livetv.channels.sortOrder') + ' ' + i18n.t('settings:livetv.channels.channelDisplay')}
                   value={channelSortOrder}
                   onChange={(e) => handleSortOrderChange(e.target.value as 'alphabetical' | 'number' | 'provider')}
                 >
@@ -256,6 +257,7 @@ export function ChannelsTab({
               <div className="form-group inline">
                 <label>{i18n.t('settings:livetv.channels.sortOrder')}</label>
                 <select
+                  aria-label={i18n.t('settings:livetv.channels.sortOrder') + ' ' + i18n.t('settings:livetv.channels.categoryDisplay')}
                   value={categorySortOrder}
                   onChange={(e) => handleCategorySortOrderChange(e.target.value as 'default' | 'alphabetical')}
                 >
@@ -274,6 +276,7 @@ export function ChannelsTab({
               <div className="form-group inline">
                 <label>{i18n.t('settings:livetv.channels.sidebarDragHotkey')}</label>
                 <select
+                  aria-label={i18n.t('settings:livetv.channels.sidebarDragHotkey')}
                   value={sidebarDragHotkey}
                   onChange={(e) => setSidebarDragHotkey(e.target.value as any)}
                 >
@@ -300,6 +303,7 @@ export function ChannelsTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:livetv.channels.includeAllChannels')}
                     type="checkbox"
                     checked={includeAllChannelsToPlaylist}
                     onChange={(e) => {
@@ -347,6 +351,7 @@ export function ChannelsTab({
               </div>
               <label className="toggle-switch">
                 <input
+                  aria-label={i18n.t('settings:livetv.channels.includeSourceName')}
                   type="checkbox"
                   checked={includeSourceInSearch}
                   onChange={(e) => {
@@ -369,6 +374,7 @@ export function ChannelsTab({
               </div>
               <label className="toggle-switch">
                 <input
+                  aria-label={i18n.t('settings:livetv.channels.includeSourceVod')}
                   type="checkbox"
                   checked={includeSourceInVodSearch}
                   onChange={(e) => {
@@ -385,6 +391,7 @@ export function ChannelsTab({
             <div className="form-group inline">
               <label>{i18n.t('settings:livetv.channels.maxSearchResults')}</label>
               <select
+                aria-label={i18n.t('settings:livetv.channels.maxSearchResults')}
                 value={maxSearchResults}
                 onChange={(e) => {
                   const value = parseInt(e.target.value, 10);
@@ -410,6 +417,7 @@ export function ChannelsTab({
             <div className="form-group inline">
               <label>{i18n.t('settings:livetv.channels.searchResultsOrder')}</label>
               <select
+                aria-label={i18n.t('settings:livetv.channels.searchResultsOrder')}
                 value={searchResultsOrder}
                 onChange={(e) => {
                   const value = e.target.value as 'default' | 'alphabetical';

@@ -5,7 +5,7 @@
   background: rgba(0, 0, 0, 0.75);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  z-index: 9999;
+  z-index: 10100;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -21,14 +21,17 @@
 .add-to-playlist-modal {
   width: 100%;
   max-width: 580px;
-  max-height: 85vh;
+  box-sizing: border-box;
+  container: add-to-playlist / inline-size;
+  max-height: min(85vh, 100%);
+  overflow-wrap: anywhere;
   background: var(--bg-primary, #121526);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 16px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: auto;
   color: #fff;
 }
 
@@ -70,7 +73,7 @@
 
 .add-to-playlist-modal__body {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 52px;
   /* Allows the body to shrink below content size so it scrolls instead of clipping */
   padding: 20px 24px;
   overflow-y: auto;
@@ -439,3 +442,34 @@
 .add-to-playlist-create__btn:hover {
   background: rgba(255, 255, 255, 0.2);
 }
+
+@media (max-width: 640px), (max-height: 520px) {
+  .add-to-playlist-overlay { padding: 8px; }
+  .add-to-playlist-modal { max-height: 100%; }
+  .add-to-playlist-modal__header { padding: 8px 12px; }
+  .add-to-playlist-modal__title { font-size: 1rem; gap: 6px; }
+  .add-to-playlist-modal__body { padding: 10px 12px; gap: 12px; }
+}
+
+.add-to-playlist-modal :is(.add-to-playlist-preview__info, .add-to-playlist-item__info,
+  .add-to-playlist-season-select, .add-to-playlist-create__input) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.add-to-playlist-episode-row:focus-within {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+@container add-to-playlist (width < 490px) {
+  .add-to-playlist-episodes-section { padding: 10px; }
+  .add-to-playlist-episodes-actions, .add-to-playlist-create__input-group,
+  .add-to-playlist-item, .add-to-playlist-season-selector { flex-wrap: wrap; }
+  .add-to-playlist-select-btn, .add-to-playlist-create__btn { white-space: normal; }
+  .add-to-playlist-create__input { flex: 1 1 140px; scroll-margin-bottom: 60px; }
+  .add-to-playlist-episode-title { overflow-wrap: anywhere; white-space: normal; }
+}
+
+[data-theme="light"] .add-to-playlist-modal .add-to-playlist-select-btn { color: #1747ac; }

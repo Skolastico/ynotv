@@ -176,7 +176,9 @@
 .stremio-topbar-search-history {
   position: absolute;
   top: 100%;
-  left: 0;
+  width: min(280px, 100cqi - 24px);
+  max-height: min(280px, 100vh / var(--app-zoom, 1) - 138px);
+  box-sizing: border-box;
   right: 0;
   background: #1e1e2e;
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -185,7 +187,23 @@
   z-index: 1000;
   padding: 4px 0;
   margin-top: 6px;
-  overflow: hidden;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.stremio-history-select {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
 }
 
 .stremio-topbar-search-history-item {
@@ -241,6 +259,9 @@
 }
 
 .stremio-topbar-search-history-clear-all {
+  width: 100%;
+  background: transparent;
+  border: none;
   padding: 8px 14px;
   font-size: 0.8rem;
   color: rgba(255, 255, 255, 0.4);
@@ -257,7 +278,7 @@
 /* Account Button Styling */
 .stremio-topbar-account-btn {
   border-left: 1px solid rgba(255, 255, 255, 0.08);
-  padding-left: 16px !important;
+  padding-left: 12px;
   margin-left: 8px;
 }
 

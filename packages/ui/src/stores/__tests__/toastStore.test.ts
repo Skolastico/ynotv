@@ -13,6 +13,21 @@ describe('toastStore error stacking', () => {
     vi.useRealTimers();
   });
 
+  it('allows the full reading time for queued and incoming startup notices', () => {
+    const { addToast, deferToasts } = useToastStore.getState();
+    addToast('Synced guide', 'success');
+    vi.advanceTimersByTime(4500);
+    const resume = deferToasts();
+    addToast('Source unavailable', 'error');
+    vi.advanceTimersByTime(12000);
+    addToast('Source failed again', 'error');
+    resume();
+    vi.advanceTimersByTime(5999);
+    expect(useToastStore.getState().toasts.map(t => t.count)).toEqual([undefined, 2]);
+    vi.advanceTimersByTime(1);
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
   it('appends a new error to an existing error toast instead of creating another', () => {
     const { addToast } = useToastStore.getState();
     addToast('first error', 'error');

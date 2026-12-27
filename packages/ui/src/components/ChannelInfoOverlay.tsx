@@ -157,6 +157,7 @@ export function ChannelInfoOverlay({
 
   // Track program progress and time remaining
   useEffect(() => {
+    if (!visible) return;
     if (isCatchup && catchupInfo) {
       const updateCatchupProgress = () => {
         const pct = duration > 0 ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0;
@@ -207,7 +208,7 @@ export function ChannelInfoOverlay({
     updateProgress();
     const interval = setInterval(updateProgress, 1000);
     return () => clearInterval(interval);
-  }, [currentProgram, isCatchup, catchupInfo, position, duration]);
+  }, [visible, currentProgram, isCatchup, catchupInfo, position, duration]);
 
   if (!channel) return null;
 
@@ -269,7 +270,7 @@ export function ChannelInfoOverlay({
                 <div className="cio-progress-bar">
                   <div
                     className="cio-progress-fill"
-                    style={{ width: `${progress}%` }}
+                    style={{ transform: `scaleX(${progress / 100})` }}
                   />
                 </div>
               </>

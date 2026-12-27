@@ -390,6 +390,7 @@
 
 /* ── Hide/Show disabled sources toggle (SOURCES section header) ── */
 .sources-hide-toggle {
+    min-height: 24px;
     font-size: 0.7rem;
     font-weight: 500;
     letter-spacing: 0.04em;
@@ -416,14 +417,40 @@
     background: var(--surface-glow, rgba(0, 212, 255, 0.1));
 }
 
-/* ── Enabled / disabled left-border accent ── */
-.source-item.source-enabled {
-    border-left: var(--src-enabled-border-left, 3px solid color-mix(in srgb, var(--accent-primary, #00d4ff) 60%, transparent)) !important;
+[data-theme="light"] .settings-panel .source-item .last-sync-time {
+    color: color-mix(in srgb, var(--text-secondary) 82%, black) !important;
 }
 
+.modern-ui-v3 .sources-tab-content {
+    --stg-tab-active-text-shadow: none;
+}
+
+.modern-ui-v3[data-theme^="dark"] .source-form {
+    --sm-save-shadow: 0 2px 6px color-mix(in srgb, var(--accent-primary) 12%, transparent);
+    --sm-save-hover-shadow: 0 4px 10px color-mix(in srgb, var(--accent-primary) 20%, transparent);
+}
+
+[data-theme="light"] .sources-hide-toggle,
+[data-theme="light"] .source-form input::placeholder,
+[data-theme="light"] .source-form .hint {
+    color: var(--text-secondary);
+    opacity: 1;
+}
+
+[data-theme="light"] .source-form .form-error {
+    color: color-mix(in srgb, var(--set-danger-color, #ef4444) 65%, black);
+}
+
+[data-theme="light"] .settings-panel .source-name-type .source-type,
+[data-theme="light"]:not(.modern-ui-v3) .settings-panel .section-actions .add-btn,
+[data-theme="light"] .sources-hide-toggle.active {
+    color: color-mix(in srgb, var(--accent-primary) 76%, black) !important;
+}
+
+/* The checkbox carries the enabled state. Keep inactive sources readable
+   because their controls are still available, including re-enabling them. */
 .source-item.source-disabled {
-    opacity: var(--src-disabled-opacity, 0.55);
-    border-left: var(--src-disabled-border-left, 3px solid var(--surface-border, rgba(255, 255, 255, 0.15))) !important;
+    border-style: dashed !important;
 }
 
 /* ── Base stat chip ── */
@@ -516,6 +543,11 @@
     cursor: not-allowed;
 }
 
+.modern-ui-v3 .source-actions {
+    --src-btn-primary-shadow: 0 2px 6px color-mix(in srgb, var(--accent-primary) 10%, transparent);
+    --src-btn-primary-hover-shadow: 0 3px 9px color-mix(in srgb, var(--accent-primary) 16%, transparent);
+}
+
 .src-btn--primary {
     background: var(--src-btn-primary-bg, color-mix(in srgb, var(--accent-primary, #00d4ff) 25%, transparent));
     border-color: var(--src-btn-primary-border, color-mix(in srgb, var(--accent-primary, #00d4ff) 50%, transparent));
@@ -545,11 +577,10 @@
 
 .source-actions {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
     gap: 6px;
-    flex-shrink: 0;
-    align-items: flex-end;
-    align-self: center;
+    align-items: center;
+    justify-content: flex-end;
 }
 
 /* ─── Modern Global EPG Cards ─────────────────────────────────────────────── */
@@ -865,8 +896,12 @@
 
 /* ─── Tooltip ─────────────────────────────────────────────────────────────── */
 
-.epg-tooltip {
+.settings-section .section-header:has(.epg-tooltip),
+.settings-section .timeshift-toggle-row:has(.epg-tooltip) {
     position: relative;
+}
+
+.epg-tooltip {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -888,7 +923,8 @@
     transition: all 0.15s ease;
 }
 
-.epg-tooltip:hover .epg-tooltip-icon {
+.epg-tooltip:hover .epg-tooltip-icon,
+.epg-tooltip:focus-visible .epg-tooltip-icon {
     background: var(--surface-glow, rgba(0, 212, 255, 0.12));
     border-color: var(--accent-glow, rgba(0, 212, 255, 0.3));
     color: var(--accent-primary, rgba(0, 212, 255, 0.9));
@@ -898,7 +934,8 @@
     position: absolute;
     top: calc(100% + 8px);
     left: 0;
-    width: 320px;
+    width: min(350px, 100%);
+    box-sizing: border-box;
     padding: 12px 14px;
     background: var(--bg-secondary, rgba(20, 20, 28, 0.98));
     border: 1px solid var(--surface-border, rgba(255, 255, 255, 0.1));
@@ -914,16 +951,8 @@
     box-shadow: var(--glass-shadow, 0 8px 30px rgba(0, 0, 0, 0.4));
 }
 
-.epg-tooltip-content::before {
-    content: '';
-    position: absolute;
-    bottom: 100%;
-    left: 8px;
-    border: 6px solid transparent;
-    border-bottom-color: var(--bg-secondary, rgba(20, 20, 28, 0.98));
-}
-
-.epg-tooltip:hover .epg-tooltip-content {
+.epg-tooltip:hover .epg-tooltip-content,
+.epg-tooltip:focus-within .epg-tooltip-content {
     opacity: 1;
     visibility: visible;
 }

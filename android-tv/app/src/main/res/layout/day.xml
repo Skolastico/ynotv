@@ -1,0 +1,5 @@
+<Button xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Action" android:layout_height="37dp" android:layout_width="0dp"
+    android:layout_weight="1" android:minWidth="0dp" android:minHeight="0dp"
+    android:paddingStart="0dp" android:paddingEnd="0dp" android:layout_margin="2dp"
+    android:textSize="15sp" android:background="@drawable/day"/>

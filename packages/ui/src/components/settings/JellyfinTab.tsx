@@ -145,6 +145,7 @@ export function JellyfinTab() {
           </div>
           <label className="toggle-switch">
             <input
+              aria-label={i18n.t('settings:jellyfin.enabled', 'Enable Jellyfin (Beta)')}
               type="checkbox"
               checked={jellyfinEnabled}
               onChange={(e) => setJellyfinEnabled(e.target.checked)}
@@ -239,6 +240,7 @@ export function JellyfinTab() {
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:jellyfin.traktScrobble')}
                     type="checkbox"
                     checked={jellyfinTraktScrobbleEnabled}
                     onChange={(e) => setJellyfinSettings({ jellyfinTraktScrobbleEnabled: e.target.checked })}
@@ -254,6 +256,7 @@ export function JellyfinTab() {
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:jellyfin.simklScrobble')}
                     type="checkbox"
                     checked={jellyfinSimklScrobbleEnabled}
                     onChange={(e) => setJellyfinSettings({ jellyfinSimklScrobbleEnabled: e.target.checked })}
@@ -283,6 +286,7 @@ export function JellyfinTab() {
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:jellyfin.debugLogging')}
                     type="checkbox"
                     checked={jellyfinDebugLoggingEnabled}
                     onChange={(e) => void handleToggleDebugLogging(e.target.checked)}

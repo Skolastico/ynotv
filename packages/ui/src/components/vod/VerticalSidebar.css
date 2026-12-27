@@ -1,4 +1,5 @@
 .vertical-sidebar {
+    container: vod-sidebar / size;
     display: flex;
     flex-direction: column;
     width: 240px;
@@ -153,6 +154,39 @@
 .vertical-sidebar__search-clear:hover {
     background-color: rgba(255, 255, 255, 0.1);
     color: #fff;
+}
+
+.vertical-sidebar__navigation {
+    display: contents;
+}
+
+/* A single scrolling list on short windows keeps categories reachable. */
+@container vod-sidebar (height < 600px) {
+    .vertical-sidebar__navigation {
+        display: block;
+        flex: 1;
+        min-height: 0;
+        overflow: hidden auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+    }
+
+    .vertical-sidebar__navigation .vertical-sidebar__scrollable {
+        overflow: visible;
+    }
+
+    .vertical-sidebar .vertical-sidebar__header,
+    .vertical-sidebar .vertical-sidebar__search-container {
+        padding: 6px 8px;
+    }
+
+    .vertical-sidebar .vertical-sidebar__back {
+        padding: 6px 10px;
+    }
+
+    .vertical-sidebar .vertical-sidebar__collapse-strip {
+        padding-block: 3px;
+    }
 }
 
 /* Navigation - Split into fixed top and scrollable bottom */
@@ -542,7 +576,7 @@
     z-index: 110;
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
-    transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
                 opacity 0.2s ease,
                 background 0.2s ease,
                 color 0.2s ease,

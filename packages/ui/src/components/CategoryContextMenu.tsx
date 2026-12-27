@@ -1,9 +1,9 @@
-import { useState, useEffect, useRef, useLayoutEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { db } from '../db';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
-import './ProgramContextMenu.css';
+import { ProgramMenuSurface } from './ProgramMenuSurface';
 
 interface CategoryContextMenuProps {
     categoryId: string;
@@ -37,69 +37,11 @@ export function CategoryContextMenu({
     onOpenLogoEditor,
 }: CategoryContextMenuProps) {
     useTranslation();
-    const menuRef = useRef<HTMLDivElement>(null);
-    const [adjustedPosition, setAdjustedPosition] = useState(position);
     
     // Submenu state
     const [currentView, setCurrentView] = useState<'main' | 'playlist_add'>('main');
     const [playlists, setPlaylists] = useState<any[]>([]);
     const [addingToPlaylist, setAddingToPlaylist] = useState<string | null>(null);
-
-    // Dynamic Context Menu calculation
-    useLayoutEffect(() => {
-        if (menuRef.current) {
-            const menu = menuRef.current;
-            const menuWidth = menu.offsetWidth;
-            const menuHeight = menu.offsetHeight;
-            const viewportWidth = window.innerWidth;
-            const viewportHeight = window.innerHeight;
-
-            let x = position.x;
-            let y = position.y;
-
-            // Determine if click was in top or bottom half of the screen
-            const isBottomHalf = position.y > viewportHeight / 2;
-
-            // Pop UP if cursor is below 50% screen height
-            if (isBottomHalf) {
-                y = position.y - menuHeight;
-            }
-
-            // Prevent menu from going off right edge
-            if (x + menuWidth > viewportWidth) x = viewportWidth - menuWidth - 10;
-            if (x < 10) x = 10;
-
-            // Safety bounds for Y-axis
-            if (y + menuHeight > viewportHeight) y = viewportHeight - menuHeight - 10;
-            if (y < 10) y = 10;
-
-            setAdjustedPosition({ x, y });
-        }
-    }, [position, currentView, playlists]);
-
-    // Close on click outside (ignore clicks inside modals since they are rendered in portals)
-    useEffect(() => {
-        function isInsideModal(target: Node): boolean {
-            const el = target as HTMLElement;
-            return !!el.closest?.('.modal-overlay') || !!el.closest?.('.modal-container');
-        }
-        function handleClickOutside(e: MouseEvent) {
-            if (menuRef.current && !menuRef.current.contains(e.target as Node) && !isInsideModal(e.target as Node)) {
-                onClose();
-            }
-        }
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [onClose]);
-
-    // Close on escape
-    useEffect(() => {
-        function handleEscape(e: KeyboardEvent) {
-            if (e.key === 'Escape') onClose();
-        }
-        document.addEventListener('keydown', handleEscape);
-        return () => document.removeEventListener('keydown', handleEscape);
-    }, [onClose]);
 
     // Load playlists when user opens the playlist submenu
     useEffect(() => {
@@ -148,10 +90,9 @@ export function CategoryContextMenu({
 
     if (currentView === 'playlist_add') {
         return createPortal(
-            <div
-                ref={menuRef}
-                className="program-context-menu"
-                style={{ left: `${adjustedPosition.x}px`, top: `${adjustedPosition.y}px`, minWidth: '220px' }}
+            <ProgramMenuSurface
+                position={position} onClose={onClose}
+                label={categoryName} view={currentView} minWidth={220}
             >
                 <div className="context-menu-header" style={{ padding: '8px 12px 4px', fontSize: '11px', opacity: 0.6, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                     {i18n.t('contextMenu.addCategoryToPlaylist')}
@@ -164,9 +105,10 @@ export function CategoryContextMenu({
                         </div>
                     )}
                     {playlists.map(playlist => (
-                        <div
+                        <button type="button"
                             key={playlist.playlist_id}
                             className="context-menu-item"
+                            disabled={addingToPlaylist !== null}
                             onClick={async () => {
                                 setAddingToPlaylist(playlist.playlist_id);
                                 try {
@@ -199,61 +141,60 @@ export function CategoryContextMenu({
                                     {i18n.t('contextMenu.source')}
                                 </span>
                             )}
-                        </div>
+                        </button>
                     ))}
                 </div>
                 <div className="context-menu-separator" />
-                <div className="context-menu-item context-menu-item-secondary" onClick={() => setCurrentView('main')}>
+                <button type="button" className="context-menu-item context-menu-item-secondary" onClick={() => setCurrentView('main')}>
                     ← {i18n.t('contextMenu.back')}
-                </div>
-            </div>,
+                </button>
+            </ProgramMenuSurface>,
             document.body
         );
     }
 
     return createPortal(
-        <div
-            ref={menuRef}
-            className="program-context-menu"
-            style={{ left: `${adjustedPosition.x}px`, top: `${adjustedPosition.y}px` }}
+        <ProgramMenuSurface
+            position={position} onClose={onClose}
+            label={categoryName} view={currentView}
         >
             <div className="context-menu-header" style={{ padding: '8px 12px 4px', fontSize: '11px', opacity: 0.6, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                 {categoryName}
             </div>
             {isPinned ? (
                 onUnpin && (
-                    <div className="context-menu-item" onClick={() => { onUnpin(); onClose(); }}>
+                    <button type="button" className="context-menu-item" onClick={() => { onUnpin(); onClose(); }}>
                         📌 {i18n.t('contextMenu.unpinCategory')}
-                    </div>
+                    </button>
                 )
             ) : (
                 onPin && (
-                    <div className="context-menu-item" onClick={() => { onPin(); onClose(); }}>
+                    <button type="button" className="context-menu-item" onClick={() => { onPin(); onClose(); }}>
                         📌 {i18n.t('contextMenu.pinToTop')}
-                    </div>
+                    </button>
                 )
             )}
             {onRenameCategory && (
-                <div className="context-menu-item" onClick={() => { onRenameCategory(categoryId, categoryName); onClose(); }}>
+                <button type="button" className="context-menu-item" onClick={() => { onRenameCategory(categoryId, categoryName); onClose(); }}>
                     {i18n.t('contextMenu.renameCategory')}
-                </div>
+                </button>
             )}
             {onManageCategories && (
-                <div className="context-menu-item" onClick={() => { onManageCategories(sourceId, sourceName); onClose(); }}>
+                <button type="button" className="context-menu-item" onClick={() => { onManageCategories(sourceId, sourceName); onClose(); }}>
                     {i18n.t('contextMenu.manageCategories')}
-                </div>
+                </button>
             )}
             {onHideCategory && (
-                <div className="context-menu-item" onClick={() => { onHideCategory(categoryId); onClose(); }}>
+                <button type="button" className="context-menu-item" onClick={() => { onHideCategory(categoryId); onClose(); }}>
                     {i18n.t('contextMenu.hideCategory')}
-                </div>
+                </button>
             )}
             {onOpenLogoEditor && (
-                <div className="context-menu-item" onClick={() => { onOpenLogoEditor(categoryId, categoryName, sourceId); onClose(); }}>
+                <button type="button" className="context-menu-item" onClick={() => { onOpenLogoEditor(categoryId, categoryName, sourceId); onClose(); }}>
                     🖼️ {i18n.t('contextMenu.logoEditor')}
-                </div>
+                </button>
             )}
-            <div
+            <button type="button"
                 className="context-menu-item"
                 onClick={() => {
                     if (typeof (window as any).openChannelProbe === 'function') {
@@ -263,11 +204,11 @@ export function CategoryContextMenu({
                 }}
             >
                 {i18n.t('contextMenu.probeCategory')}
-            </div>
-            <div className="context-menu-item" onClick={() => setCurrentView('playlist_add')}>
+            </button>
+            <button type="button" className="context-menu-item" onClick={() => setCurrentView('playlist_add')}>
                 {i18n.t('contextMenu.addToPlaylist')} →
-            </div>
-        </div>,
+            </button>
+        </ProgramMenuSurface>,
         document.body
     );
 }

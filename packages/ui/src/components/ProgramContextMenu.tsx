@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useLayoutEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { scheduleRecording, detectScheduleConflicts, addToWatchlist, db, type DvrSchedule, getDvrSettings } from '../db';
 import type { StoredProgram, WatchlistOptions } from '../db';
@@ -13,7 +13,7 @@ import { useSettingsStore } from '../stores/settingsStore';
 import { formatTime } from '../utils/dateTime';
 import { useTranslation } from 'react-i18next';
 import i18n, { translateNativeError } from '../i18n';
-import './ProgramContextMenu.css';
+import { ProgramMenuSurface } from './ProgramMenuSurface';
 
 interface ProgramContextMenuProps {
     program: StoredProgram;
@@ -36,7 +36,6 @@ export function ProgramContextMenu({
 }: ProgramContextMenuProps) {
     useTranslation();
     const epgClockFormat = useEpgClockFormat();
-    const menuRef = useRef<HTMLDivElement>(null);
     const [scheduling, setScheduling] = useState(false);
     const [addingToWatchlist, setAddingToWatchlist] = useState(false);
     const [showOptionsModal, setShowOptionsModal] = useState(false);
@@ -44,7 +43,6 @@ export function ProgramContextMenu({
     const [showWatchlistModal, setShowWatchlistModal] = useState(false);
     const [showTVMazeModal, setShowTVMazeModal] = useState(false);
     const [channelForWatchlist, setChannelForWatchlist] = useState<import('../db').StoredChannel | null>(null);
-    const [adjustedPosition, setAdjustedPosition] = useState(position);
     const [menuHidden, setMenuHidden] = useState(false);
     const [defaultStartPadding, setDefaultStartPadding] = useState(60);
     const [defaultEndPadding, setDefaultEndPadding] = useState(300);
@@ -68,73 +66,6 @@ export function ProgramContextMenu({
         }
         loadDefaults();
     }, []);
-
-    useLayoutEffect(() => {
-        if (menuRef.current) {
-            const menu = menuRef.current;
-            const menuWidth = menu.offsetWidth;
-            const menuHeight = menu.offsetHeight;
-            const viewportWidth = window.innerWidth;
-            const viewportHeight = window.innerHeight;
-
-            let x = position.x;
-            let y = position.y;
-
-            // Determine if click was in top or bottom half of the screen
-            const isBottomHalf = position.y > viewportHeight / 2;
-
-            if (isBottomHalf) {
-                // If bottom half, menu pops UP (bottom left is at cursor)
-                y = position.y - menuHeight;
-            }
-
-            // Prevent menu from going off right edge
-            if (x + menuWidth > viewportWidth) {
-                x = viewportWidth - menuWidth - 10;
-            }
-
-            // Prevent menu from going off left edge
-            if (x < 10) x = 10;
-
-            // Safety bounds for Y-axis (in case menu is extremely tall)
-            if (y + menuHeight > viewportHeight) y = viewportHeight - menuHeight - 10;
-            if (y < 10) y = 10;
-
-            setAdjustedPosition({ x, y });
-        }
-    }, [position]);
-
-    // Close on click outside (but not when modal is open)
-    useEffect(() => {
-        function handleClickOutside(e: MouseEvent) {
-            if (showWatchlistModal) return; // Don't close if watchlist modal is open
-            if (showTVMazeModal) return; // Don't close if TVMaze modal is open
-            if (showOptionsModal) return; // Don't close if options modal is open
-            if (showDownloadModal) return; // Don't close if download modal is open
-            if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-                onClose();
-            }
-        }
-
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [onClose, showWatchlistModal, showTVMazeModal, showOptionsModal, showDownloadModal]);
-
-    // Close on escape (but not when modal is open)
-    useEffect(() => {
-        function handleEscape(e: KeyboardEvent) {
-            if (showWatchlistModal) return; // Don't close if watchlist modal is open
-            if (showTVMazeModal) return; // Don't close if TVMaze modal is open
-            if (showOptionsModal) return; // Don't close if options modal is open
-            if (showDownloadModal) return; // Don't close if download modal is open
-            if (e.key === 'Escape') {
-                onClose();
-            }
-        }
-
-        document.addEventListener('keydown', handleEscape);
-        return () => document.removeEventListener('keydown', handleEscape);
-    }, [onClose, showWatchlistModal, showTVMazeModal, showOptionsModal, showDownloadModal]);
 
     async function handleAddToWatchlistClick() {
         const channel = await db.channels.get(channelId);
@@ -429,42 +360,38 @@ export function ProgramContextMenu({
 
     return createPortal(
         <>
-            <div
-                ref={menuRef}
-                className="program-context-menu"
-                style={{
-                    left: `${adjustedPosition.x}px`,
-                    top: `${adjustedPosition.y}px`,
-                    display: menuHidden ? 'none' : undefined,
-                }}
+            <ProgramMenuSurface
+                position={position} onClose={onClose}
+                label={program.title} hidden={menuHidden}
+                nestedDialog={showWatchlistModal || showTVMazeModal || showOptionsModal || showDownloadModal}
             >
-                <div className="context-menu-item" onClick={handleScheduleRecording}>
+                <button type="button" className="context-menu-item" disabled={scheduling} onClick={handleScheduleRecording}>
                     {scheduling ? '⏳ Scheduling...' : '📹 Schedule Recording'}
-                </div>
+                </button>
                 {isCatchupAvailable && (program.start instanceof Date ? program.start.getTime() : new Date(program.start).getTime()) < Date.now() && (
-                    <div className="context-menu-item" onClick={() => {
+                    <button type="button" className="context-menu-item" onClick={() => {
                         setShowDownloadModal(true);
                         setMenuHidden(true);
                     }}>
                         {downloadingCatchup ? '⏳ Preparing Download...' : '📥 Download Catchup'}
-                    </div>
+                    </button>
                 )}
-                <div className="context-menu-item" onClick={handleAddToWatchlistClick}>
+                <button type="button" className="context-menu-item" disabled={addingToWatchlist} onClick={handleAddToWatchlistClick}>
                     {addingToWatchlist ? '⏳ Adding...' : '⭐ Add to Watchlist'}
-                </div>
+                </button>
                 <div className="context-menu-separator" />
-                <div className="context-menu-item" onClick={() => {
+                <button type="button" className="context-menu-item" onClick={() => {
                     console.log('[ProgramContextMenu] Opening TVMaze modal for:', program.title);
                     setShowTVMazeModal(true);
                 }}>
                     📺 Track Show
-                </div>
+                </button>
                 <div className="context-menu-separator" />
-                <div className="context-menu-item context-menu-item-secondary" onClick={onClose}>
+                <button type="button" className="context-menu-item context-menu-item-secondary" onClick={onClose}>
                     Cancel
-                </div>
+                </button>
                 <ModalComponent />
-            </div>
+            </ProgramMenuSurface>
             <WatchlistOptionsModal
                 isOpen={showWatchlistModal}
                 program={program}

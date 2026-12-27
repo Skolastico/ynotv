@@ -308,6 +308,8 @@
 
 .tcs-header-actions {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: 8px;
   align-self: flex-end;
@@ -365,8 +367,8 @@
 .tcs-autoswap-checkbox {
   position: absolute;
   opacity: 0;
-  width: 0;
-  height: 0;
+  width: 1px;
+  height: 1px;
   pointer-events: none;
 }
 
@@ -2086,8 +2088,9 @@ html[data-theme="light"] .tcs-stat-chip.backup {
   color: #1d4ed8;
 }
 
-html[data-theme="light"] .tcs-category-pill.active {
-  color: #2563eb;
+html[data-theme="light"] .tcs-category-pill.active,
+html[data-theme="light"] .tcs-stat-percentage {
+  color: #1747ac;
 }
 
 html[data-theme="light"] .tcs-quick-link-btn,
@@ -2151,3 +2154,25 @@ html[data-theme="light"] .tcs-spinner-small {
 
 /* Deliberately dark inner cards (suggestions, linked section) stay dark, so
    their white text is untouched. */
+
+.tcs-autoswap-label:focus-within {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 3px;
+}
+
+@media (max-width: 640px), (max-height: 480px) {
+  .tcs-modal-header, .tcs-modal-body { padding: 12px 14px; }
+  .tcs-header-left, .tcs-league-selector-wrap, .tcs-league-select { min-width: 0; max-width: 100%; }
+  .tcs-autoswap-text { white-space: normal; }
+  .tcs-picker-dialog-header, .tcs-picker-dialog-footer { flex-wrap: wrap; padding: 10px 14px; }
+  .tcs-picker-dialog { overflow: auto; }
+  .tcs-picker-dialog-body { flex: 1 0 auto; }
+}
+
+html[data-theme="light"] .tcs-stat-chip.unlinked {
+  color: #874900;
+}
+
+html[data-theme="light"] .tcs-stat-chip.linked {
+  color: #006a47;
+}

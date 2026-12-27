@@ -1,5 +1,9 @@
 .osk-input-overlay {
   position: fixed;
+  zoom: var(--app-zoom, 1);
+  box-sizing: border-box;
+  padding: 6px;
+  container: osk-space / size;
   top: 0;
   left: 0;
   right: 0;
@@ -8,7 +12,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 3000;
+  z-index: 10500;
   animation: oskInputFadeIn 0.12s ease;
 }
 
@@ -26,6 +30,10 @@
   border-radius: 12px;
   width: 94%;
   max-width: 760px;
+  max-height: 100%;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 18px 16px 16px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
   color: var(--text-primary, #fff);
@@ -36,6 +44,7 @@
 }
 
 .osk-input-title {
+  flex-shrink: 0;
   font-size: 0.95rem;
   font-weight: 600;
   padding-right: 34px;
@@ -66,4 +75,54 @@
 .osk-input-close:hover {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-primary, #fff);
+}
+
+@container osk-space (max-width: 540px) or (max-height: 460px) {
+  .osk-input-modal {
+    width: 100%;
+    padding: 5px 6px;
+    gap: 4px;
+    --osk-key-height: clamp(24px, calc((100cqh - 86px) / 6), 46px);
+  }
+
+  .osk-input-title {
+    padding-left: 4px;
+    line-height: 24px;
+    font-size: 14px;
+  }
+
+  .osk-input-modal .osk-input-close {
+    top: 5px;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    font-size: 16px;
+  }
+}
+
+/* In a very short window the title occupies the empty display until typing begins. */
+@container osk-space (height < 228px) {
+  .osk-input-modal {
+    padding: 3px 4px;
+    --osk-key-height: max(24px, calc((100cqh - 46px) / 6));
+  }
+
+  .osk-input-title {
+    position: absolute;
+    inset: 3px 10px auto;
+    font-size: 12px;
+    color: var(--text-secondary);
+    pointer-events: none;
+  }
+
+  .osk-input-title[data-typing="true"] {
+    display: none;
+  }
+
+  .osk-input-modal .osk-input-close {
+    top: 3px;
+    right: 4px;
+    width: 24px;
+    height: 24px;
+  }
 }

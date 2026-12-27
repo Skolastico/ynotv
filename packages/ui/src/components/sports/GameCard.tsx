@@ -10,6 +10,7 @@ import { useTeamChannelLinks, useTeamLinks } from '../../stores/teamChannelLinks
 import { useSportsSelectedChannels, useSetSportsSelectedChannel, useEpgClockFormat } from '../../stores/uiStore';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
+import { MatchBell } from './MatchAlerts';
 import './styles/GameCard.css';
 
 function getInitials(name: string): string {
@@ -380,6 +381,7 @@ export const GameCard = memo(
           <TeamNameLabel name={event.homeTeam.name} />
         </div>
       </div>
+      <MatchBell event={event} />
       {isLive && <span className="gc-live-pulse" />}
     </div>
   );
@@ -403,6 +405,7 @@ export const GameCard = memo(
       <div className="gc-top-bar">
         <span className="gc-league-pill">{event.league.name}</span>
         <div className="gc-status-group">
+          <MatchBell event={event} />
           {isLive && (
             <span className="gc-status-live">
               <span className="gc-live-dot" />

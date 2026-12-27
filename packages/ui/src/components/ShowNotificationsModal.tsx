@@ -1,4 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
+import { DialogSurface } from './common/DialogSurface';
+import { episodeStart, upcomingBroadcasts } from './TVCalendarEpisodes';
 import { createPortal } from 'react-dom';
 import { addToWatchlist, db, type WatchlistOptions, type StoredChannel } from '../db';
 import { useTranslation } from 'react-i18next';
@@ -47,41 +49,26 @@ export function ShowNotificationsModal({
   const [channel, setChannel] = useState<StoredChannel | null>(null);
   const [channelError, setChannelError] = useState<string | null>(null);
 
-  // Filter only future episodes
-  const futureEpisodes = useCallback(() => {
-    const now = new Date();
-    return episodes.filter(ep => {
-      if (!ep.airdate) return false;
-      const epDate = new Date(ep.airdate);
-      return epDate >= now;
-    });
-  }, [episodes]);
+  const [addError, setAddError] = useState(false);
 
-  // Lookup channel when modal opens
   useEffect(() => {
-    if (isOpen && channelName) {
-      lookupChannel();
-    }
-  }, [isOpen, channelName]);
-
-  async function lookupChannel() {
-    try {
-      setChannelError(null);
-      // Get all channels and find by name
-      const allChannels = await db.channels.toArray();
-      const matchedChannel = allChannels.find(c =>
-        c.name.toLowerCase() === channelName?.toLowerCase()
-      );
-      if (matchedChannel) {
-        setChannel(matchedChannel);
-      } else {
-        setChannelError(t('channelNotFound', { name: channelName }));
-      }
-    } catch (error) {
-      console.error('[ShowNotificationsModal] Failed to lookup channel:', error);
-      setChannelError(t('failedToLookupChannel'));
-    }
-  }
+    if (!isOpen) return;
+    let active = true;
+    setChannel(null);
+    setChannelError(null);
+    setAddError(false);
+    if (!channelName) return;
+    const name = channelName.toLowerCase();
+    db.channels.toArray().then(channels => {
+      if (!active) return;
+      const match = channels.find(c => c.name.toLowerCase() === name);
+      if (match) setChannel(match);
+      else setChannelError(t('channelNotFound', { name: channelName }));
+    }).catch(() => {
+      if (active) setChannelError(t('failedToLookupChannel'));
+    });
+    return () => { active = false; };
+  }, [isOpen, channelName, t]);
 
   const handleConfirm = useCallback(async () => {
     if (!channel) {
@@ -89,7 +76,7 @@ export function ShowNotificationsModal({
       return;
     }
 
-    const upcomingEpisodes = futureEpisodes();
+    const upcomingEpisodes = upcomingBroadcasts(episodes);
 
     // If configureOnly mode, just return settings without adding
     if (configureOnly) {
@@ -104,18 +91,14 @@ export function ShowNotificationsModal({
       autoswitch_seconds_before: autoswitchSeconds,
     };
 
+    setAddError(false);
     setIsAdding(true);
     let addedCount = 0;
-    let skippedCount = 0;
 
     try {
       for (const episode of upcomingEpisodes) {
         // Create a synthetic program object for the watchlist
-        const startTime = episode.airstamp
-          ? new Date(episode.airstamp).getTime()
-          : episode.airdate
-            ? new Date(episode.airdate).getTime()
-            : Date.now();
+        const startTime = episodeStart(episode);
 
         const endTime = startTime + (episode.runtime || 60) * 60 * 1000;
 
@@ -145,43 +128,30 @@ export function ShowNotificationsModal({
         const added = await addToWatchlist(syntheticProgram, channel, options);
         if (added) {
           addedCount++;
-        } else {
-          skippedCount++;
         }
       }
 
       onConfirm(addedCount, reminderEnabled, reminderMinutes, autoswitchEnabled, autoswitchSeconds);
     } catch (error) {
+      setAddError(true);
       console.error('[ShowNotificationsModal] Failed to add episodes:', error);
     } finally {
       setIsAdding(false);
     }
-  }, [channel, reminderEnabled, reminderMinutes, autoswitchEnabled, autoswitchSeconds, episodes, showName, futureEpisodes, onConfirm, configureOnly]);
-
-  // Handle escape key
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isAdding) {
-        onCancel();
-      }
-    };
-
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, isAdding, onCancel]);
+  }, [channel, reminderEnabled, reminderMinutes, autoswitchEnabled, autoswitchSeconds, episodes, showName, onConfirm, configureOnly]);
 
   if (!isOpen) return null;
 
-  const upcomingCount = futureEpisodes().length;
+  const upcoming = upcomingBroadcasts(episodes);
+  const upcomingCount = upcoming.length;
+  const dismiss = () => { if (!isAdding) onCancel(); };
 
   return createPortal(
-    <div className="show-notifications-overlay" onClick={isAdding ? undefined : onCancel}>
-      <div className="show-notifications-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="show-notifications-overlay" onClick={e => { if (e.target === e.currentTarget) dismiss(); }}>
+      <DialogSurface className="show-notifications-modal" label={configureOnly ? t('autoAddSettings') : t('notifications')} onDismiss={dismiss}>
         <div className="show-notifications-header">
           <h3>{configureOnly ? `⚙️ ${t('autoAddSettings')}` : `🔔 ${t('notifications')}`}</h3>
-          <button className="show-notifications-close" onClick={isAdding ? undefined : onCancel} disabled={isAdding}>
+          <button className="show-notifications-close" aria-label={i18n.t('common:close')} onClick={isAdding ? undefined : onCancel} disabled={isAdding}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -211,7 +181,7 @@ export function ShowNotificationsModal({
             <div className="show-notifications-preview">
               <h4>{t('upcomingEpisodesLabel')}</h4>
               <div className="show-notifications-episodes-list">
-                {futureEpisodes().slice(0, 5).map((ep, idx) => (
+                {upcoming.slice(0, 5).map((ep, idx) => (
                   <div key={ep.id} className="show-notifications-episode-item">
                     <span className="show-notifications-episode-new">*NEW*</span>
                     <span className="show-notifications-episode-title">
@@ -221,10 +191,10 @@ export function ShowNotificationsModal({
                       )}
                     </span>
                     <span className="show-notifications-episode-date">
-                      {ep.airdate ? formatDate(new Date(ep.airdate), {
+                      {formatDate(new Date(episodeStart(ep)), {
                         month: 'short',
                         day: 'numeric'
-                      }) : t('tba')}
+                      })}
                     </span>
                   </div>
                 ))}
@@ -238,7 +208,7 @@ export function ShowNotificationsModal({
           )}
 
           {/* Options */}
-          {upcomingCount > 0 && channel && (
+          {(configureOnly || upcomingCount > 0) && channel && (
             <>
               {/* Reminder Section */}
               <div className="show-notifications-option-section">
@@ -254,11 +224,12 @@ export function ShowNotificationsModal({
 
                 {reminderEnabled && (
                   <div className="show-notifications-option-detail">
-                    <label>{t('remindMe')}</label>
+                    <label htmlFor="notifications-reminder">{t('remindMe')}</label>
                     <div className="show-notifications-reminder-input">
                       <input
                         type="number"
                         min="0"
+                        id="notifications-reminder"
                         max="120"
                         value={reminderMinutes}
                         onChange={(e) => setReminderMinutes(Math.max(0, Math.min(120, parseInt(e.target.value) || 0)))}
@@ -287,11 +258,12 @@ export function ShowNotificationsModal({
 
                 {autoswitchEnabled && (
                   <div className="show-notifications-option-detail">
-                    <label>{t('autoSwitch')}</label>
+                    <label htmlFor="notifications-switch">{t('autoSwitch')}</label>
                     <div className="show-notifications-reminder-input">
                       <input
                         type="number"
                         min="0"
+                        id="notifications-switch"
                         max="300"
                         value={autoswitchSeconds}
                         onChange={(e) => setAutoswitchSeconds(Math.max(0, Math.min(300, parseInt(e.target.value) || 0)))}
@@ -319,6 +291,7 @@ export function ShowNotificationsModal({
           )}
         </div>
 
+        {addError && <div role="alert" className="show-notifications-error">{i18n.t('common:unknownErrorOccurred')}</div>}
         <div className="show-notifications-footer">
           <button
             className="show-notifications-btn secondary"
@@ -330,7 +303,7 @@ export function ShowNotificationsModal({
           <button
             className="show-notifications-btn primary"
             onClick={handleConfirm}
-            disabled={isAdding || upcomingCount === 0 || !channel}
+            disabled={isAdding || (!configureOnly && upcomingCount === 0) || !channel}
           >
             {isAdding ? (
               <>
@@ -344,7 +317,7 @@ export function ShowNotificationsModal({
             )}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

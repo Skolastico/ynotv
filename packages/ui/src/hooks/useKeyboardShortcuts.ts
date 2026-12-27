@@ -18,6 +18,7 @@ import type { View } from './useNavigation';
 import { Bridge } from '../services/tauri-bridge';
 import { parseCategoryIds } from './useChannels';
 import { useSettingsStore } from '../stores/settingsStore';
+import { isCompactWindow } from './useCompactWindow';
 
 export interface UseKeyboardShortcutsOptions {
     // --- Current state values (accessed via latest ref pattern) ---
@@ -279,7 +280,7 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): void
                 // for the left edge, so focusing search must not slide it open. Read from the
                 // store directly: this listener is mounted once and would capture a stale value.
                 if (!useSettingsStore.getState().categorySidebarAutohide) {
-                    setCategoriesOpen(true);
+                    setCategoriesOpen(!isCompactWindow());
                 }
                 if (titleBarSearchRef.current) {
                     titleBarSearchRef.current.focus();
@@ -376,11 +377,28 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): void
             }
         };
 
+        // The help panel is modal. Only its configured dismiss keys may reach
+        // the app, including if focus is temporarily lost while it is open.
+        const dismissHelp = (e: KeyboardEvent | MouseEvent, key: string, code: string) => {
+            if (!latestRefs.current.showShortcutsOverlay) return false;
+            if (matches('toggleShortcutsOverlay', key, code) || matches('close', key, code)) {
+                e.preventDefault();
+                if (!('repeat' in e && e.repeat)) latestRefs.current.setShowShortcutsOverlay(false);
+            }
+            return true;
+        };
+
         const handleKeyDown = async (e: KeyboardEvent) => {
-            // Don't handle shortcuts when typing in inputs
+            // Let fields, modal dialogs and the focused button own their keys.
             if (
-                e.target instanceof HTMLInputElement ||
-                e.target instanceof HTMLTextAreaElement
+                e.defaultPrevented ||
+                e.isComposing ||
+                dismissHelp(e, e.key, e.code) ||
+                (e.target instanceof Element && (
+                    e.target.closest('input, textarea, select, [contenteditable="true"], [aria-modal="true"], [role="menu"]') ||
+                    ((e.key === 'Enter' || e.code === 'Space') &&
+                        e.target.closest('button, a[href], [role="button"], [role="checkbox"]'))
+                ))
             ) {
                 return;
             }
@@ -393,13 +411,8 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): void
             const key = MOUSE_BUTTON_SHORTCUTS[e.button];
             if (!key) return;
 
-            // Don't handle shortcuts when typing in inputs
-            if (
-                e.target instanceof HTMLInputElement ||
-                e.target instanceof HTMLTextAreaElement
-            ) {
-                return;
-            }
+            if (e.defaultPrevented || dismissHelp(e, key, '') || (e.target instanceof Element &&
+                e.target.closest('input, textarea, select, [contenteditable="true"], [aria-modal="true"], [role="menu"]'))) return;
 
             dispatchAction(e, key, '');
         };

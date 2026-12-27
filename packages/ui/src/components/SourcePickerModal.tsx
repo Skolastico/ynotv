@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import i18n from '../i18n';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from './common/DialogSurface';
 import type { StremioStream, StremioStreamBadge, InstalledAddon } from '../types/stremio';
 import { fetchStreams } from '../services/stremio-addon';
 import { extractStreamBadges, isLightColor, formatVideoSize } from '../utils/streamBadges';
@@ -38,7 +40,7 @@ export function SourcePickerModal({
   const { t } = useTranslation('player');
   const [streams, setStreams] = useState<StremioStream[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(false);
   const [selectedAddonFilter, setSelectedAddonFilter] = useState('All');
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
@@ -77,7 +79,7 @@ export function SourcePickerModal({
         streamCache.set(cacheKey, { streams: result, timestamp: Date.now() });
       } catch (err) {
         if (!active) return;
-        setError('Failed to load streams');
+        setError(true);
       } finally {
         if (active) setLoading(false);
       }
@@ -90,7 +92,8 @@ export function SourcePickerModal({
     const cacheKey = `${source}:${type}:${id}`;
     streamCache.delete(cacheKey);
     setLoading(true);
-    setError(null);
+    setError(false);
+    setSelectedAddonFilter('All');
     setRefreshTrigger((prev) => prev + 1);
   }, [source, type, id]);
 
@@ -150,13 +153,13 @@ export function SourcePickerModal({
   };
 
   return createPortal(
-    <div className="spm-overlay" onClick={onClose}>
-      <div className="spm-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="spm-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <DialogSurface className="spm-modal" label={t('switchSource')} onDismiss={onClose}>
         <div className="spm-header">
           <h3 className="spm-title">
-            Source Picker
+            {t('switchSource')}
             {currentAddonName && (
-              <span className="spm-current-source">Current: {currentAddonName}</span>
+              <span className="spm-current-source">{i18n.t('updates:currentLabel')} {currentAddonName}</span>
             )}
           </h3>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -177,9 +180,9 @@ export function SourcePickerModal({
               >
                 <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
               </svg>
-              Refresh
+              {i18n.t('common:refresh')}
             </button>
-            <button className="spm-close" onClick={onClose}>✕</button>
+            <button className="spm-close" aria-label={i18n.t('common:close')} onClick={onClose}>✕</button>
           </div>
         </div>
 
@@ -189,14 +192,16 @@ export function SourcePickerModal({
               <button
                 className={`spm-filter-btn ${selectedAddonFilter === 'All' ? 'active' : ''}`}
                 onClick={() => setSelectedAddonFilter('All')}
+                aria-pressed={selectedAddonFilter === 'All'}
               >
-                All
+                {i18n.t('common:all')}
               </button>
               {addonNames.map((name) => (
                 <button
                   key={name}
                   className={`spm-filter-btn ${selectedAddonFilter === name ? 'active' : ''}`}
                   onClick={() => setSelectedAddonFilter(name)}
+                  aria-pressed={selectedAddonFilter === name}
                 >
                   {name}
                 </button>
@@ -210,7 +215,7 @@ export function SourcePickerModal({
               <span>{t('loadingStreams')}</span>
             </div>
           ) : error ? (
-            <div className="spm-empty">{error}</div>
+            <div className="spm-empty" role="alert">{t('failedToLoadStream')}</div>
           ) : filteredStreams.length === 0 ? (
             <div className="spm-empty">{t('noStreamsAvailable')}</div>
           ) : (
@@ -224,8 +229,9 @@ export function SourcePickerModal({
                 const isActive = !!(currentUrl && streamUrl && streamUrl === currentUrl);
 
                 return (
-                  <div
+                  <button
                     key={`${stream.addonName}-${idx}`}
+                    aria-current={isActive}
                     className={`spm-item ${isActive ? 'spm-item-active' : ''}`}
                     onClick={() => handleStreamClick(stream)}
                   >
@@ -246,13 +252,13 @@ export function SourcePickerModal({
                       </div>
                     )}
                     {isActive && <div className="spm-item-active-tag">{t('currentlyPlaying')}</div>}
-                  </div>
+                  </button>
                 );
               })}
             </div>
           )}
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

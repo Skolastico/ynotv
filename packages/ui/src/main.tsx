@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { SourceVersionProvider } from './contexts/SourceVersionContext';
-import { I18nextProvider } from 'react-i18next';
+import { I18nextProvider, useTranslation } from 'react-i18next';
 import i18n from './i18n';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RecoveryScreen } from './components/RecoveryScreen';
 import { getDbHealth, isDbUnhealthy, RECOVERY_SCREEN_ENABLED, type DbHealth } from './services/recovery';
 import { installSafeStorage } from './services/safeStorage';
 import './App.css';
+import './styles/PageTabs.css';
 import './services/tauri-bridge'; // Initialize Tauri bridge and polyfills
 import { ensureSettingsHydration } from './stores/settingsStoreHydration';
 import { ensureLocalLibraryLoaded } from './services/local-library/local-library';
@@ -60,6 +61,9 @@ useSportsSettingsStore.getState().loadSettings().catch(() => {});
  * data, rebuild the cache, or import a backup.
  */
 function RecoveryGate() {
+  // Wait for the saved locale alongside the health check. This also refreshes
+  // App's direct i18n.t() calls once a later language switch has completed.
+  const { ready } = useTranslation();
   const [state, setState] = useState<{ checking: boolean; health: DbHealth | null }>({
     checking: true,
     health: null,
@@ -86,7 +90,7 @@ function RecoveryGate() {
     };
   }, []);
 
-  if (state.checking) return null;
+  if (state.checking || !ready) return null;
   if (RECOVERY_SCREEN_ENABLED && state.health && isDbUnhealthy(state.health)) {
     return (
       <RecoveryScreen

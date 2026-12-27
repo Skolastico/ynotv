@@ -1,5 +1,9 @@
-import { useState, useRef, useMemo, useEffect } from 'react';
+import { useState, useRef, useMemo, useEffect, useLayoutEffect } from 'react';
+import { SettingsSubTabs } from './SettingsSubTabs';
+import { TvAccounts } from './TvAccounts';
+import { SettingsHint } from './SettingsHint';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from '../common/DialogSurface';
 import type { Source, Channel } from '@ynotv/core';
 import { syncAllSources, syncAllVod, syncSource, syncVodForSource, markSourceDeleted, syncGlobalEpgLinkStandalone, applyGlobalEpgToSource, cleanupGlobalEpgCache, type SyncResult, type VodSyncResult } from '../../db/sync';
 import { clearSourceData, clearVodData, db, type StoredChannel, type StoredProgram } from '../../db';
@@ -58,7 +62,7 @@ import { formatTime, formatDate, activeLocale } from '../../utils/dateTime';
 import i18n, { translateNativeError } from '../../i18n';
 import { parseBulkStalkerInput, type ParsedStalkerPortal } from '../../utils/stalkerBulkParser';
 
-export type SourcesSubTabId = 'source' | 'epg' | 'refresh' | 'stalker_prefs' | 'global_ua';
+export type SourcesSubTabId = 'source' | 'epg' | 'refresh' | 'stalker_prefs' | 'global_ua' | 'android_tv';
 
 const PRESET_USER_AGENTS = [
   { labelKey: 'settings:sources.uaVlcDefault', value: 'VLC/3.0.18 LibVLC/3.0.18' },
@@ -69,6 +73,7 @@ const PRESET_USER_AGENTS = [
 
 interface SourcesTabProps {
   initialSubTab?: SourcesSubTabId;
+  startAddingSource?: boolean;
   sources: Source[];
   isEncryptionAvailable: boolean;
   onSourcesChange: () => void;
@@ -322,6 +327,7 @@ function SortableSourceItem(props: SortableSourceItemProps) {
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
@@ -344,18 +350,19 @@ function SortableSourceItem(props: SortableSourceItemProps) {
     <li
       ref={setNodeRef}
       style={style}
-      {...attributes}
-      {...listeners}
+      onPointerDown={event => listeners?.onPointerDown?.(event)}
       className={`source-item${isDragging ? ' dragging' : ''}${dropIndicator ? ` drop-${dropIndicator}` : ''}${source.enabled !== false ? ' source-enabled' : ' source-disabled'}`}
     >
       <div className="source-info">
         <div className="source-header">
           <div className="source-name-type">
-            <span className="source-name">{source.name}</span>
+            <span className="source-name" title={source.name} ref={setActivatorNodeRef}
+              {...attributes} onKeyDown={event => listeners?.onKeyDown?.(event)}>{source.name}</span>
             <span className="source-type" data-source-type={source.type}>{source.type.toUpperCase()}</span>
             <label className="source-toggle" onPointerDown={(e) => e.stopPropagation()}>
               <input
                 type="checkbox"
+                aria-label={source.name}
                 checked={source.enabled !== false}
                 onChange={() => handleToggleEnabled(source.id)}
                 title={source.enabled !== false ? i18n.t('common:enabled') : i18n.t('common:disabled')}
@@ -465,6 +472,35 @@ function SortableSourceItem(props: SortableSourceItemProps) {
   );
 }
 
+// A submit button can be several screens away from the problem. Keep the
+// message beside its field and return to it even after a repeated submission.
+function useSourceFormError() {
+  const [issue, setIssue] = useState<{ message: string; field?: string } | null>(null);
+  const alert = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!alert.current || !issue) return;
+    const target = issue.field && document.getElementById(issue.field);
+    (target || alert.current).focus({ preventScroll: true });
+    alert.current.scrollIntoView({ block: 'center' });
+  }, [issue]);
+  function setError(message: string | null, field?: string) {
+    setIssue(message ? { message, field } : null);
+  }
+  function errorFor(field?: string) {
+    return issue && issue.field === field && (
+      <div className="form-error" id="source-form-error" ref={alert} role="alert" tabIndex={-1}>{issue.message}</div>
+    );
+  }
+  function fieldProps(id: string) {
+    return {
+      id,
+      'aria-invalid': issue?.field === id || undefined,
+      'aria-describedby': issue?.field === id ? 'source-form-error' : undefined,
+    };
+  }
+  return { setError, errorFor, fieldProps };
+}
+
 interface SortableEpgCardProps {
   epg: GlobalEpgLink;
   index: number;
@@ -509,6 +545,7 @@ function SortableEpgCard(props: SortableEpgCardProps) {
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
@@ -526,8 +563,7 @@ function SortableEpgCard(props: SortableEpgCardProps) {
     <li
       ref={setNodeRef}
       style={style}
-      {...attributes}
-      {...listeners}
+      onPointerDown={event => listeners?.onPointerDown?.(event)}
       className={`epg-card${isSyncing ? ' syncing' : ''}${isDragging ? ' dragging' : ''}${dropIndicator ? ` drop-${dropIndicator}` : ''}`}
     >
       {/* Priority badge */}
@@ -536,7 +572,8 @@ function SortableEpgCard(props: SortableEpgCardProps) {
       <div className="epg-card-content">
         {/* Header row: name + status */}
         <div className="epg-card-header">
-          <span className="epg-card-name">{epg.name}</span>
+          <span className="epg-card-name" ref={setActivatorNodeRef}
+            {...attributes} onKeyDown={event => listeners?.onKeyDown?.(event)}>{epg.name}</span>
           <span className={`epg-status${epg.lastSynced ? ' synced' : ' never'}`}>
             {formatLastSynced(epg.lastSynced)}
           </span>
@@ -650,6 +687,7 @@ function SortableEpgCard(props: SortableEpgCardProps) {
 
 export function SourcesTab({
   initialSubTab,
+  startAddingSource,
   sources,
   isEncryptionAvailable,
   onSourcesChange,
@@ -668,6 +706,7 @@ export function SourcesTab({
   const hideDisabledSources = useSettingsStore((s) => s.hideDisabledSources);
   const setHideDisabledSources = useSettingsStore((s) => s.setHideDisabledSources);
   const [showAddForm, setShowAddForm] = useState(false);
+  const addSourceButton = useRef<HTMLButtonElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState<SourceFormData>(emptyForm);
   const [discoveredEpgUrl, setDiscoveredEpgUrl] = useState<string>('');
@@ -705,7 +744,7 @@ export function SourcesTab({
   }, [formData.type, formData.url, formData.username, formData.password]);
 
   const displayedBuiltEpgUrl = discoveredEpgUrl || xtreamBuiltEpgUrl;
-  const [error, setError] = useState<string | null>(null);
+  const { setError, errorFor, fieldProps } = useSourceFormError();
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncResults, setSyncResults] = useState<Map<string, SyncResult> | null>(null);
   const [vodSyncResults, setVodSyncResults] = useState<Map<string, VodSyncResult> | null>(null);
@@ -776,7 +815,7 @@ export function SourcesTab({
   const [showAddEpgForm, setShowAddEpgForm] = useState(false);
   const [editingEpgId, setEditingEpgId] = useState<string | null>(null);
   const [epgFormData, setEpgFormData] = useState({ name: '', url: '', sourceIds: [] as string[], saveEntireEpg: false });
-  const [epgFormError, setEpgFormError] = useState<string | null>(null);
+  const { setError: setEpgFormError, errorFor: epgErrorFor, fieldProps: epgFieldProps } = useSourceFormError();
   // Hide disabled playlists in the link form — same view toggle the Playlist
   // Sources list has, so the list of playlists to attach can be narrowed down
   // to the ones that are actually in use. View state only: never persisted, and
@@ -804,6 +843,13 @@ export function SourcesTab({
       return orderA - orderB;
     });
   }, [globalEpgLinks]);
+
+  // Open after Settings takes focus so closing the form returns to its button.
+  useEffect(() => {
+    if (!startAddingSource) return;
+    addSourceButton.current?.focus();
+    setShowAddForm(true);
+  }, [startAddingSource]);
 
   // Handle auto-opening edit form when requested
   useEffect(() => {
@@ -853,6 +899,7 @@ export function SourcesTab({
   const legacyLocalImport = isLegacyLocalImport({ type: formData.type, url: formData.url });
 
   function handleAdd() {
+    resetSourceDrafts();
     setFormData(emptyForm);
     setEditingId(null);
     setImportedM3U(null);
@@ -921,6 +968,7 @@ export function SourcesTab({
   }
 
   function handleEdit(source: Source) {
+    resetSourceDrafts();
     const xtreamCatchup = (source as any).xtream_catchup;
     console.log('[SourcesTab] handleEdit - source.epg_url:', source.epg_url, 'length:', source.epg_url?.length);
     setFormData({
@@ -1041,20 +1089,20 @@ export function SourcesTab({
 
     // Validation
     if (!formData.name.trim()) {
-      setError(i18n.t('settings:sources.errNameRequired'));
+      setError(i18n.t('settings:sources.errNameRequired'), 'source-name-field');
       return;
     }
     // URL is required unless this is a file import
     if (!importedM3U && !formData.url.trim()) {
-      setError(i18n.t('settings:sources.errUrlRequired'));
+      setError(i18n.t('settings:sources.errUrlRequired'), 'source-host-field');
       return;
     }
     if (formData.type === 'xtream' && (!formData.username.trim() || !formData.password.trim())) {
-      setError(i18n.t('settings:sources.errXtreamCreds'));
+      setError(i18n.t('settings:sources.errXtreamCreds'), formData.username.trim() ? 'source-password-field' : 'source-user-field');
       return;
     }
     if (formData.type === 'stalker' && !formData.mac.trim()) {
-      setError(i18n.t('settings:sources.errMacRequired'));
+      setError(i18n.t('settings:sources.errMacRequired'), 'source-mac-field');
       return;
     }
 
@@ -1064,7 +1112,7 @@ export function SourcesTab({
       // allowLanSources lives in the settings store — sync read, no IPC.
       const allowLan = useSettingsStore.getState().allowLanSources === true;
       if (!allowLan) {
-        setError(i18n.t('settings:sources.errLanSources'));
+        setError(i18n.t('settings:sources.errLanSources'), 'source-host-field');
         return;
       }
     }
@@ -1105,7 +1153,7 @@ export function SourcesTab({
             ? localPlaylistUrl(importedM3U.filePath)
             : `imported:${formData.name.trim()}`
           : formData.url.trim(),
-        enabled: true,
+        enabled: editingId ? sources.find(s => s.id === editingId)?.enabled !== false : true,
         username: formData.type === 'xtream' ? formData.username.trim() : undefined,
         password: formData.type === 'xtream' ? formData.password.trim() : undefined,
         mac: formData.type === 'stalker' ? formData.mac.trim() : undefined,
@@ -1347,6 +1395,7 @@ export function SourcesTab({
   }
 
   function handleAddBackupCredential() {
+    setShowBackupPassword(false);
     setShowBackupCredInput(true);
     setNewBackupUser('');
     setNewBackupPass('');
@@ -1553,6 +1602,17 @@ export function SourcesTab({
     setDeleteBackupConfirm(null);
   }
 
+  function resetSourceDrafts() {
+    setShowPassword(false);
+    setShowBackupPassword(false);
+    cancelAddBackupCredential();
+    cancelAddBackupMac();
+    cancelAddAdditionalEpg();
+    cancelAddBackupUrl();
+    setBackupTestStatus(new Map());
+    setDiscoveredEpgUrl('');
+  }
+
   function handleCancel() {
     setShowAddForm(false);
     setFormData(emptyForm);
@@ -1749,15 +1809,15 @@ export function SourcesTab({
     if (!window.storage) return;
 
     if (!epgFormData.name.trim()) {
-      setEpgFormError(i18n.t('settings:sources.errNameRequired'));
+      setEpgFormError(i18n.t('settings:sources.errNameRequired'), 'global-epg-name');
       return;
     }
     if (!epgFormData.url.trim()) {
-      setEpgFormError(i18n.t('settings:sources.errEpgUrlRequired'));
+      setEpgFormError(i18n.t('settings:sources.errEpgUrlRequired'), 'global-epg-url');
       return;
     }
     if (epgFormData.sourceIds.length === 0) {
-      setEpgFormError(i18n.t('settings:sources.errSelectSource'));
+      setEpgFormError(i18n.t('settings:sources.errSelectSource'), 'global-epg-sources');
       return;
     }
 
@@ -1992,43 +2052,19 @@ export function SourcesTab({
 
 
   return (
-    <div className="playback-tab-content" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <div className="playback-tab-content sources-tab-content" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       {/* Sub-tabs */}
-      <div className="settings-tabs" style={{ padding: '0 20px', flexShrink: 0 }}>
-        <button
-          className={`settings-tab ${activeSubTab === 'source' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('source')}
-        >
-          {i18n.t('settings:sources.tabs.source')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'epg' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('epg')}
-        >
-          {i18n.t('settings:sources.tabs.epg')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'refresh' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('refresh')}
-        >
-          {i18n.t('settings:sources.tabs.refresh')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'stalker_prefs' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('stalker_prefs')}
-        >
-          {i18n.t('settings:sources.tabs.stalkerPrefs')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'global_ua' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('global_ua')}
-        >
-          {i18n.t('settings:sources.tabs.globalUa')}
-        </button>
-      </div>
+      <SettingsSubTabs label={i18n.t('settings:tabs.sources')}
+        active={activeSubTab} onChange={setActiveSubTab} items={[
+          { id: 'source', label: i18n.t('settings:sources.tabs.source') },
+          ...(navigator.platform.startsWith('Win') ? [{ id: 'android_tv' as const, label: 'Android TV' }] : []),
+          { id: 'epg', label: i18n.t('settings:sources.tabs.epg') },
+          { id: 'refresh', label: i18n.t('settings:sources.tabs.refresh') },
+          { id: 'stalker_prefs', label: i18n.t('settings:sources.tabs.stalkerPrefs') },
+          { id: 'global_ua', label: i18n.t('settings:sources.tabs.globalUa') },
+        ]}>
 
-      <div className="settings-tab-content" style={{ flex: 1, minHeight: 0 }}>
-
+      {activeSubTab === 'android_tv' && <TvAccounts sources={sources} />}
       {activeSubTab === 'source' && (
         <>
           {/* Sources List */}
@@ -2038,6 +2074,7 @@ export function SourcesTab({
                 <h3>{i18n.t('settings:sources.sourcesTitle')}</h3>
                 <button
                   className={`sources-hide-toggle${hideDisabledSources ? ' active' : ''}`}
+                  aria-pressed={hideDisabledSources}
                   onClick={() => setHideDisabledSources(!hideDisabledSources)}
                   title={i18n.t('settings:channelManager.hideDisabled')}
                 >
@@ -2062,7 +2099,7 @@ export function SourcesTab({
                 >
                   {vodSyncing ? i18n.t('common:syncing') : i18n.t('settings:sources.syncMoviesSeries')}
                 </button>
-                <button className="add-btn" onClick={handleAdd}>{i18n.t('settings:sources.addPlaylist')}</button>
+                <button className="add-btn" ref={addSourceButton} onClick={handleAdd}>{i18n.t('settings:sources.addPlaylist')}</button>
               </div>
         </div>
 
@@ -2130,15 +2167,20 @@ export function SourcesTab({
 
       {/* Add/Edit Form */}
       {showAddForm && createPortal(
-        <div className="source-form-overlay">
-          <form className="source-form" onSubmit={handleSubmit}>
+        <DialogSurface className="source-form-overlay" onDismiss={() => { if (!isSaving) handleCancel(); }}
+          label={editingId ? i18n.t('settings:sources.editSource') : i18n.t('settings:sources.addSource')}>
+          <form className="source-form" onSubmit={handleSubmit} onChange={() => setError(null)}>
             <h3>{editingId ? i18n.t('settings:sources.editSource') : i18n.t('settings:sources.addSource')}</h3>
 
-            {error && <div className="form-error">{error}</div>}
+            {errorFor()}
 
             <div className="form-group">
-              <label>{i18n.t('settings:sources.name')}</label>
+              {errorFor('source-name-field')}
+              <label htmlFor="source-name-field">{i18n.t('settings:sources.name')}</label>
               <input
+                {...fieldProps('source-name-field')}
+                aria-required="true"
+                data-dialog-initial-focus
                 type="text"
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -2150,10 +2192,11 @@ export function SourcesTab({
             {!importedM3U && (
               <div className="form-group">
                 <label>{i18n.t('settings:sources.type')}</label>
-                <div className="type-selector">
+                <div className="type-selector" role="group" aria-label={i18n.t('settings:sources.type')} onClick={() => setError(null)}>
                   <button
                     type="button"
                     className={formData.type === 'm3u' ? 'active' : ''}
+                    aria-pressed={formData.type === 'm3u'}
                     onClick={() => setFormData({ ...formData, type: 'm3u' })}
                   >
                     {i18n.t('settings:sources.m3uPlaylist')}
@@ -2161,6 +2204,7 @@ export function SourcesTab({
                   <button
                     type="button"
                     className={formData.type === 'xtream' ? 'active' : ''}
+                    aria-pressed={formData.type === 'xtream'}
                     onClick={() => setFormData({ ...formData, type: 'xtream' })}
                   >
                     {i18n.t('settings:sources.xtreamCodes')}
@@ -2168,6 +2212,7 @@ export function SourcesTab({
                   <button
                     type="button"
                     className={formData.type === 'stalker' ? 'active' : ''}
+                    aria-pressed={formData.type === 'stalker'}
                     onClick={() => setFormData({ ...formData, type: 'stalker' })}
                   >
                     {i18n.t('settings:sources.stalkerPortal')}
@@ -2179,8 +2224,11 @@ export function SourcesTab({
             {/* URL field for Xtream/Stalker sources */}
             {(formData.type === 'xtream' || formData.type === 'stalker') && (
               <div className="form-group">
-                <label>{i18n.t('settings:sources.hostUrl')}</label>
+                {errorFor('source-host-field')}
+                <label htmlFor="source-host-field">{i18n.t('settings:sources.hostUrl')}</label>
                 <input
+                  {...fieldProps('source-host-field')}
+                  aria-required="true"
                   type="text"
                   value={formData.url}
                   onChange={(e) => {
@@ -2206,8 +2254,8 @@ export function SourcesTab({
             {/* M3U: URL or File import */}
             {formData.type === 'm3u' && localFilePath && !importedM3U && (
               <div className="form-group">
-                <label>{i18n.t('settings:sources.localPlaylistFile')}</label>
-                <input type="text" value={localFilePath} readOnly />
+                <label htmlFor="source-file">{i18n.t('settings:sources.localPlaylistFile')}</label>
+                <input id="source-file" type="text" value={localFilePath} readOnly />
                 <span className="hint" style={{ display: 'block', marginTop: '6px' }}>
                   {i18n.t('settings:sources.localPlaylistHint')}
                 </span>
@@ -2230,8 +2278,11 @@ export function SourcesTab({
 
             {formData.type === 'm3u' && !localFilePath && !importedM3U && (
               <div className="form-group">
-                <label>{i18n.t('settings:sources.playlistUrl')}</label>
+                {errorFor('source-host-field')}
+                <label htmlFor="source-host-field">{i18n.t('settings:sources.playlistUrl')}</label>
                 <input
+                  {...fieldProps('source-host-field')}
+                  aria-required={!legacyLocalImport}
                   type="text"
                   value={legacyLocalImport ? '' : formData.url}
                   onChange={(e) => setFormData({ ...formData, url: e.target.value })}
@@ -2283,8 +2334,9 @@ export function SourcesTab({
                     {i18n.t('settings:sources.xtreamCatchupHint')}
                   </span>
                   <div className="form-group">
-                    <label>{i18n.t('settings:sources.xcServerUrl')}</label>
+                  <label htmlFor="source-xcServerUrl">{i18n.t('settings:sources.xcServerUrl')}</label>
                     <input
+                    id="source-xcServerUrl"
                       type="text"
                       value={formData.xtreamCatchupUrl}
                       onChange={(e) => setFormData({ ...formData, xtreamCatchupUrl: e.target.value })}
@@ -2292,8 +2344,9 @@ export function SourcesTab({
                     />
                   </div>
                   <div className="form-group">
-                    <label>{i18n.t('settings:sources.xcUsername')}</label>
+                  <label htmlFor="source-xcUsername">{i18n.t('settings:sources.xcUsername')}</label>
                     <input
+                    id="source-xcUsername"
                       type="text"
                       value={formData.xtreamCatchupUsername}
                       onChange={(e) => setFormData({ ...formData, xtreamCatchupUsername: e.target.value })}
@@ -2301,8 +2354,9 @@ export function SourcesTab({
                     />
                   </div>
                   <div className="form-group">
-                    <label>{i18n.t('settings:sources.xcPassword')}</label>
+                  <label htmlFor="source-xcPassword">{i18n.t('settings:sources.xcPassword')}</label>
                     <input
+                    id="source-xcPassword"
                       type="password"
                       value={formData.xtreamCatchupPassword}
                       onChange={(e) => setFormData({ ...formData, xtreamCatchupPassword: e.target.value })}
@@ -2316,8 +2370,11 @@ export function SourcesTab({
             {formData.type === 'stalker' && (
               <>
                 <div className="form-group">
-                  <label>{i18n.t('settings:sources.macAddress')}</label>
+                {errorFor('source-mac-field')}
+                  <label htmlFor="source-mac-field">{i18n.t('settings:sources.macAddress')}</label>
                   <input
+                  {...fieldProps('source-mac-field')}
+                  aria-required="true"
                     type="text"
                     value={formData.mac}
                     onChange={(e) => setFormData({ ...formData, mac: e.target.value })}
@@ -2359,6 +2416,7 @@ export function SourcesTab({
                       <input
                         type="text"
                         value={newBackupMac}
+                      aria-label={i18n.t('settings:sources.backupMacs')}
                         onChange={(e) => setNewBackupMac(e.target.value)}
                         placeholder="00:1A:79:XX:XX:XX"
                         className="backup-input"
@@ -2415,8 +2473,11 @@ export function SourcesTab({
             {formData.type === 'xtream' && (
               <>
                 <div className="form-group">
-                  <label>{i18n.t('settings:sources.username')}</label>
+                {errorFor('source-user-field')}
+                  <label htmlFor="source-user-field">{i18n.t('settings:sources.username')}</label>
                   <input
+                  {...fieldProps('source-user-field')}
+                  aria-required="true"
                     type="text"
                     value={formData.username}
                     onChange={(e) => setFormData({ ...formData, username: e.target.value })}
@@ -2424,9 +2485,12 @@ export function SourcesTab({
                   />
                 </div>
                 <div className="form-group">
-                  <label>{i18n.t('settings:sources.password')}</label>
+                {errorFor('source-password-field')}
+                  <label htmlFor="source-password-field">{i18n.t('settings:sources.password')}</label>
                   <div className="password-input-wrapper">
                     <input
+                    {...fieldProps('source-password-field')}
+                    aria-required="true"
                       type={showPassword ? 'text' : 'password'}
                       value={formData.password}
                       onChange={(e) => setFormData({ ...formData, password: e.target.value })}
@@ -2487,6 +2551,7 @@ export function SourcesTab({
                       <input
                         type="text"
                         value={newBackupUser}
+                      aria-label={i18n.t('settings:sources.backupUsername')}
                         onChange={(e) => setNewBackupUser(e.target.value)}
                         placeholder={i18n.t('settings:sources.backupUsername')}
                         className="backup-input"
@@ -2496,6 +2561,7 @@ export function SourcesTab({
                         <input
                           type={showBackupPassword ? 'text' : 'password'}
                           value={newBackupPass}
+                        aria-label={i18n.t('settings:sources.backupPassword')}
                           onChange={(e) => setNewBackupPass(e.target.value)}
                           placeholder={i18n.t('settings:sources.backupPassword')}
                           className="backup-input"
@@ -2592,8 +2658,9 @@ export function SourcesTab({
 
             {!formData.autoLoadEpg && (
               <div className="form-group">
-                <label>{i18n.t('settings:sources.epgUrlOptional')}</label>
+              <label htmlFor="source-epgUrlOptional">{i18n.t('settings:sources.epgUrlOptional')}</label>
                 <input
+                id="source-epgUrlOptional"
                   type="text"
                   value={formData.epgUrl}
                   onChange={(e) => setFormData({ ...formData, epgUrl: e.target.value })}
@@ -2633,6 +2700,7 @@ export function SourcesTab({
                     type="text"
                     readOnly
                     value={displayedBuiltEpgUrl}
+                    aria-label={i18n.t('settings:sources.providerEpgUrl')}
                     style={{
                       flex: 1,
                       background: 'var(--bg-tertiary)',
@@ -2663,6 +2731,7 @@ export function SourcesTab({
                       type="text"
                       readOnly
                       value={url}
+                      aria-label={i18n.t('settings:sources.additionalEpgUrls')}
                       className="backup-val epg-url-display"
                       onClick={(e) => (e.target as HTMLInputElement).select()}
                     />
@@ -2685,6 +2754,7 @@ export function SourcesTab({
                   <input
                     type="text"
                     value={newAdditionalEpgUrl}
+                    aria-label={i18n.t('settings:sources.additionalEpgUrls')}
                     onChange={(e) => setNewAdditionalEpgUrl(e.target.value)}
                     placeholder="http://example.com/additional-epg.xml"
                     className="backup-input"
@@ -2731,6 +2801,7 @@ export function SourcesTab({
                       type="text"
                       readOnly
                       value={url}
+                      aria-label={i18n.t('settings:sources.backupUrls')}
                       className="backup-val epg-url-display"
                       onClick={(e) => (e.target as HTMLInputElement).select()}
                     />
@@ -2767,6 +2838,7 @@ export function SourcesTab({
                 <div className="backup-input-col">
                   <textarea
                     value={newBackupUrl}
+                    aria-label={i18n.t('settings:sources.backupUrls')}
                     onChange={(e) => setNewBackupUrl(e.target.value)}
                     placeholder="http://backup-provider.com:8080&#10;http://backup2.com:8080&#10;http://backup3.com:8080"
                     className="backup-input backup-textarea"
@@ -2847,8 +2919,9 @@ export function SourcesTab({
             </div>
 
             <div className="form-group">
-              <label>{i18n.t('settings:sources.epgTimeOffset')}</label>
+              <label htmlFor="source-epgTimeOffset">{i18n.t('settings:sources.epgTimeOffset')}</label>
               <input
+                id="source-epgTimeOffset"
                 type="number"
                 value={formData.epgTimeshiftHours}
                 onChange={(e) => setFormData({ ...formData, epgTimeshiftHours: parseInt(e.target.value) || 0 })}
@@ -2861,8 +2934,9 @@ export function SourcesTab({
             </div>
 
             <div className="form-group">
-              <label>{i18n.t('settings:sources.maxConnections', { defaultValue: 'Max Simultaneous Connections' })}</label>
+              <label htmlFor="source-maxConnections">{i18n.t('settings:sources.maxConnections', { defaultValue: 'Max Simultaneous Connections' })}</label>
               <input
+                id="source-maxConnections"
                 type="number"
                 value={formData.maxConnections ?? ''}
                 onChange={(e) => {
@@ -2878,8 +2952,9 @@ export function SourcesTab({
             </div>
 
             <div className="form-group">
-              <label>{i18n.t('settings:sources.customRefreshInterval')}</label>
+              <label htmlFor="source-customRefreshInterval">{i18n.t('settings:sources.customRefreshInterval')}</label>
               <input
+                id="source-customRefreshInterval"
                 type="number"
                 value={formData.customRefreshInterval || ''}
                 onChange={(e) => setFormData({ ...formData, customRefreshInterval: parseFloat(e.target.value) || 0 })}
@@ -2892,8 +2967,9 @@ export function SourcesTab({
 
             {formData.type === 'xtream' && !formData.liveTvOnly && (
               <div className="form-group">
-                <label>{i18n.t('settings:sources.customVodRefresh')}</label>
+                <label htmlFor="source-customVodRefresh">{i18n.t('settings:sources.customVodRefresh')}</label>
                 <input
+                  id="source-customVodRefresh"
                   type="number"
                   value={formData.customVodRefreshInterval || ''}
                   onChange={(e) => setFormData({ ...formData, customVodRefreshInterval: parseFloat(e.target.value) || 0 })}
@@ -2906,13 +2982,14 @@ export function SourcesTab({
             )}
 
             <div className="form-group">
-              <label>{i18n.t('settings:sources.userAgentOptional')}</label>
+              <label htmlFor="source-user-agent">{i18n.t('settings:sources.userAgentOptional')}</label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.4rem' }}>
                 {PRESET_USER_AGENTS.map((preset) => {
                   const isActive = formData.userAgent.trim() === preset.value;
                   return (
                     <button
                       key={preset.value}
+                      aria-pressed={isActive}
                       type="button"
                       onClick={() => setFormData({ ...formData, userAgent: preset.value })}
                       style={{
@@ -2935,6 +3012,7 @@ export function SourcesTab({
               <input
                 type="text"
                 value={formData.userAgent}
+                id="source-user-agent"
                 onChange={(e) => setFormData({ ...formData, userAgent: e.target.value })}
                 placeholder={i18n.t('settings:sources.uaPlaceholderEx')}
               />
@@ -2950,7 +3028,7 @@ export function SourcesTab({
               </button>
             </div>
           </form>
-        </div>,
+        </DialogSurface>,
         document.body
       )}
 
@@ -2967,7 +3045,9 @@ export function SourcesTab({
 
       {/* Delete Confirmation Modal */}
       {deleteConfirm && createPortal(
-        <div className="source-form-overlay">
+        <DialogSurface className="source-form-overlay"
+          label={i18n.t('settings:sources.deleteSourceTitle')}
+          onDismiss={() => { if (!isDeleting) setDeleteConfirm(null); }}>
           <div className="source-form" style={{ maxWidth: '400px', height: 'auto' }}>
             <h3>{i18n.t('settings:sources.deleteSourceTitle')}</h3>
             <p style={{ color: 'var(--text-primary)', marginBottom: '24px', lineHeight: '1.5' }}>
@@ -2993,13 +3073,15 @@ export function SourcesTab({
               </button>
             </div>
           </div>
-        </div>,
+        </DialogSurface>,
         document.body
       )}
 
       {/* Delete Backup Confirmation Modal */}
       {deleteBackupConfirm && createPortal(
-        <div className="source-form-overlay" style={{ zIndex: 10250 }}>
+        <DialogSurface className="source-form-overlay" style={{ zIndex: 10250 }}
+          label={i18n.t('settings:sources.deleteBackupTitle')}
+          onDismiss={() => setDeleteBackupConfirm(null)}>
           <div className="source-form" style={{ maxWidth: '400px', height: 'auto' }}>
             <h3>{i18n.t('settings:sources.deleteBackupTitle')}</h3>
             <p style={{ color: 'var(--text-primary)', marginBottom: '24px', lineHeight: '1.5' }}>
@@ -3023,24 +3105,27 @@ export function SourcesTab({
               </button>
             </div>
           </div>
-        </div>,
+        </DialogSurface>,
         document.body
       )}
 
       {/* Bulk Add Stalker Portals Modal */}
       {showBulkStalkerModal && createPortal(
-        <div className="source-form-overlay" style={{ zIndex: 10250 }}>
+        <DialogSurface className="source-form-overlay" style={{ zIndex: 10250 }}
+          label={i18n.t('settings:sources.bulkStalkerTitle')}
+          onDismiss={() => { if (!isBulkSaving) { setShowBulkStalkerModal(false); setBulkSaveError(null); } }}>
           <div className="source-form bulk-stalker-modal">
             <h3>{i18n.t('settings:sources.bulkStalkerTitle')}</h3>
             <p className="bulk-stalker-desc">
               {i18n.t('settings:sources.bulkStalkerDesc')}
             </p>
 
-            {bulkSaveError && <div className="form-error">{bulkSaveError}</div>}
+            {bulkSaveError && <div className="form-error" role="alert">{bulkSaveError}</div>}
 
             <div className="form-group" style={{ marginBottom: '12px' }}>
               <textarea
                 className="bulk-stalker-textarea"
+                aria-label={i18n.t('settings:sources.bulkStalkerTitle')}
                 rows={6}
                 value={bulkStalkerText}
                 onChange={(e) => {
@@ -3072,6 +3157,7 @@ export function SourcesTab({
                         <input
                           type="text"
                           className="bulk-stalker-item-name"
+                          aria-label={i18n.t('settings:sources.name')}
                           value={portal.name}
                           onChange={(e) => {
                             const updated = [...parsedPortals];
@@ -3141,7 +3227,7 @@ export function SourcesTab({
               </button>
             </div>
           </div>
-        </div>,
+        </DialogSurface>,
         document.body
       )}
         </>
@@ -3152,12 +3238,7 @@ export function SourcesTab({
           <div className="section-header">
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <h3>{i18n.t('settings:sources.globalEpgLinks')}</h3>
-              <div className="epg-tooltip">
-                <span className="epg-tooltip-icon">?</span>
-                <div className="epg-tooltip-content">
-                  {i18n.t('settings:sources.epgTooltip')}
-                </div>
-              </div>
+              <SettingsHint text={i18n.t('settings:sources.epgTooltip')} />
             </div>
             <div className="section-actions">
               {globalEpgLinks.length > 0 && (
@@ -3252,7 +3333,7 @@ export function SourcesTab({
 
           <div className="settings-form" style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem', maxWidth: '550px' }}>
             <div className="form-group" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-              <label style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>{i18n.t('settings:sources.uaString')}</label>
+              <label htmlFor="global-user-agent" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>{i18n.t('settings:sources.uaString')}</label>
               
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.2rem' }}>
                 {PRESET_USER_AGENTS.map((preset) => {
@@ -3260,6 +3341,7 @@ export function SourcesTab({
                   return (
                     <button
                       key={preset.value}
+                      aria-pressed={isActive}
                       type="button"
                       onClick={() => setGlobalLiveTvUserAgent(preset.value)}
                       style={{
@@ -3282,6 +3364,7 @@ export function SourcesTab({
 
               <input
                 type="text"
+                id="global-user-agent"
                 value={globalLiveTvUserAgent || ''}
                 onChange={(e) => setGlobalLiveTvUserAgent(e.target.value)}
                 placeholder={i18n.t('settings:sources.uaPlaceholderEg')}
@@ -3296,7 +3379,7 @@ export function SourcesTab({
                   transition: 'border-color 0.2s ease',
                 }}
               />
-              <p className="form-hint" style={{ marginTop: '0.2rem', opacity: 0.7, fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: '1.4' }}>
+              <p className="form-hint" style={{ marginTop: '0.2rem', fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: '1.4' }}>
                 {i18n.t('settings:sources.uaFallbackHintPre')}<code>{i18n.t('settings:sources.uaFallbackHintCode')}</code>{i18n.t('settings:sources.uaFallbackHintPost')}
               </p>
             </div>
@@ -3304,21 +3387,25 @@ export function SourcesTab({
         </div>
       )}
 
-      </div>
+      </SettingsSubTabs>
 
 
 
       {/* Add/Edit Global EPG Form */}
       {showAddEpgForm && createPortal(
-        <div className="source-form-overlay">
-          <form className="source-form" onSubmit={handleSubmitEpg} style={{ maxWidth: '500px' }}>
+        <DialogSurface className="source-form-overlay"
+          label={editingEpgId ? i18n.t('settings:sources.editGlobalEpg') : i18n.t('settings:sources.addGlobalEpg')}
+          onDismiss={handleCancelEpg}>
+          <form className="source-form" onSubmit={handleSubmitEpg} onChange={() => setEpgFormError(null)} style={{ maxWidth: '500px' }}>
             <h3>{editingEpgId ? i18n.t('settings:sources.editGlobalEpg') : i18n.t('settings:sources.addGlobalEpg')}</h3>
 
-            {epgFormError && <div className="form-error">{epgFormError}</div>}
-
             <div className="form-group">
-              <label>{i18n.t('settings:sources.name')}</label>
+              {epgErrorFor('global-epg-name')}
+              <label htmlFor="global-epg-name">{i18n.t('settings:sources.name')}</label>
               <input
+                {...epgFieldProps('global-epg-name')}
+                aria-required="true"
+                data-dialog-initial-focus
                 type="text"
                 value={epgFormData.name}
                 onChange={(e) => setEpgFormData({ ...epgFormData, name: e.target.value })}
@@ -3327,8 +3414,11 @@ export function SourcesTab({
             </div>
 
             <div className="form-group">
-              <label>{i18n.t('settings:sources.epgUrl')}</label>
+              {epgErrorFor('global-epg-url')}
+              <label htmlFor="global-epg-url">{i18n.t('settings:sources.epgUrl')}</label>
               <input
+                {...epgFieldProps('global-epg-url')}
+                aria-required="true"
                 type="text"
                 value={epgFormData.url}
                 onChange={(e) => setEpgFormData({ ...epgFormData, url: e.target.value })}
@@ -3350,11 +3440,13 @@ export function SourcesTab({
               </label>
             </div>
 
-            <div className="form-group">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+            <div className="form-group" role="group" aria-label={i18n.t('settings:sources.linkedSources')}
+              {...epgFieldProps('global-epg-sources')} tabIndex={-1}>
+              {epgErrorFor('global-epg-sources')}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '6px' }}>
                 <label style={{ marginBottom: 0 }}>{i18n.t('settings:sources.linkedSources')}</label>
                 {sources.length > 0 && (
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                     <button
                       type="button"
                       className={`sources-hide-toggle${epgHideDisabled ? ' active' : ''}`}
@@ -3369,16 +3461,17 @@ export function SourcesTab({
                     <button
                       type="button"
                       style={{ padding: '4px 8px', fontSize: '12px', cursor: 'pointer', background: 'var(--surface-color)', border: '1px solid var(--surface-border)', borderRadius: '4px', color: 'var(--text-primary)' }}
-                      onClick={() => setEpgFormData(prev => ({
-                        ...prev,
-                        // Everything the list is showing, plus anything already
-                        // attached that the toggle is hiding — the toggle is a
-                        // view, so it must not silently detach a playlist.
-                        sourceIds: Array.from(new Set([
-                          ...prev.sourceIds,
-                          ...epgLinkableSources.map(s => s.id),
-                        ])),
-                      }))}
+                      onClick={() => {
+                        setEpgFormError(null);
+                        setEpgFormData(prev => ({
+                          ...prev,
+                          // Keep attached sources hidden by the view filter.
+                          sourceIds: Array.from(new Set([
+                            ...prev.sourceIds,
+                            ...epgLinkableSources.map(s => s.id),
+                          ])),
+                        }));
+                      }}
                     >
                       {i18n.t('settings:sources.selectAll')}
                     </button>
@@ -3437,13 +3530,15 @@ export function SourcesTab({
               </button>
             </div>
           </form>
-        </div>,
+        </DialogSurface>,
         document.body
       )}
 
       {/* Delete Global EPG Confirmation Modal */}
       {deleteEpgConfirm && createPortal(
-        <div className="source-form-overlay">
+        <DialogSurface className="source-form-overlay"
+          label={i18n.t('settings:sources.deleteEpgTitle')}
+          onDismiss={() => setDeleteEpgConfirm(null)}>
           <div className="source-form" style={{ maxWidth: '400px', height: 'auto' }}>
             <h3>{i18n.t('settings:sources.deleteEpgTitle')}</h3>
             <p style={{ color: 'var(--text-primary)', marginBottom: '24px', lineHeight: '1.5' }}>
@@ -3467,7 +3562,7 @@ export function SourcesTab({
               </button>
             </div>
           </div>
-        </div>,
+        </DialogSurface>,
         document.body
       )}
 
@@ -3799,6 +3894,7 @@ function GlobalEpgMatchesModal({ epgLink, sources, onClose }: GlobalEpgMatchesMo
 
             <input
               type="text"
+              aria-label={activeTab === 'matched' ? i18n.t('settings:sources.searchMatched') : i18n.t('settings:sources.searchAllEpg')}
               placeholder={activeTab === 'matched' ? i18n.t('settings:sources.searchMatched') : i18n.t('settings:sources.searchAllEpg')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}

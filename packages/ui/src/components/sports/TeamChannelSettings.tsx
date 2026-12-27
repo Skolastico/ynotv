@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { DialogSurface } from '../common/DialogSurface';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
@@ -257,13 +258,8 @@ function ChannelPickerDialog({
   const linkedStreamIdMap = new Map(existingTeamLinks.map((l, idx) => [l.stream_id, idx]));
 
   return createPortal(
-    <div className="tcs-picker-dialog-overlay" onClick={onClose}>
-      <div
-        className="tcs-picker-dialog"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-      >
+    <div className="tcs-picker-dialog-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <DialogSurface className="tcs-picker-dialog" label={team.name} onDismiss={onClose}>
         {/* Header */}
         <div className="tcs-picker-dialog-header">
           <div className="tcs-picker-dialog-team">
@@ -363,6 +359,7 @@ function ChannelPickerDialog({
             <input
               ref={searchInputRef}
               className="tcs-search-input"
+              aria-label={t('channelSearchPlaceholder')}
               type="text"
               placeholder={t('channelSearchPlaceholder')}
               value={searchQuery}
@@ -556,7 +553,7 @@ function ChannelPickerDialog({
             {i18n.t('common:done')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );
@@ -1199,9 +1196,10 @@ export function TeamChannelSettings() {
       <div className="tcs-header-strip">
         <div className="tcs-header-left">
           <div className="tcs-league-selector-wrap">
-            <label className="tcs-control-label">{t('selectLeague')}</label>
+            <label className="tcs-control-label" htmlFor="tcs-league">{t('selectLeague')}</label>
             <select
               className="tcs-league-select"
+              id="tcs-league"
               value={selectedLeagueId}
               onChange={(e) => setSelectedLeagueId(e.target.value)}
               aria-label={t('selectLeague')}
@@ -1543,6 +1541,7 @@ export function TeamChannelSettings() {
           <input
             className="tcs-team-search-input"
             type="text"
+            aria-label={t('searchTeams')}
             placeholder={t('searchTeams')}
             value={teamSearch}
             onChange={(e) => setTeamSearch(e.target.value)}
@@ -1697,8 +1696,8 @@ export function TeamChannelSettings() {
 
       {/* Confirm Unlink All in League Dialog */}
       {confirmUnlinkOpen && (
-        <div className="tcs-confirm-overlay" onClick={() => setConfirmUnlinkOpen(false)}>
-          <div className="tcs-confirm-dialog" onClick={(e) => e.stopPropagation()}>
+        <div className="tcs-confirm-overlay" onClick={e => { if (e.target === e.currentTarget) setConfirmUnlinkOpen(false); }}>
+          <DialogSurface className="tcs-confirm-dialog" label={t('unlinkAll')} onDismiss={() => setConfirmUnlinkOpen(false)}>
             <h4 className="tcs-confirm-title">{t('unlinkAll')}</h4>
             <p className="tcs-confirm-text">
               {t('confirmUnlinkAll', { league: selectedLeagueObj?.name || 'this league' })}
@@ -1717,7 +1716,7 @@ export function TeamChannelSettings() {
                 {t('unlinkAll')}
               </button>
             </div>
-          </div>
+          </DialogSurface>
         </div>
       )}
     </div>
@@ -1735,25 +1734,11 @@ export function TeamChannelSettingsModal({
 }) {
   const { t } = useTranslation('sports');
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
 
   return createPortal(
-    <div className="tcs-modal-overlay" onClick={onClose}>
-      <div
-        className="tcs-modal"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-      >
+    <div className="tcs-modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <DialogSurface className="tcs-modal" label={t('teamChannels')} onDismiss={onClose}>
         <div className="tcs-modal-header">
           <div className="tcs-modal-title-wrap">
             <div className="tcs-modal-icon-badge">
@@ -1781,7 +1766,7 @@ export function TeamChannelSettingsModal({
         <div className="tcs-modal-body">
           <TeamChannelSettings />
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

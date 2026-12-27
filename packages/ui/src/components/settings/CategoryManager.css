@@ -11,7 +11,7 @@
     align-items: center;
     justify-content: center;
     z-index: 10200;
-    padding: 24px;
+    padding: clamp(8px, 2.5vmin, 24px);
     box-sizing: border-box;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     color: var(--text-primary, white);
@@ -27,18 +27,47 @@
     border-radius: var(--glass-modal-radius, 12px);
     width: 90%;
     max-width: 750px;
-    max-height: 85vh;
+    max-height: min(85vh, 100%);
+    box-sizing: border-box;
+    container: category-dialog / inline-size;
     display: flex;
     flex-direction: column;
     box-shadow: var(--glass-settings-shadow, var(--glass-shadow, 0 20px 60px rgba(0, 0, 0, 0.5)));
     color: var(--glass-modal-color, inherit);
-    overflow: hidden;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    overflow-wrap: anywhere;
     /* Prevent Tauri window dragging from interfering with HTML5 drag and drop */
     -webkit-app-region: no-drag;
 }
 
-.category-manager-modal * {
+.category-manager-modal *,
+.cm-folder-modal,
+.cm-folder-modal * {
     box-sizing: border-box;
+}
+
+/* Preserve a usable list when the toolbar wraps or the app is scaled. */
+.category-manager-modal > .category-list {
+    min-height: min(10rem, 50vh);
+}
+
+.category-manager-modal > :not(.category-list),
+.cm-folder-modal > :not(.cm-folder-modal-body) {
+    flex-shrink: 0;
+}
+
+.category-manager-stats,
+.category-manager-footer,
+.category-actions-row,
+.cm-folder-card-header,
+.cm-folder-header-actions {
+    flex-wrap: wrap;
+}
+
+.category-manager-overlay .close-btn {
+    flex-shrink: 0;
 }
 
 .category-manager-header {
@@ -265,6 +294,8 @@
 }
 
 .order-btn {
+    padding: 0;
+    white-space: nowrap;
     width: 24px;
     height: 24px;
     border-radius: 4px;
@@ -591,17 +622,23 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: clamp(8px, 3vmin, 16px);
+  box-sizing: border-box;
 }
 
 .cm-folder-modal {
-  background: var(--surface-color, #181820);
+  zoom: var(--app-zoom, 1);
+  background: var(--bg-secondary, #181820);
+  color: var(--text-primary);
+  max-height: 100%;
+  overflow-wrap: anywhere;
   border: 1px solid rgba(0, 212, 255, 0.3);
   border-radius: 12px;
   width: 100%;
   max-width: 460px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
+  overflow: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
 }
@@ -618,7 +655,7 @@
   margin: 0;
   font-size: 0.95rem;
   font-weight: 600;
-  color: #fff;
+  color: var(--text-primary);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -630,6 +667,7 @@
   flex-direction: column;
   gap: 10px;
   max-height: 60vh;
+  min-height: min(120px, 40vh);
   overflow-y: auto;
 }
 
@@ -641,7 +679,7 @@
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
-  color: #fff;
+  color: var(--text-primary);
   font-size: 0.88rem;
   font-weight: 500;
   cursor: pointer;
@@ -658,7 +696,7 @@
 
 .cm-folder-option-btn.root {
   border-style: dashed;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--text-secondary);
 }
 
 .cm-folder-create-box {
@@ -674,17 +712,60 @@
 
 .cm-folder-create-input {
   width: 100%;
+  min-width: 0;
   padding: 8px 12px;
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--bg-tertiary, rgba(0, 0, 0, 0.4));
   border: 1px solid rgba(0, 212, 255, 0.3);
   border-radius: 6px;
-  color: #fff;
+  color: var(--text-primary);
   font-size: 0.88rem;
   outline: none;
 }
 
 .cm-folder-create-input:focus {
   border-color: var(--accent-primary, #00d4ff);
+}
+
+.cm-bulk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  grid-auto-rows: max(215px, 55vh);
+  gap: 16px;
+}
+
+@media (max-width: 660px), (max-height: 580px) {
+  .category-manager-modal {
+    width: 100%;
+    max-height: 100%;
+  }
+  .category-manager-modal > :is(.category-manager-header, .category-manager-stats, .category-manager-actions,
+      .category-search, .category-list, .category-manager-footer),
+  .cm-folder-modal :is(.cm-folder-modal-header, .cm-folder-modal-body) {
+    padding: 10px 12px;
+  }
+  .category-manager-actions .divider-vertical { display: none; }
+  .category-manager-actions button { padding: 6px 8px; }
+  .category-manager-modal .category-manager-footer button { padding-inline: 8px; }
+}
+
+@container category-dialog (max-width: 550px) {
+  .category-manager-overlay .category-item {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+  }
+  .category-manager-overlay .category-checkbox {
+    flex-basis: 100%;
+  }
+  .category-actions-row, .cm-folder-header-left {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .category-actions-row .manage-channels-btn {
+    margin-inline: 0;
+    padding: 6px;
+  }
+  .category-manager-overlay .category-reorder { margin-inline-start: auto; }
 }
 
 /* ─── Theme-matched Scrollbars for Bulk Edit Categories in Folder ───────── */

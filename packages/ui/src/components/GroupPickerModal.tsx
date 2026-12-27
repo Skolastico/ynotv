@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from './common/DialogSurface';
 import { useLiveQuery } from '../hooks/useSqliteLiveQuery';
 import { db } from '../db';
 import type { CustomGroup } from '../db';
@@ -36,23 +37,17 @@ export function GroupPickerModal({
     'custom_groups'
   );
 
-  // Close on Escape
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   // Close on backdrop click
   function handleBackdrop(e: React.MouseEvent) {
     if (e.target === overlayRef.current) onClose();
   }
 
   const isEmpty = !groups || groups.length === 0;
+  const title = `${i18n.t('common:add')} ${i18n.t('widgets:customGroup')}`;
 
   return createPortal(
     <div ref={overlayRef} className="group-picker-backdrop" onClick={handleBackdrop}>
-      <div className="group-picker-modal">
+      <DialogSurface className="group-picker-modal" label={title} onDismiss={onClose}>
         {/* Header */}
         <div className="group-picker-header">
           <div className="group-picker-title">
@@ -62,13 +57,13 @@ export function GroupPickerModal({
               <rect x="14" y="14" width="7" height="7" />
               <rect x="3" y="14" width="7" height="7" />
             </svg>
-            Add Custom Group Widget
+            {title}
           </div>
           <button className="group-picker-close" onClick={onClose} aria-label={i18n.t('common:close')}>✕</button>
         </div>
 
         <p className="group-picker-desc">
-          Select a custom group to pin as an overlay widget. Its channels and live programs will appear next to the other widgets.
+          {i18n.t('live:groupPickerDescription', { defaultValue: 'Select a custom group to pin as an overlay widget. Its channels and live programs will appear next to the other widgets.' })}
         </p>
 
         {/* List */}
@@ -94,23 +89,25 @@ export function GroupPickerModal({
                       <rect x="14" y="14" width="7" height="7" />
                       <rect x="3" y="14" width="7" height="7" />
                     </svg>
-                    <span className="group-picker-item-name">{group.name}</span>
+                    <span className="group-picker-item-name" title={group.name}>{group.name}</span>
                     {isActive && <span className="group-picker-badge">{t('active')}</span>}
                   </div>
                   <div className="group-picker-item-actions">
                     {isActive ? (
                       <button
                         className="group-picker-btn group-picker-btn--remove"
+                        aria-label={`${i18n.t('common:remove')} ${group.name}`}
                         onClick={() => { onRemove(group.group_id); }}
                       >
-                        Remove
+                        {i18n.t('common:remove')}
                       </button>
                     ) : (
                       <button
                         className="group-picker-btn group-picker-btn--add"
+                        aria-label={`${i18n.t('common:add')} ${group.name}`}
                         onClick={() => { onAdd(group); onClose(); }}
                       >
-                        Add
+                        {i18n.t('common:add')}
                       </button>
                     )}
                   </div>
@@ -119,7 +116,7 @@ export function GroupPickerModal({
             })
           )}
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

@@ -69,6 +69,7 @@ export function HeroWidgetsPanel({
                 <button
                   className="widgets-panel-remove-btn"
                   onClick={(e) => { e.stopPropagation(); onRemoveSports(); }}
+                  aria-label={t('stopLiveSports')}
                   title={t('stopLiveSports')}
                 >
                   ✕
@@ -86,6 +87,7 @@ export function HeroWidgetsPanel({
                 <button
                   className="widgets-panel-remove-btn"
                   onClick={(e) => { e.stopPropagation(); onRemoveSportsLiveSidebar?.(); }}
+                  aria-label={t('stopSportsLiveSidebar', 'Remove Live Game Sidebar')}
                   title={t('stopSportsLiveSidebar', 'Remove Live Game Sidebar')}
                 >
                   ✕
@@ -104,6 +106,7 @@ export function HeroWidgetsPanel({
                 <button
                   className="widgets-panel-remove-btn"
                   onClick={(e) => { e.stopPropagation(); onRemoveRecent(); }}
+                  aria-label={t('stopRecentChannels')}
                   title={t('stopRecentChannels')}
                 >
                   ✕
@@ -121,6 +124,7 @@ export function HeroWidgetsPanel({
                 <button
                   className="widgets-panel-remove-btn"
                   onClick={(e) => { e.stopPropagation(); onRemoveFavorites(); }}
+                  aria-label={t('stopFavorites')}
                   title={t('stopFavorites')}
                 >
                   ✕
@@ -138,6 +142,7 @@ export function HeroWidgetsPanel({
                 <button
                   className="widgets-panel-remove-btn"
                   onClick={(e) => { e.stopPropagation(); onRemoveWhatsNext(); }}
+                  aria-label={t('stopWhatsNext')}
                   title={t('stopWhatsNext')}
                 >
                   ✕
@@ -157,7 +162,8 @@ export function HeroWidgetsPanel({
                   <button
                     className="widgets-panel-remove-btn"
                     onClick={(e) => { e.stopPropagation(); onRemoveCustomGroup(gid); }}
-                    title={t('stopCustomGroup')}
+                    aria-label={t('stopCustomGroup')}
+                  title={t('stopCustomGroup')}
                   >
                     ✕
                   </button>
@@ -172,63 +178,63 @@ export function HeroWidgetsPanel({
         <div className="widgets-panel-header">{t('addWidget')}</div>
         <div className="widgets-panel-list">
           {sportsWidget !== 'autohide' && (
-            <div className="widgets-panel-item click-item" onClick={onAddSportsAutohide}>
+            <button type="button" className="widgets-panel-item click-item" onClick={onAddSportsAutohide}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <circle cx="12" cy="12" r="10" />
                 <polyline points="12 6 12 12 16 14" />
               </svg>
               <span>{t('liveSportsAutohide')}</span>
-            </div>
+            </button>
           )}
           {sportsWidget !== 'persistent' && (
-            <div className="widgets-panel-item click-item" onClick={onAddSportsPersistent}>
+            <button type="button" className="widgets-panel-item click-item" onClick={onAddSportsPersistent}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <circle cx="12" cy="12" r="10" />
                 <polyline points="12 6 12 12 16 14" />
               </svg>
               <span>{t('liveSportsPersistent')}</span>
-            </div>
+            </button>
           )}
           {!sportsLiveSidebarWidget && onAddSportsLiveSidebar && (
-            <div className="widgets-panel-item click-item" onClick={onAddSportsLiveSidebar}>
+            <button type="button" className="widgets-panel-item click-item" onClick={onAddSportsLiveSidebar}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
               </svg>
               <span>{t('sportsLiveSidebar', 'Live Game Sidebar')}</span>
-            </div>
+            </button>
           )}
           {!recentWidget && (
-            <div className="widgets-panel-item click-item" onClick={onAddRecent10}>
+            <button type="button" className="widgets-panel-item click-item" onClick={onAddRecent10}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <polyline points="1 4 1 10 7 10" />
                 <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
               </svg>
               <span>{t('recentChannels', { count: 10 })}</span>
-            </div>
+            </button>
           )}
           {!favoritesWidget && (
-            <div className="widgets-panel-item click-item" onClick={onAddFavorites}>
+            <button type="button" className="widgets-panel-item click-item" onClick={onAddFavorites}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
               </svg>
               <span>{t('favorites')}</span>
-            </div>
+            </button>
           )}
           {!whatsNextWidget && (
-            <div className="widgets-panel-item click-item" onClick={onAddWhatsNext}>
+            <button type="button" className="widgets-panel-item click-item" onClick={onAddWhatsNext}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <polyline points="9 18 15 12 9 6" />
               </svg>
               <span>{t('whatsNext')}</span>
-            </div>
+            </button>
           )}
-          <div className="widgets-panel-item click-item" onClick={onAddCustomGroup}>
+          <button type="button" className="widgets-panel-item click-item" onClick={onAddCustomGroup}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" />
               <rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" />
             </svg>
             <span>{t('customGroupEllipsis')}</span>
-          </div>
+          </button>
         </div>
       </div>
     </div>

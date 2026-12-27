@@ -10,7 +10,8 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 8vh;
+  padding: max(38px, 8vh) 0 8px;
+  box-sizing: border-box;
   z-index: 1000;
   animation: subtitleFadeIn 0.15s ease;
 }
@@ -21,12 +22,15 @@
 }
 
 .subtitle-modal {
+  --sm-a-col-title-color: var(--text-secondary, #ccc);
+  container: subtitle-panel / inline-size;
+  box-sizing: border-box;
   background: var(--glass-modal-bg, var(--surface-color, #1e1e2e));
   border: var(--glass-modal-border, none);
   border-radius: var(--glass-modal-radius, 10px);
   width: 92%;
   max-width: 960px;
-  max-height: 72vh;
+  max-height: min(72vh, 100%);
   display: flex;
   flex-direction: column;
   backdrop-filter: var(--glass-modal-filter, none);
@@ -125,17 +129,21 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 12vh;
+  padding: max(38px, 12vh) 0 8px;
+  box-sizing: border-box;
   z-index: 1100;
 }
 
 .subtitle-diagnostics {
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--surface-color, #1e1e2e);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 10px;
   width: 92%;
   max-width: 760px;
-  max-height: 70vh;
+  max-height: min(70vh, 100%);
   display: flex;
   flex-direction: column;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
@@ -158,6 +166,7 @@
 
 .subtitle-diagnostics-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 10px 16px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
@@ -327,6 +336,8 @@
 
 .subtitle-col-title-bar {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   justify-content: space-between;
   align-items: center;
   padding: 10px 12px 6px;
@@ -607,6 +618,7 @@
 
 .subtitle-control-inputs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
 }
@@ -725,6 +737,70 @@
 
 .subtitle-back-btn:hover {
   text-decoration: underline;
+}
+
+.subtitle-modal-overlay :is(button, input, textarea):focus-visible,
+.subtitle-modal .subtitle-toggle-switch:has(input:focus-visible) {
+  outline: 2px solid var(--accent-primary, #00d4ff);
+  outline-offset: -2px;
+}
+
+[data-theme="light"] .subtitle-modal-overlay .subtitle-modal {
+  --glass-modal-bg: rgba(255, 255, 255, 0.94);
+}
+
+.subtitle-modal .subtitle-col-search .subtitle-col-title,
+.subtitle-modal .subtitle-col-search .subtitle-col-title > div {
+  box-sizing: border-box;
+  flex-wrap: wrap;
+}
+
+.subtitle-modal .subtitle-col-title button {
+  min-height: 24px;
+}
+
+.subtitle-modal .subtitle-header-search-error {
+  max-height: 12vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+/* Preserve the order of the four sections as their available widths shrink. */
+@container subtitle-panel (width < 840px) {
+  .subtitle-modal .subtitle-modal-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: clamp(146px, 24vh, 260px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .subtitle-modal-body .subtitle-col {
+    min-width: 0;
+    max-width: none;
+    border-bottom: 1px solid var(--border-color, rgba(255,255,255,0.12));
+  }
+  .subtitle-modal-body .subtitle-col-title-bar {
+    padding-block: 6px;
+  }
+}
+
+@container subtitle-panel (width < 480px) {
+  .subtitle-modal .subtitle-modal-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .subtitle-modal .subtitle-modal-header {
+    --sm-a-hdr-padding: 6px 10px;
+    padding: 6px 10px;
+    gap: 4px;
+  }
+  .subtitle-modal .subtitle-modal-header-top {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .subtitle-modal .subtitle-lang-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* ── Movie list ── */

@@ -243,6 +243,8 @@ use tauri::TitleBarStyle;
 
 // Platform-specific MPV modules
 mod mpv_core;
+#[cfg(windows)]
+mod tv_link;
 mod mpv_error_parse;
 #[cfg(target_os = "macos")]
 mod mpv_render_mac;
@@ -368,11 +370,11 @@ fn read_store_setting<R: Runtime>(app: &AppHandle<R>, key: &str) -> Option<serde
     use tauri_plugin_store::StoreExt;
 
     let store = app.store(".settings.dat").ok()?;
-    let nested = store.get("settings").and_then(|v| v.as_object().cloned());
-
-    if let Some(ref obj) = nested {
-        if let Some(v) = obj.get(key) {
-            return Some(v.clone());
+    // Store::get already returns an owned value. Avoid cloning the entire
+    // settings tree again for each player command.
+    if let Some(serde_json::Value::Object(mut settings)) = store.get("settings") {
+        if let Some(value) = settings.remove(key) {
+            return Some(value);
         }
     }
     store.get(key)
@@ -566,13 +568,13 @@ fn mpv_quality_profile_args_live(quality: &str) -> &'static [&'static str] {
 /// changes without an app restart. Both engines support runtime
 /// `set_property` for every flag in the profiles (the `quality` profile is
 /// passed pre-expanded via `mpv_quality_profile_args_live`).
-async fn apply_quality_profile_on_load<R: Runtime>(app: &AppHandle<R>, engine: PlayerEngine) {
+async fn apply_quality_profile_on_load<R: Runtime>(app: &AppHandle<R>, engine: PlayerEngine) -> String {
     let quality = read_store_setting(app, "mpvQuality")
         .and_then(|v| v.as_str().map(|s| s.to_string()))
         .unwrap_or_else(|| "balanced".to_string());
     let args = mpv_quality_profile_args_live(&quality);
     if args.is_empty() {
-        return;
+        return quality;
     }
     log::info!(
         "[MPV] Applying picture quality profile '{}' ({} propert(ies)) before load",
@@ -600,6 +602,7 @@ async fn apply_quality_profile_on_load<R: Runtime>(app: &AppHandle<R>, engine: P
             }
         }
     }
+    quality
 }
 
 pub(crate) async fn get_mpv_params_from_store<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
@@ -1311,7 +1314,9 @@ async fn init_mpv<R: Runtime>(app: AppHandle<R>, args: Vec<String>) -> Result<()
 }
 
 #[tauri::command]
-async fn mpv_load<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), String> {
+async fn mpv_load<R: Runtime>(app: AppHandle<R>, url: String, live: Option<bool>, user_agent: Option<String>) -> Result<(), String> {
+    #[cfg(not(target_os = "windows"))]
+    let _ = (live, user_agent);
     #[cfg(target_os = "macos")]
     {
         apply_quality_profile_on_load(&app, PlayerEngine::LibMpv).await;
@@ -1321,15 +1326,22 @@ async fn mpv_load<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), Stri
     #[cfg(target_os = "windows")]
     {
         let engine = get_player_engine(&app).await;
-        log::info!("[MPV] mpv_load engine selected: {:?}, url: {}", engine, url);
+        log::info!("[MPV] mpv_load engine selected: {:?}", engine);
         if engine == PlayerEngine::LibMpv {
             apply_quality_profile_on_load(&app, PlayerEngine::LibMpv).await;
+            if let Some(agent) = user_agent {
+                let _ = mpv_core::set_property(&app, "user-agent".into(), serde_json::json!(agent)).await;
+            }
             let _ = mpv_core::set_property(&app, "audio-delay".to_string(), serde_json::json!(0.0)).await;
             mpv_core::load_file(&app, url).await
         } else {
-            apply_quality_profile_on_load(&app, PlayerEngine::Sidecar).await;
-            let _ = mpv_windows::set_property(&app, "audio-delay".to_string(), serde_json::json!(0.0)).await;
-            mpv_windows::load_file(&app, url).await
+            let quality = apply_quality_profile_on_load(&app, PlayerEngine::Sidecar).await;
+            // A paused timeshift session must be able to keep reading up to
+            // its configured byte limit. Bound read-ahead only without it.
+            let live = live.unwrap_or(false);
+            let timeshift = !live || read_store_setting(&app, "timeshiftEnabled")
+                .and_then(|v| v.as_bool()).unwrap_or(true);
+            mpv_windows::load_file(&app, url, live, timeshift, user_agent, &quality).await
         }
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -5488,6 +5500,8 @@ pub fn run() {
         .manage(audio_capture::AudioCaptureState::new())
         .manage(std::sync::Arc::new(cast::CastManager::new()))
         .setup(|app| {
+            #[cfg(windows)]
+            tv_link::start(app.handle());
             app.manage(WindowStateTracker::default());
             app.manage(jellyfin_web::JellyfinEmbedState::default());
 
@@ -5779,6 +5793,10 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(windows)]
+            tv_link::tv_accounts,
+            #[cfg(windows)]
+            mpv_windows::mpv_timeshift_observation,
             // MPV commands
             init_mpv,
             mpv_load,

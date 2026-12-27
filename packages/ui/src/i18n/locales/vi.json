@@ -789,6 +789,7 @@
     "logoLockedHint": "Logo đã bị khóa — việc thay đổi khớp EPG, nguồn hoặc tự động khớp sẽ giữ nguyên logo này."
   },
   "live": {
+    "groupPickerDescription": "Chọn một nhóm để hiển thị các kênh và chương trình đang phát của nhóm đó bên cạnh các tiện ích khác.",
     "active": "Hoạt Động",
     "clickPlusToSelect": "Nhấp + để chọn một kênh",
     "current": "Hiện Tại",
@@ -3236,6 +3237,7 @@
       "disclaimer": "Tuyên bố miễn trừ: ynoTV là ứng dụng máy tính để bàn mã nguồn mở độc lập và không liên kết hoặc được Nuvio chứng thực. Thông tin đăng nhập của bạn chỉ được dùng để kết nối trực tiếp với máy chủ Nuvio để đồng bộ — ynoTV không bao giờ lưu trữ hoặc truyền chúng.",
       "syncedAt": "Đã đồng bộ: {{time}}",
       "profileNamePlaceholder": "Tên Hồ Sơ",
+      "profileColor": "Màu hồ sơ",
       "deleteProfileConfirm": "Bạn có chắc muốn xóa hồ sơ \"{{name}}\"? Thao tác này xóa mọi dữ liệu đã đồng bộ cho hồ sơ này.",
       "deleteProfileTooltip": "Xóa dữ liệu hồ sơ",
       "tmdbTokenPlaceholder": "eyJhbGciOiJIUzI1Ni...",
@@ -4079,6 +4081,21 @@
     "matches": "Trận Đấu",
     "searchEpgForTeam": "Tìm kiếm EPG cho {{home}} vs {{away}}",
     "searchEpgForQuery": "Tìm kiếm EPG cho {{query}}",
+    "alerts": {
+      "follow": "Theo dõi trận đấu",
+      "unfollow": "Bỏ theo dõi",
+      "following": "Trận đấu đang theo dõi",
+      "started": "Bắt đầu trận đấu",
+      "goal": "Bàn thắng",
+      "points": "Tỷ số mới",
+      "correction": "Điều chỉnh tỷ số",
+      "period": "Hiệp {{period}}",
+      "break": "Nghỉ giữa hiệp",
+      "resumed": "Trận đấu tiếp tục",
+      "finished": "Kết quả chung cuộc",
+      "postponed": "Đã hoãn",
+      "cancelled": "Đã hủy"
+    },
     "gameCardAria": "{{away}} vs {{home}}, {{status}}",
     "statusScheduled": "Đã Lên Lịch",
     "league": "Giải Đấu",

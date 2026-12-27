@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import i18n from '../i18n';
+import i18n, { translateNativeError } from '../i18n';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from './common/DialogSurface';
 import { useLiveQuery } from '../hooks/useSqliteLiveQuery';
 import { db, type PlaylistCategoryLink, type PlaylistIndividualChannel, type StoredChannel, type StoredCategory, type CategoryFolder } from '../db';
 import { buildSearchQueryClauses } from '../utils/searchNormalization';
@@ -436,25 +437,29 @@ function CategoryBlockCard({
               <input
                 ref={renameInputRef}
                 className="ple-rename-input"
+                aria-label={t('renameCategoryTooltip')}
                 value={renamingName}
                 onChange={e => setRenamingName(e.target.value)}
                 onBlur={handleSaveRename}
                 onKeyDown={e => {
-                  if (e.key === 'Enter') handleSaveRename();
-                  if (e.key === 'Escape') setIsRenaming(false);
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setIsRenaming(false);
+                  }
                 }}
               />
             </div>
           ) : (
             <div className="ple-block-title-row">
-              <span
+              <button
                 className="ple-block-title"
                 onClick={startRename}
                 onPointerDown={(e) => e.stopPropagation()}
                 title={t('renameCategoryTooltip')}
               >
                 <FolderIcon /> {block.name} <EditIcon />
-              </span>
+              </button>
               {block.type === 'link' && block.link.custom_name && block.link.source_id !== 'custom' && (
                 <span className="ple-original-title-hint">(orig: {block.link.category_id})</span>
               )}
@@ -843,6 +848,7 @@ export function PlaylistEditorModal({ playlistId, playlistName, onClose }: Playl
 
   // Playlist name editing
   const [currentName, setCurrentName] = useState(playlistName);
+  const [draftName, setDraftName] = useState(playlistName);
   const [isEditingName, setIsEditingName] = useState(false);
   const [isCustomPlaylist, setIsCustomPlaylist] = useState(false);
   const [sourceType, setSourceType] = useState<string | undefined>(undefined);
@@ -1127,9 +1133,15 @@ export function PlaylistEditorModal({ playlistId, playlistName, onClose }: Playl
 
   // Playlist name editing
   const handleSaveName = async () => {
-    const trimmed = currentName.trim();
-    if (trimmed && trimmed !== playlistName) {
-      await renamePlaylist(playlistId, trimmed);
+    const trimmed = draftName.trim();
+    if (trimmed && trimmed !== currentName) {
+      try {
+        await renamePlaylist(playlistId, trimmed);
+        setCurrentName(trimmed);
+      } catch (error) {
+        showError(t('rename'), translateNativeError(String(error)) || String(error));
+        return;
+      }
     }
     setIsEditingName(false);
   };
@@ -1341,8 +1353,8 @@ export function PlaylistEditorModal({ playlistId, playlistName, onClose }: Playl
   const visibleIndivCount = individualChannels.filter(c => showHidden || c.enabled !== false).length;
 
   return createPortal(
-    <div className="playlist-editor-backdrop" onClick={onClose}>
-      <div className="playlist-editor-modal" onClick={e => e.stopPropagation()}>
+    <div className="playlist-editor-backdrop" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <DialogSurface className="playlist-editor-modal" onDismiss={onClose} label={currentName}>
         {/* Header */}
         <div className="playlist-editor-header">
           <div className="ple-header-left">
@@ -1351,13 +1363,14 @@ export function PlaylistEditorModal({ playlistId, playlistName, onClose }: Playl
               <input
                 ref={nameInputRef}
                 className="ple-name-input"
-                value={currentName}
-                onChange={e => setCurrentName(e.target.value)}
+                aria-label={t('playlistNamePlaceholder')}
+                value={draftName}
+                onChange={e => setDraftName(e.target.value)}
                 onBlur={handleSaveName}
                 onKeyDown={e => {
-                  if (e.key === 'Enter') handleSaveName();
+                  if (e.key === 'Enter') e.currentTarget.blur();
                   if (e.key === 'Escape') {
-                    setCurrentName(playlistName);
+                    e.preventDefault();
                     setIsEditingName(false);
                   }
                 }}
@@ -1365,10 +1378,13 @@ export function PlaylistEditorModal({ playlistId, playlistName, onClose }: Playl
             ) : (
               <h2
                 className={`ple-name-title${!isCustomPlaylist ? ' readonly' : ''}`}
-                onClick={() => isCustomPlaylist && setIsEditingName(true)}
-                title={isCustomPlaylist ? t('clickToRename') : undefined}
               >
-                {currentName} {isCustomPlaylist && <EditIcon />}
+                {isCustomPlaylist ? (
+                  <button title={t('clickToRename')} onClick={() => {
+                    setDraftName(currentName);
+                    setIsEditingName(true);
+                  }}>{currentName} <EditIcon /></button>
+                ) : currentName}
               </h2>
             )}
           </div>
@@ -1379,7 +1395,7 @@ export function PlaylistEditorModal({ playlistId, playlistName, onClose }: Playl
                 checked={showHidden}
                 onChange={e => setShowHidden(e.target.checked)}
               />
-              Show Hidden
+              {i18n.t('vod:showHiddenItems')}
             </label>
             {sourceType !== 'stalker' && (
               <button className="ple-export-btn" onClick={handleExport}><ExportIcon />{t('exportM3u')}</button>
@@ -1399,11 +1415,12 @@ export function PlaylistEditorModal({ playlistId, playlistName, onClose }: Playl
                   type="text"
                   placeholder={t('searchPlaceholder')}
                   className="ple-search-input"
+                  aria-label={t('searchPlaceholder')}
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                 />
                 {searchQuery && (
-                  <button className="ple-search-clear" onClick={() => setSearchQuery('')}>✕</button>
+                  <button className="ple-search-clear" aria-label={i18n.t('common:clearSearch')} onClick={() => setSearchQuery('')}>✕</button>
                 )}
               </div>
             </div>
@@ -1525,7 +1542,7 @@ export function PlaylistEditorModal({ playlistId, playlistName, onClose }: Playl
 
                     return (
                       <div key={source.id} className={`ple-source-block${isExpanded ? ' expanded' : ''}`}>
-                        <button className="ple-source-header" onClick={() => handleToggleSource(source.id)}>
+                        <button className="ple-source-header" aria-expanded={isExpanded} onClick={() => handleToggleSource(source.id)}>
                           <span className="ple-chevron">{isExpanded ? '▼' : '▶'}</span>
                           {source.isCustomPlaylist ? <PlaylistIcon size={14} /> : <FolderIcon size={14} />}
                           <span className="ple-source-name" style={{ marginLeft: '6px' }}>{source.name}</span>
@@ -1551,6 +1568,7 @@ export function PlaylistEditorModal({ playlistId, playlistName, onClose }: Playl
                                     <div className="ple-cat-header">
                                       <button
                                         className="ple-cat-toggle"
+                                        aria-expanded={isCatExpanded}
                                         onClick={() => handleToggleCategory(source.id, cat.category_id)}
                                       >
                                         <span className="ple-chevron-small">{isCatExpanded ? '▼' : '▶'}</span>
@@ -1917,7 +1935,7 @@ export function PlaylistEditorModal({ playlistId, playlistName, onClose }: Playl
             </div>
           </div>
         </div>
-      </div>
+      </DialogSurface>
       <ModalComponent />
     </div>,
     document.body

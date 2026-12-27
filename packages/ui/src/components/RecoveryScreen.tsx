@@ -97,20 +97,25 @@ export function RecoveryScreen({ health, onContinue }: RecoveryScreenProps) {
       position: 'fixed',
       inset: 0,
       display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
+      alignItems: 'flex-start',
+      overflow: 'auto',
+      boxSizing: 'border-box',
       background: '#0b0e14',
       color: '#e8ecf3',
       fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
-      padding: '24px',
+      padding: 'clamp(10px, 3vw, 24px)',
     } as const,
     card: {
       width: '100%',
       maxWidth: '560px',
+      margin: 'auto',
+      boxSizing: 'border-box',
+      minWidth: 0,
+      overflowWrap: 'anywhere',
       background: '#11161f',
       border: '1px solid #232b3a',
       borderRadius: '12px',
-      padding: '28px',
+      padding: 'clamp(14px, 4vw, 28px)',
       display: 'flex',
       flexDirection: 'column',
       gap: '14px',
@@ -141,14 +146,14 @@ export function RecoveryScreen({ health, onContinue }: RecoveryScreenProps) {
     message: { color: '#34d399', fontSize: '13px' } as const,
     error: { color: '#f87171', fontSize: '13px', whiteSpace: 'pre-wrap' as const },
     action: { display: 'flex', flexDirection: 'column', gap: '4px' } as const,
-    actionHint: { fontSize: '12px', color: '#6b7280' } as const,
+    actionHint: { fontSize: '12px', color: '#9aa3b2' } as const,
   };
 
   return (
-    <div style={styles.wrapper}>
+    <div style={styles.wrapper} role="main" aria-label="Database recovery">
       <div style={styles.card}>
         <div style={{ fontSize: '22px', fontWeight: 600, letterSpacing: '1px', color: '#00d4ff' }}>ynoTV</div>
-        <div style={styles.title}>Database recovery</div>
+        <div style={styles.title} role="heading" aria-level={1}>Database recovery</div>
         <div style={styles.subtitle}>
           The app detected a problem with its database that can prevent it from starting normally.
           You can export a backup of your settings and data, rebuild the database, or restore a
@@ -213,8 +218,8 @@ export function RecoveryScreen({ health, onContinue }: RecoveryScreenProps) {
           </span>
         </div>
 
-        {message && <div style={styles.message}>{message}</div>}
-        {error && <div style={styles.error}>{error}</div>}
+        {message && <div role="status" style={styles.message}>{message}</div>}
+        {error && <div role="alert" style={styles.error}>{error}</div>}
 
         <div style={styles.action}>
           <button

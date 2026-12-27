@@ -1,6 +1,7 @@
 import { useState, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from '../common/DialogSurface';
 import type { LocalEntry } from '../../services/local-library/types';
 
 export function computeEpisodeContextMenuPosition(
@@ -51,7 +52,8 @@ export function EpisodeContextMenu({
   onFixMatch,
 }: EpisodeContextMenuProps) {
   const { t } = useTranslation('vod');
-  const menuRef = useRef<HTMLDivElement>(null);
+  const firstAction = useRef<HTMLButtonElement>(null);
+  const opener = useRef(typeof document !== 'undefined' ? document.activeElement : null);
   const [adjustedPos, setAdjustedPos] = useState(() => {
     const vpW = typeof window !== 'undefined' ? window.innerWidth : 1920;
     const vpH = typeof window !== 'undefined' ? window.innerHeight : 1080;
@@ -59,19 +61,23 @@ export function EpisodeContextMenu({
   });
 
   useLayoutEffect(() => {
-    if (menuRef.current) {
-      const menu = menuRef.current;
-      setAdjustedPos(
-        computeEpisodeContextMenuPosition(
-          x,
-          y,
-          menu.offsetWidth,
-          menu.offsetHeight,
-          window.innerWidth,
-          window.innerHeight,
-        ),
+    const menu = firstAction.current?.parentElement;
+    if (!menu) return;
+    const place = () => {
+      // The portal is outside the zoomed app. offsetWidth excludes the entry animation.
+      const position = computeEpisodeContextMenuPosition(
+        x, y, menu.offsetWidth, menu.offsetHeight, window.innerWidth, window.innerHeight,
       );
-    }
+      setAdjustedPos({ ...position, y: Math.max(40, position.y) });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(menu);
+    window.addEventListener('resize', place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', place);
+    };
   }, [x, y]);
 
   if (typeof document === 'undefined' || !document.body) {
@@ -89,15 +95,20 @@ export function EpisodeContextMenu({
           onClose();
         }}
       />
-      <div
-        ref={menuRef}
+      <DialogSurface
+        label={entry.title || entry.filename}
+        onDismiss={onClose}
         className="local-ctx-menu"
         style={{ left: adjustedPos.x, top: adjustedPos.y }}
       >
         <button
+          ref={firstAction}
+          data-dialog-initial-focus
           type="button"
           className="local-ctx-menu__item"
           onClick={() => {
+            // The editor opens in the same commit, so restore its actual launcher first.
+            if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
             onEdit(entry);
             onClose();
           }}
@@ -111,6 +122,7 @@ export function EpisodeContextMenu({
           type="button"
           className="local-ctx-menu__item"
           onClick={() => {
+            if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
             onClose();
             onFixMatch(entry);
           }}
@@ -120,7 +132,7 @@ export function EpisodeContextMenu({
           </svg>
           {t('fixMatch', 'Fix match')}
         </button>
-      </div>
+      </DialogSurface>
     </>,
     document.body,
   );

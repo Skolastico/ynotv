@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from './common/DialogSurface';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
 import { db, type StoredChannel, type StoredCategory } from '../db';
@@ -106,6 +107,7 @@ function SortableFailoverChannelItem({
         attributes,
         listeners,
         setNodeRef,
+        setActivatorNodeRef,
         transform,
         transition,
         isDragging,
@@ -123,8 +125,7 @@ function SortableFailoverChannelItem({
         <div
             ref={setNodeRef}
             style={style}
-            {...attributes}
-            {...listeners}
+            onPointerDown={event => listeners?.onPointerDown?.(event)}
             className={`group-channel-item${isDragging ? ' dragging' : ''}`}
         >
             {ch.stream_icon ? (
@@ -132,7 +133,8 @@ function SortableFailoverChannelItem({
             ) : (
                 <span className="cgm-ch-logo-placeholder"><TvSvg size={16} /></span>
             )}
-            <div className="cgm-ch-info">
+            <div className="cgm-ch-info" ref={setActivatorNodeRef} {...attributes}
+                onKeyDown={event => listeners?.onKeyDown?.(event)}>
                 <span className="cgm-ch-name">{ch.name}</span>
                 {displaySource && (
                     <span className="cgm-ch-source">{getChannelSourceCategory(ch)}</span>
@@ -243,7 +245,7 @@ function SearchResults({ query, groupChannelIds, onAdd, onRemove, enabledSourceI
                         {channels.map(ch => {
                             const inGroup = groupChannelIds.has(ch.stream_id);
                             return (
-                                <div key={ch.stream_id} className={`channel-node${inGroup ? ' in-group' : ''}`}
+                                <button key={ch.stream_id} aria-pressed={inGroup} className={`channel-node${inGroup ? ' in-group' : ''}`}
                                     onClick={() => inGroup ? onRemove(ch.stream_id) : onAdd(ch)}>
                                     <span className="cgm-check">{inGroup ? '✓' : '+'}</span>
                                     {ch.stream_icon ? (
@@ -252,7 +254,7 @@ function SearchResults({ query, groupChannelIds, onAdd, onRemove, enabledSourceI
                                         <TvSvg size={13} />
                                     )}
                                     <span className="channel-node-label">{ch.name}</span>
-                                </div>
+                                </button>
                             );
                         })}
                     </div>
@@ -330,11 +332,11 @@ function TreeView({
                 const isExpanded = expandedNodes[source.id];
                 return (
                     <div key={source.id} className="tree-node source-wrapper">
-                        <div className="tree-node-header source-node" onClick={() => toggleNode(source.id)}>
+                        <button className="tree-node-header source-node" aria-expanded={!!isExpanded} onClick={() => toggleNode(source.id)}>
                             <span className="node-icon">{isExpanded ? '▼' : '▶'}</span>
                             <span>{source.name}</span>
                             <span className="cgm-count">{t('failover.catsCount', { count: sourceCats.length })}</span>
-                        </div>
+                        </button>
                         {isExpanded && (
                             <div className="node-children">
                                 {sourceCats.map(cat => {
@@ -344,7 +346,7 @@ function TreeView({
                                     );
                                     return (
                                         <div key={cat.category_id} className="tree-node category-wrapper">
-                                            <div className="tree-node-header category-node"
+                                            <button className="tree-node-header category-node" aria-expanded={!!isCatExpanded}
                                                 onClick={() => {
                                                     toggleNode(cat.category_id);
                                                     if (!isCatExpanded) loadCategoryChannels(cat.category_id, source.id);
@@ -352,7 +354,7 @@ function TreeView({
                                                 <span className="node-icon">{isCatExpanded ? '▼' : '▶'}</span>
                                                 <span>{cat.category_name}</span>
                                                 {catChannels.length > 0 && <span className="cgm-count">{catChannels.length}</span>}
-                                            </div>
+                                            </button>
                                             {isCatExpanded && (
                                                 <div className="node-children">
                                                     {loadingNode === cat.category_id && catChannels.length === 0 && <div className="cgm-empty">{t('failover.loadingTree')}</div>}
@@ -360,7 +362,7 @@ function TreeView({
                                                     {catChannels.map(ch => {
                                                         const inGroup = groupChannelIds.has(ch.stream_id);
                                                         return (
-                                                            <div key={ch.stream_id} className={`channel-node${inGroup ? ' in-group' : ''}`}
+                                                            <button key={ch.stream_id} aria-pressed={inGroup} className={`channel-node${inGroup ? ' in-group' : ''}`}
                                                                 onClick={() => inGroup ? onRemove(ch.stream_id) : onAdd(ch)}>
                                                                 <span className="cgm-check">{inGroup ? '✓' : '+'}</span>
                                                                 {ch.stream_icon ? (
@@ -369,7 +371,7 @@ function TreeView({
                                                                     <TvSvg size={13} />
                                                                 )}
                                                                 <span className="channel-node-label">{ch.name}</span>
-                                                            </div>
+                                                            </button>
                                                         );
                                                     })}
                                                 </div>
@@ -414,6 +416,7 @@ export function FailoverGroupManager({ groupId, groupName, onClose }: FailoverGr
     const [renameValue, setRenameValue] = useState(groupName);
     const [currentName, setCurrentName] = useState(groupName);
     const renameInputRef = useRef<HTMLInputElement>(null);
+    const renameButtonRef = useRef<HTMLButtonElement>(null);
 
     const groupChannelIds = new Set(groupChannels.map(c => c.stream_id));
     const enabledSourceIdsKey = sourcesAndCategories
@@ -590,28 +593,40 @@ export function FailoverGroupManager({ groupId, groupName, onClose }: FailoverGr
             } catch (e) { console.error('Failed to rename:', e); }
         }
         setIsRenaming(false);
+        if (document.activeElement === document.body || document.activeElement === renameInputRef.current) {
+            requestAnimationFrame(() => { if (document.activeElement === document.body) renameButtonRef.current?.focus(); });
+        }
     };
 
     const handleRenameKey = (e: React.KeyboardEvent) => {
-        if (e.key === 'Enter') commitRename();
-        if (e.key === 'Escape') setIsRenaming(false);
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            renameInputRef.current?.blur();
+        }
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            setIsRenaming(false);
+            requestAnimationFrame(() => renameButtonRef.current?.focus());
+        }
     };
 
     return createPortal(
-        <div className="custom-group-manager-overlay" onClick={onClose}>
-            <div className="custom-group-manager-modal" onClick={e => e.stopPropagation()}>
+        <div className="custom-group-manager-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+            <DialogSurface className="custom-group-manager-modal" label={currentName} onDismiss={onClose}>
 
                 <div className="custom-group-manager-header">
                     {isRenaming ? (
                         <div className="cgm-rename-row">
-                            <input ref={renameInputRef} className="cgm-rename-input" value={renameValue}
+                            <input ref={renameInputRef} className="cgm-rename-input" aria-label={t('failover.renameGroup')} value={renameValue}
                                 onChange={e => setRenameValue(e.target.value)} onKeyDown={handleRenameKey} onBlur={commitRename} autoFocus />
-                            <button className="cgm-rename-ok" onClick={commitRename}><CheckSvg size={14} /></button>
+                            <button className="cgm-rename-ok" aria-label={i18n.t('common:save')}
+                                onMouseDown={e => e.preventDefault()} onClick={commitRename}><CheckSvg size={14} /></button>
                         </div>
                     ) : (
                         <div className="cgm-title-row">
                             <h2>{currentName}</h2>
-                            <button className="cgm-rename-btn" onClick={startRename} title={t('failover.renameGroup')}>
+                            <button ref={renameButtonRef} className="cgm-rename-btn" onClick={startRename} title={t('failover.renameGroup')}>
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                                     <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
                                     <path d="m15 5 4 4" />
@@ -768,7 +783,7 @@ export function FailoverGroupManager({ groupId, groupName, onClose }: FailoverGr
                     {/* Right Pane: Source/Category Tree Selector */}
                     <div className="source-selector-pane">
                         <div className="search-bar">
-                            <input type="text" placeholder={t('failover.searchPlaceholder')} value={searchQuery}
+                            <input type="text" aria-label={t('failover.searchPlaceholder')} placeholder={t('failover.searchPlaceholder')} value={searchQuery}
                                 onChange={e => setSearchQuery(e.target.value)} autoComplete="off" />
                         </div>
                         <div className="selector-content">
@@ -881,7 +896,7 @@ export function FailoverGroupManager({ groupId, groupName, onClose }: FailoverGr
                     <button className="close-done-btn" onClick={onClose}>{i18n.t('common:done')}</button>
                 </div>
 
-            </div>
+            </DialogSurface>
         </div>,
         document.body
     );

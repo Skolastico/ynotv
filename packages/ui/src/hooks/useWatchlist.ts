@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { WatchlistItem } from '../db';
-import { db, getWatchlist } from '../db';
+import { clearExpiredWatchlist, db, getWatchlist } from '../db';
 import type { WatchlistNotificationItem } from '../components/WatchlistNotification';
 import type { StoredChannel } from '../db';
 import { useEnabledSources } from './useChannels';
@@ -55,17 +55,14 @@ export function useWatchlist(options: UseWatchlistOptions = {}): WatchlistState 
   // Background timer for watchlist reminders and autoswitch
   useEffect(() => {
     const checkWatchlist = async () => {
-      // Clear expired items first
-      const { clearExpiredWatchlist } = await import('../db');
-      await clearExpiredWatchlist();
-
       const now = Date.now();
+      // One read per tick. Don't take the SQLite write lock for empty or
+      // future-only watchlists. Cleanup deletes all expired rows at once.
       const items = await getWatchlist();
-      const filtered = enabledSourceIds
-        ? items.filter(item => enabledSourceIds.has(item.source_id))
-        : items;
+      if (items.some(item => item.end_time < now)) await clearExpiredWatchlist(now);
 
-      for (const item of filtered) {
+      for (const item of items) {
+        if (item.end_time < now || (enabledSourceIds && !enabledSourceIds.has(item.source_id))) continue;
         const startTime = item.start_time;
         const reminderTime = startTime - (item.reminder_minutes * 60 * 1000);
 

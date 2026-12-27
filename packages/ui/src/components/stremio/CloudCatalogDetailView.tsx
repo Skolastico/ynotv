@@ -190,7 +190,7 @@ export function CloudCatalogDetailView({ cloudCatalogKey, onItemClick, onBack }:
 
   return (
     <div className="stremio-catalog-detail-view">
-      <div style={{ padding: '24px' }}>
+      <div className="stremio-discover-content">
         <div className="stremio-discover-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
             <button
@@ -210,6 +210,7 @@ export function CloudCatalogDetailView({ cloudCatalogKey, onItemClick, onBack }:
             {/* First dropdown: Type/Provider selector */}
             <select
               className="stremio-discover-select"
+              aria-label={i18n.t('nuvio:type')}
               value={currentType}
               onChange={(e) => handleTypeChange(e.target.value)}
             >
@@ -223,6 +224,7 @@ export function CloudCatalogDetailView({ cloudCatalogKey, onItemClick, onBack }:
             {/* Second dropdown: Catalog selector */}
             <select
               className="stremio-discover-select"
+              aria-label={i18n.t('nuvio:catalog')}
               value={selectedKey}
               onChange={(e) => handleCatalogChange(e.target.value)}
             >
@@ -236,16 +238,18 @@ export function CloudCatalogDetailView({ cloudCatalogKey, onItemClick, onBack }:
             <div className="stremio-row-nav" style={{ marginLeft: '8px' }}>
               <button
                 className="stremio-row-nav-btn"
+                aria-label={i18n.t('vod:prev')}
                 onClick={handlePrevPage}
                 disabled={page <= 1}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 18l-6-6 6-6" /></svg>
               </button>
-              <span style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.35)', margin: '0 8px', display: 'flex', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', margin: '0 8px', display: 'flex', alignItems: 'center' }}>
                 {page}
               </span>
               <button
                 className="stremio-row-nav-btn"
+                aria-label={i18n.t('vod:next')}
                 onClick={handleNextPage}
                 disabled={!hasMore}
               >
@@ -263,7 +267,9 @@ export function CloudCatalogDetailView({ cloudCatalogKey, onItemClick, onBack }:
           <>
             <div className="stremio-meta-grid">
               {items.map((item, idx) => (
-                <div
+                <button
+                  type="button"
+                  aria-label={item.name}
                   key={`${item.id}-${idx}`}
                   className="stremio-meta-card"
                   onMouseEnter={(e) => onCardMouseEnter(item, e.currentTarget, e)}
@@ -286,7 +292,7 @@ export function CloudCatalogDetailView({ cloudCatalogKey, onItemClick, onBack }:
                     <div className="stremio-meta-card-title">{item.name}</div>
                     {item.imdbRating && <div className="stremio-meta-card-rating">★ {item.imdbRating}</div>}
                   </div>
-                </div>
+                </button>
               ))}
             </div>
             <div className="stremio-loading-text" style={{ padding: '20px 0', textAlign: 'center' }}>

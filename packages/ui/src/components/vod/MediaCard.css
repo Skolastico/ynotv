@@ -101,7 +101,7 @@
 }
 
 .media-card:hover .media-card__overlay,
-.media-card:focus-visible .media-card__overlay {
+.media-card:focus-within .media-card__overlay {
   opacity: 1;
 }
 
@@ -118,6 +118,8 @@
 }
 
 .media-card__play-icon--playable {
+  border: none;
+  padding: 0;
   cursor: pointer;
   pointer-events: auto;
   transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
@@ -190,7 +192,7 @@
 }
 
 .media-card:hover .media-card__remove-btn,
-.media-card:focus-visible .media-card__remove-btn {
+.media-card:focus-within .media-card__remove-btn {
   opacity: 1;
 }
 
@@ -225,8 +227,12 @@
   backdrop-filter: blur(4px);
 }
 
+.media-card__remove-btn + .media-card__fav-btn {
+  top: 38px;
+}
+
 .media-card:hover .media-card__fav-btn:not(.favorited),
-.media-card:focus-visible .media-card__fav-btn:not(.favorited) {
+.media-card:focus-within .media-card__fav-btn:not(.favorited) {
   opacity: 1;
 }
 
@@ -429,6 +435,12 @@
 
 /* Move source badge left when hover buttons (remove/fav) appear */
 .media-card:hover .media-card__source-badge--right,
-.media-card:focus-visible .media-card__source-badge--right {
+.media-card:focus-within .media-card__source-badge--right {
   right: 34px;
+}
+
+.media-card button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+  opacity: 1;
 }

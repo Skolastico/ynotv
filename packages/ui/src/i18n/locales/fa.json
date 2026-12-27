@@ -1504,6 +1504,7 @@
       "disclaimer": "سلب مسئولیت: ynoTV یک کلاینت دسکتاپ متن‌باز مستقل است و با Nuvio ارتباطی ندارد و توسط آن تأیید نمی‌شود. اطلاعات ورود شما فقط برای اتصال مستقیم به سرورهای Nuvio برای همگام‌سازی استفاده می‌شود — ynoTV آن‌ها را هرگز ذخیره یا ارسال نمی‌کند.",
       "syncedAt": "همگام‌سازی‌شده: {{time}}",
       "profileNamePlaceholder": "نام پروفایل",
+      "profileColor": "رنگ نمایه",
       "deleteProfileConfirm": "آیا مطمئن هستید که می‌خواهید پروفایل «{{name}}» را حذف کنید؟ این کار همه داده‌های همگام‌سازی‌شده این پروفایل را حذف می‌کند.",
       "deleteProfileTooltip": "حذف داده‌های پروفایل",
       "tmdbTokenPlaceholder": "eyJhbGciOiJIUzI1Ni...",
@@ -2921,6 +2922,21 @@
     "matches": "بازی‌ها",
     "searchEpgForTeam": "جستجوی EPG برای {{home}} در برابر {{away}}",
     "searchEpgForQuery": "جستجوی EPG برای {{query}}",
+    "alerts": {
+      "follow": "دنبال کردن بازی",
+      "unfollow": "لغو پیگیری",
+      "following": "بازی‌های دنبال‌شده",
+      "started": "شروع بازی",
+      "goal": "گل",
+      "points": "تغییر نتیجه",
+      "correction": "اصلاح نتیجه",
+      "period": "دوره {{period}}",
+      "break": "استراحت",
+      "resumed": "ادامه بازی",
+      "finished": "نتیجه نهایی",
+      "postponed": "به تعویق افتاد",
+      "cancelled": "لغو شد"
+    },
     "gameCardAria": "{{away}} در برابر {{home}}، {{status}}",
     "statusScheduled": "برنامه‌ریزی‌شده",
     "league": "لیگ",
@@ -3914,6 +3930,7 @@
     "logoLockedHint": "لوگو قفل شده است — تغییر تطابق، منبع یا تطابق خودکار EPG این لوگو را حفظ خواهد کرد."
   },
   "live": {
+    "groupPickerDescription": "گروهی را انتخاب کنید تا کانال‌ها و برنامه‌های در حال پخش آن در کنار سایر ابزارک‌ها نمایش داده شوند.",
     "active": "فعال",
     "clickPlusToSelect": "برای انتخاب کانال روی + کلیک کنید",
     "current": "فعلی",

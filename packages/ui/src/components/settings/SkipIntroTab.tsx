@@ -36,6 +36,7 @@ export function SkipIntroTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:playback.autoSkip')}
                 type="checkbox"
                 checked={skipIntroAutoSkip}
                 onChange={(e) => onSkipIntroAutoSkipChange(e.target.checked)}
@@ -52,6 +53,7 @@ export function SkipIntroTab({
               </span>
             </div>
             <input
+              aria-label={i18n.t('settings:playback.buttonDuration')}
               type="number"
               min={3}
               max={30}

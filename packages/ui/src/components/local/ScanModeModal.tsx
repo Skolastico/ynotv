@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from '../common/DialogSurface';
 
 export type ScanMode = 'nfo' | 'tmdb';
 
@@ -20,21 +21,24 @@ export const ScanModeModal = memo(function ScanModeModal({
 
   if (!isOpen) return null;
 
+  const dialogTitle = t('scanModeTitle', 'NFO files found');
+
   return (
-    <div className="local-modal-overlay" onClick={onClose}>
-      <div
+    <div className="local-modal-overlay" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <DialogSurface
+        label={dialogTitle}
+        onDismiss={onClose}
         className="local-modal-content"
         style={{ maxWidth: '480px' }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="local-modal-header">
           <div>
-            <h3 className="local-modal-title">{t('scanModeTitle', 'NFO files found')}</h3>
+            <h3 className="local-modal-title">{dialogTitle}</h3>
             <p className="local-modal-subtitle">
               {t('scanModeSubtitle', 'We found {count} .nfo metadata files in this folder. How would you like to import them?', { count: nfoCount })}
             </p>
           </div>
-          <button type="button" className="local-modal-close" onClick={onClose}>
+          <button type="button" className="local-modal-close" onClick={onClose} aria-label={t('common:close', 'Close')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -89,7 +93,7 @@ export const ScanModeModal = memo(function ScanModeModal({
             </span>
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 });

@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useRef, memo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from '../common/DialogSurface';
 import { VirtualList } from '../common/VirtualList';
 import type { LocalGroup } from '../../services/local-library/types';
 import { reviewGroupIds, reviewGroupKey } from '../../services/local-library/review-groups';
@@ -176,24 +177,27 @@ export const ReviewUnmatchedModal = memo(function ReviewUnmatchedModal({
     onMatch(selected);
   };
 
+  const dialogTitle = t('reviewUnmatchedTitle', 'Review unmatched items');
+
   return (
     // No overlay-click-to-close: dismissing the review list mid-way would
     // discard the user's place, and mis-clicks are common around modals.
     <div className="local-modal-overlay">
-      <div
+      <DialogSurface
+        label={dialogTitle}
+        onDismiss={onClose}
         className="local-modal-content local-modal-content--review"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="local-modal-header">
           <div>
             <h3 className="local-modal-title">
-              {t('reviewUnmatchedTitle', 'Review unmatched items')}
+              {dialogTitle}
             </h3>
             <p className="local-modal-subtitle">
               {t('reviewUnmatchedSubtitle', 'One row per series or movie — match it, or remove it from your library.')}
             </p>
           </div>
-          <button type="button" className="local-modal-close" onClick={onClose}>
+          <button type="button" className="local-modal-close" onClick={onClose} aria-label={t('common:close', 'Close')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -208,6 +212,7 @@ export const ReviewUnmatchedModal = memo(function ReviewUnmatchedModal({
               type="text"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
+              aria-label={t('filterFiles', 'Filter by title or folder...')}
               placeholder={t('filterFiles', 'Filter by title or folder...')}
               className="local-toolbar__search-input"
               style={{ height: '38px', borderRadius: '10px', paddingLeft: '36px' }}
@@ -279,13 +284,15 @@ export const ReviewUnmatchedModal = memo(function ReviewUnmatchedModal({
                     className={`local-batch-row${checked ? ' selected' : ''}`}
                     onClick={() => toggle(key)}
                   >
-                    <span className={`local-batch-checkbox${checked ? ' checked' : ''}`}>
+                    <button type="button" role="checkbox" aria-checked={checked}
+                      aria-label={title || (isMovie ? g.entry.filename : g.head.filename)}
+                      className={`local-batch-checkbox${checked ? ' checked' : ''}`}>
                       {checked && (
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                           <polyline points="20 6 9 17 4 12" />
                         </svg>
                       )}
-                    </span>
+                    </button>
                     <div className="local-batch-row__info">
                       <span className="local-batch-row__title" title={title}>
                         {title || (isMovie ? g.entry.filename : g.head.filename)}
@@ -354,7 +361,7 @@ export const ReviewUnmatchedModal = memo(function ReviewUnmatchedModal({
           <button
             type="button"
             className="local-btn local-btn--secondary"
-            style={{ color: '#ef4444' }}
+            style={{ color: 'var(--status-danger-text)' }}
             onClick={removeSelected}
             disabled={selectedKeys.size === 0}
           >
@@ -381,7 +388,7 @@ export const ReviewUnmatchedModal = memo(function ReviewUnmatchedModal({
             {t('common:cancel', 'Cancel')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 });

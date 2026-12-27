@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, useImperativeHandle, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import type { InstalledAddon, StremioMetaPreview, StremioMeta } from '../../types/stremio';
@@ -33,7 +33,15 @@ import { StremioHeroBanner } from './StremioHeroBanner';
 import { useStremioHover } from '../../contexts/StremioHoverContext';
 import './StremioHome.css';
 
+export interface StremioHomeNavigation {
+  showHome: () => void;
+  discover: () => void;
+  hasSelection: boolean;
+}
+
 interface StremioHomeProps {
+  navigation: Ref<StremioHomeNavigation>;
+  onOpenAddonManager: () => void;
   addons: InstalledAddon[];
   onItemClick: (meta: StremioMeta) => void;
 }
@@ -57,7 +65,7 @@ function addonHasResource(addon: InstalledAddon, resource: string): boolean {
   });
 }
 
-export function StremioHome({ addons, onItemClick }: StremioHomeProps) {
+export function StremioHome({ addons, onItemClick, onOpenAddonManager, navigation }: StremioHomeProps) {
   useTranslation();
   const searchQuery = useStremioSearchQuery();
   const view = useStremioView();
@@ -421,6 +429,36 @@ export function StremioHome({ addons, onItemClick }: StremioHomeProps) {
     return null;
   }, [addons, selectedAddonId, selectedCatalogId, selectedCatalogType]);
 
+  // Use the same visible rows for Discover, Home and keyboard/mouse Back.
+  useImperativeHandle(navigation, () => ({
+    hasSelection: Boolean(selectedService || selectedCatalogItems || selectedCloudCatalogKey),
+    showHome() {
+      setSelectedService(null);
+      setSelectedAddonId(null);
+      setSelectedCatalogId(null);
+      setSelectedCatalogType(null);
+      setSelectedCloudCatalogKey(null);
+      setView('home');
+    },
+    discover() {
+      if (!selectedCatalogItems && !selectedCloudCatalogKey) {
+        const first = renderedRows[0];
+        if (first) {
+          setSelectedAddonId(first.addon.id);
+          setSelectedCatalogId(first.catalog.id);
+          setSelectedCatalogType(first.catalog.type);
+        } else if (cloudCatalogRows[0]) {
+          setSelectedCloudCatalogKey(cloudCatalogRows[0].key);
+        } else {
+          onOpenAddonManager();
+          return;
+        }
+      }
+      setSelectedService(null);
+      setView('home');
+    },
+  }));
+
   // Save/restore main scrollbar vertical position for the Stremio Home page
   useEffect(() => {
     const isHomeActive = !selectedService && !selectedCatalogItems && !selectedCloudCatalogKey && view === 'home';
@@ -502,7 +540,9 @@ export function StremioHome({ addons, onItemClick }: StremioHomeProps) {
                     <div className="stremio-search-expanded">
                       <div className="stremio-search-expanded-grid">
                         {row.items.map((item) => (
-                          <div
+                          <button
+                            type="button"
+                            aria-label={item.name}
                             key={`${row.id}:${item.type}:${item.id}`}
                             className="stremio-meta-card"
                             onMouseEnter={(e) => onCardMouseEnter(item, e.currentTarget, e)}
@@ -525,7 +565,7 @@ export function StremioHome({ addons, onItemClick }: StremioHomeProps) {
                               <div className="stremio-meta-card-title">{item.name}</div>
                               {item.imdbRating && <div className="stremio-meta-card-rating">★ {item.imdbRating}</div>}
                             </div>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -596,26 +636,29 @@ export function StremioHome({ addons, onItemClick }: StremioHomeProps) {
 
   return (
     <div className="stremio-home">
-      <div className="stremio-catalog-filter">
-        <svg className="stremio-catalog-filter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <circle cx="11" cy="11" r="8" />
-          <path d="m21 21-4.3-4.3" />
-        </svg>
-        <input
-          className="stremio-catalog-filter-input"
-          type="text"
-          placeholder={i18n.t('stremio:filterCatalogs')}
-          value={catalogFilter}
-          onChange={(e) => setCatalogFilter(e.target.value)}
-        />
-        {catalogFilter && (
-          <button className="stremio-catalog-filter-clear" onClick={() => setCatalogFilter('')}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
-          </button>
-        )}
-      </div>
+      {(renderedRows.length > 0 || cloudCatalogRows.length > 0 || catalogFilter) && (
+        <div className="stremio-catalog-filter">
+          <svg className="stremio-catalog-filter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.3-4.3" />
+          </svg>
+          <input
+            className="stremio-catalog-filter-input"
+            type="text"
+            aria-label={i18n.t('stremio:filterCatalogs')}
+            placeholder={i18n.t('stremio:filterCatalogs')}
+            value={catalogFilter}
+            onChange={(e) => setCatalogFilter(e.target.value)}
+          />
+          {catalogFilter && (
+            <button className="stremio-catalog-filter-clear" aria-label={i18n.t('common:clearSearch')} onClick={() => setCatalogFilter('')}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M18 6L6 18M6 6l12 12" />
+              </svg>
+            </button>
+          )}
+        </div>
+      )}
 
       <StremioHeroBanner
         addons={addons}
@@ -636,6 +679,7 @@ export function StremioHome({ addons, onItemClick }: StremioHomeProps) {
               <div className="stremio-row-nav">
                 <button
                   className="stremio-row-nav-btn"
+                  aria-label={i18n.t('vod:scrollLeft')}
                   onClick={() => scrollService('left')}
                   disabled={!canScrollServiceLeft}
                 >
@@ -645,6 +689,7 @@ export function StremioHome({ addons, onItemClick }: StremioHomeProps) {
                 </button>
                 <button
                   className="stremio-row-nav-btn"
+                  aria-label={i18n.t('vod:scrollRight')}
                   onClick={() => scrollService('right')}
                   disabled={!canScrollServiceRight}
                 >
@@ -726,7 +771,14 @@ export function StremioHome({ addons, onItemClick }: StremioHomeProps) {
 
         {filteredRows.length === 0 && filteredCloudRows.length === 0 && (
           <div className="stremio-loading-text">
-            {catalogFilter.trim() ? i18n.t('stremio:noCatalogsMatch') : i18n.t('stremio:noCatalogsAvailable')}
+            <div>{catalogFilter.trim() ? i18n.t('stremio:noCatalogsMatch') : i18n.t('stremio:noCatalogsAvailable')}</div>
+            <button
+              type="button"
+              className="stremio-row-see-all-btn"
+              onClick={catalogFilter.trim() ? () => setCatalogFilter('') : onOpenAddonManager}
+            >
+              {catalogFilter.trim() ? i18n.t('common:clearSearch') : i18n.t('stremio:manageAddons')}
+            </button>
           </div>
         )}
 
@@ -748,6 +800,7 @@ export function StremioHome({ addons, onItemClick }: StremioHomeProps) {
 
       <button
         className={`stremio-scroll-top ${showScrollTop ? 'visible' : ''}`}
+        disabled={!showScrollTop}
         onClick={scrollToTop}
         aria-label={i18n.t('stremio:scrollToTop')}
       >

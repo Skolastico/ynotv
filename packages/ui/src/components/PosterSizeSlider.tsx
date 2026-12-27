@@ -67,8 +67,8 @@ export const PosterSizeSlider = memo(function PosterSizeSlider({ value, onChange
         title={t('posterSizeSmaller')}
         type="button"
       >
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          <rect x="2" y="2" width="20" height="20" rx="2" />
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+          <path d="M4 12h16" />
         </svg>
       </button>
       <div className="poster-size-slider__track">
@@ -100,8 +100,8 @@ export const PosterSizeSlider = memo(function PosterSizeSlider({ value, onChange
         title={t('posterSizeLarger')}
         type="button"
       >
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          <rect x="2" y="2" width="20" height="20" rx="2" />
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+          <path d="M4 12h16M12 4v16" />
         </svg>
       </button>
     </div>

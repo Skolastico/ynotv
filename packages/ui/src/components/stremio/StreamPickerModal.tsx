@@ -1,3 +1,4 @@
+import { CatalogDialog } from '../common/CatalogDialog';
 import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
@@ -140,86 +141,84 @@ export function StreamPickerModal({
   };
 
   return (
-    <div className="stremio-picker-overlay" onClick={onClose}>
-      <div className="stremio-picker-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="stremio-picker-header">
-          <h3 className="stremio-picker-title">{i18n.t('stremio:pickAStream')}</h3>
-          <button className="stremio-picker-close" onClick={onClose}>✕</button>
-        </div>
+    <CatalogDialog className="stremio-picker-modal" label={i18n.t('stremio:pickAStream')} onDismiss={onClose}>
+      <div className="stremio-picker-header">
+        <h3 className="stremio-picker-title">{i18n.t('stremio:pickAStream')}</h3>
+        <button className="stremio-picker-close" aria-label={i18n.t('common:close')} onClick={onClose}>✕</button>
+      </div>
 
-        <div className="stremio-picker-body">
-          {directStreams.length > 0 && (
-            <div className="stremio-picker-section">
-              <h4 className="stremio-picker-section-title">{i18n.t('stremio:directStreams')}</h4>
-              {directStreams.map((s, i) => {
-                const name = s.name || '';
-                const desc = s.description || s.title || '';
-                const displayName = name || desc || `${i18n.t('stremio:streamNum', { num: i + 1 })}`;
-                const displayDesc = name ? desc : '';
-                return (
-                  <div key={`direct-${i}`} className="stremio-picker-item-row">
-                    <button className="stremio-picker-item" onClick={() => onSelect(s)}>
-                      {streamBadgePlacement === 'top' && renderItemBadges(s)}
-                      <div className="stremio-picker-item-name">{displayName}</div>
-                      {streamBadgePlacement === 'bottom' && renderItemBadges(s)}
-                      {displayDesc && <div className="stremio-picker-item-desc">{displayDesc}</div>}
-                      <div className="stremio-picker-item-source">{s.addonName}</div>
-                    </button>
-                    {s.url && !s.url.startsWith('magnet:') && !s.url.startsWith('infoHash:') && (
-                      <button
-                        className={`stremio-picker-item-download ${downloadingUrl === s.url ? 'downloading' : ''}`}
-                        onClick={(e) => handleDownloadStream(s, e)}
-                        disabled={downloadingUrl === s.url}
-                        title={i18n.t('stremio:downloadStream')}
-                      >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          {downloadingUrl === s.url ? (
-                            <circle cx="12" cy="12" r="10" strokeDasharray="31.4" strokeDashoffset="10" style={{ transformOrigin: 'center', animation: 'spin 1.5s linear infinite' }} />
-                          ) : (
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3" strokeLinecap="round" strokeLinejoin="round" />
-                          )}
-                        </svg>
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {torrentStreams.length > 0 && (
-            <div className="stremio-picker-section">
-              <h4 className="stremio-picker-section-title">
-                {i18n.t('stremio:torrentStreams', { count: torrentStreams.length })}
-                <span className="stremio-picker-section-sub">{i18n.t('stremio:resolvedViaDebrid')}</span>
-              </h4>
-              {torrentStreams.map((s, i) => {
-                const name = s.name || '';
-                const desc = s.description || s.title || '';
-                const displayName = name || desc || `${i18n.t('stremio:torrentNum', { num: i + 1 })}`;
-                const displayDesc = name ? desc : '';
-                return (
-                  <button key={`torrent-${i}`} className="stremio-picker-item" onClick={() => onSelect(s)}>
+      <div className="stremio-picker-body">
+        {directStreams.length > 0 && (
+          <div className="stremio-picker-section">
+            <h4 className="stremio-picker-section-title">{i18n.t('stremio:directStreams')}</h4>
+            {directStreams.map((s, i) => {
+              const name = s.name || '';
+              const desc = s.description || s.title || '';
+              const displayName = name || desc || `${i18n.t('stremio:streamNum', { num: i + 1 })}`;
+              const displayDesc = name ? desc : '';
+              return (
+                <div key={`direct-${i}`} className="stremio-picker-item-row">
+                  <button className="stremio-picker-item" onClick={() => onSelect(s)}>
                     {streamBadgePlacement === 'top' && renderItemBadges(s)}
                     <div className="stremio-picker-item-name">{displayName}</div>
                     {streamBadgePlacement === 'bottom' && renderItemBadges(s)}
                     {displayDesc && <div className="stremio-picker-item-desc">{displayDesc}</div>}
-                    <div className="stremio-picker-item-hash">
-                      infoHash: {s.infoHash?.substring(0, 16)}...
-                      {s.fileIdx !== undefined && ` | fileIdx: ${s.fileIdx}`}
-                    </div>
                     <div className="stremio-picker-item-source">{s.addonName}</div>
                   </button>
-                );
-              })}
-            </div>
-          )}
+                  {s.url && !s.url.startsWith('magnet:') && !s.url.startsWith('infoHash:') && (
+                    <button
+                      className={`stremio-picker-item-download ${downloadingUrl === s.url ? 'downloading' : ''}`}
+                      onClick={(e) => handleDownloadStream(s, e)}
+                      disabled={downloadingUrl === s.url}
+                      title={i18n.t('stremio:downloadStream')}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        {downloadingUrl === s.url ? (
+                          <circle cx="12" cy="12" r="10" strokeDasharray="31.4" strokeDashoffset="10" style={{ transformOrigin: 'center', animation: 'spin 1.5s linear infinite' }} />
+                        ) : (
+                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3" strokeLinecap="round" strokeLinejoin="round" />
+                        )}
+                      </svg>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
 
-          {streams.length === 0 && (
-            <div className="stremio-picker-empty">{i18n.t('stremio:noStreamsAvailable')}</div>
-          )}
-        </div>
+        {torrentStreams.length > 0 && (
+          <div className="stremio-picker-section">
+            <h4 className="stremio-picker-section-title">
+              {i18n.t('stremio:torrentStreams', { count: torrentStreams.length })}
+              <span className="stremio-picker-section-sub">{i18n.t('stremio:resolvedViaDebrid')}</span>
+            </h4>
+            {torrentStreams.map((s, i) => {
+              const name = s.name || '';
+              const desc = s.description || s.title || '';
+              const displayName = name || desc || `${i18n.t('stremio:torrentNum', { num: i + 1 })}`;
+              const displayDesc = name ? desc : '';
+              return (
+                <button key={`torrent-${i}`} className="stremio-picker-item" onClick={() => onSelect(s)}>
+                  {streamBadgePlacement === 'top' && renderItemBadges(s)}
+                  <div className="stremio-picker-item-name">{displayName}</div>
+                  {streamBadgePlacement === 'bottom' && renderItemBadges(s)}
+                  {displayDesc && <div className="stremio-picker-item-desc">{displayDesc}</div>}
+                  <div className="stremio-picker-item-hash">
+                    infoHash: {s.infoHash?.substring(0, 16)}...
+                    {s.fileIdx !== undefined && ` | fileIdx: ${s.fileIdx}`}
+                  </div>
+                  <div className="stremio-picker-item-source">{s.addonName}</div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {streams.length === 0 && (
+          <div className="stremio-picker-empty">{i18n.t('stremio:noStreamsAvailable')}</div>
+        )}
       </div>
-    </div>
+    </CatalogDialog>
   );
 }

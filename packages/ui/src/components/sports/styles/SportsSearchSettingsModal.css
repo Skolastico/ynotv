@@ -30,6 +30,7 @@
 
 /* ─── Modal Shell ────────────────────────────────────────────────────────── */
 .sss-modal {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   width: min(1040px, 94vw);
@@ -39,7 +40,7 @@
   border-radius: 18px;
   background: var(--bg-primary, #111317);
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  overflow: hidden;
+  overflow: auto;
   animation: sssScaleIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -300,6 +301,7 @@
 
 /* ─── Content Body ───────────────────────────────────────────────────────── */
 .sss-content-body {
+  min-block-size: 90px;
   overflow-y: auto;
   flex: 1;
   min-height: 0;
@@ -625,6 +627,12 @@ input[type="checkbox"]:checked + .sss-checkbox-custom::after {
 }
 
 .sss-source-chevron {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  min-width: 24px;
+  min-height: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -637,6 +645,9 @@ input[type="checkbox"]:checked + .sss-checkbox-custom::after {
 }
 
 .sss-source-group-checkbox {
+  min-width: 24px;
+  min-height: 24px;
+  justify-content: center;
   position: relative;
   display: flex;
   align-items: center;
@@ -909,21 +920,22 @@ html[data-theme="light"] .sss-nav-tab.active,
 html[data-theme="light"] .sss-btn-mini.active,
 html[data-theme="light"] .sss-btn-mini-link:hover,
 html[data-theme="light"] .sss-source-group-badge.active,
+html[data-theme="light"] .sss-league-pill.active,
 html[data-theme="light"] .sss-category-pill.active {
-  color: #2563eb;
+  color: #1747ac;
 }
 
 html[data-theme="light"] .sss-nav-tab.active .sss-badge-pill {
   background: rgba(37, 99, 235, 0.15);
-  color: #1d4ed8;
+  color: #153f9a;
 }
 
 html[data-theme="light"] .sss-btn-mini.highlight {
-  color: #059669;
+  color: #006547;
 }
 
 html[data-theme="light"] .sss-btn-mini.highlight:hover {
-  color: #047857;
+  color: #005339;
 }
 
 html[data-theme="light"] .sss-divider-dot {
@@ -932,9 +944,26 @@ html[data-theme="light"] .sss-divider-dot {
 
 /* Danger / reset button — light red is unreadable on light bg */
 html[data-theme="light"] .sss-btn-reset {
-  color: #dc2626;
+  color: #ac1c1c;
 }
 
 html[data-theme="light"] .sss-btn-reset:hover:not(:disabled) {
   color: #b91c1c;
+}
+
+.sss-modal label:has(input:focus-visible) {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px), (max-height: 580px) {
+  .sss-overlay { padding: 12px; }
+  .sss-header, .sss-footer, .sss-content-body { padding: 12px 14px; }
+  .sss-nav-tabs, .sss-footer, .sss-footer-right, .sss-category-controls { flex-wrap: wrap; }
+  .sss-nav-tabs { padding: 8px 14px; }
+  .sss-nav-tab { padding: 8px 10px; }
+  .sss-content-body { flex: 1 0 auto; overflow: visible; }
+  .sss-search-wrap, .sss-search-input { min-width: 0; }
+  .sss-league-selector-section { padding: 10px 14px; }
+  .sss-title-with-league { flex-wrap: wrap; }
 }

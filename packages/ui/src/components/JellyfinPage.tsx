@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   jellyfinAuthenticate,
   jellyfinConfirmPlayback,
@@ -135,6 +134,9 @@ export function JellyfinPage({ visible, onPlay }: JellyfinPageProps) {
   const [userName, setUserName] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [invalidField, setInvalidField] = useState<'url' | 'credentials' | null>(null);
+  const urlInput = useRef<HTMLInputElement>(null);
+  const passwordInput = useRef<HTMLInputElement>(null);
 
   // The child WebView is positioned relative to the native app window, so use
   // the frame's viewport rectangle rather than coordinates relative to this
@@ -218,6 +220,13 @@ export function JellyfinPage({ visible, onPlay }: JellyfinPageProps) {
     connectedRef.current = true;
     let cancelled = false;
     let timer: number | undefined;
+    const showOpenFailure = () => {
+      if (cancelled || !aliveRef.current) return;
+      connectedRef.current = false;
+      setMessage('');
+      setError('Could not open Jellyfin. Check the server URL and try again.');
+      setState('idle');
+    };
 
     (async () => {
       try {
@@ -228,22 +237,25 @@ export function JellyfinPage({ visible, onPlay }: JellyfinPageProps) {
           if (bounds) {
             await jellyfinEmbedResize(bounds).catch(() => {});
           }
-          await jellyfinEmbedSetVisible(true).catch(() => {});
+          await jellyfinEmbedSetVisible(true);
+          if (!cancelled) setMessage('');
         } else {
           const delays = [120, 400, 1000];
           const openAttempt = (attempt: number) => {
             timer = window.setTimeout(async () => {
               if (cancelled || !aliveRef.current) return;
               const opened = await applyBoundsOpen(url);
-              if (!opened && !cancelled && attempt + 1 < delays.length) {
-                openAttempt(attempt + 1);
-              }
+              if (cancelled || !aliveRef.current) return;
+              if (opened) setMessage('');
+              else if (attempt + 1 < delays.length) openAttempt(attempt + 1);
+              else showOpenFailure();
             }, delays[attempt]);
           };
           openAttempt(0);
         }
       } catch (e) {
         console.warn('[Jellyfin] Failed to sync webview visibility:', e);
+        showOpenFailure();
       }
     })();
 
@@ -253,30 +265,25 @@ export function JellyfinPage({ visible, onPlay }: JellyfinPageProps) {
     };
   }, [visible, state, applyBoundsOpen, computeBounds]);
 
-  // Keep the child WebView synced to the window on resize while connected.
+  // Notices, zoom and wrapped controls can change the native viewport even
+  // when the outer window stays the same size.
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    (async () => {
-      try {
-        const win = getCurrentWindow();
-        unlisten = await win.onResized(() => {
-          if (connectedRef.current && visible) {
-            const bounds = computeBounds();
-            if (bounds) {
-              jellyfinEmbedResize(bounds).catch((e) =>
-                console.warn('[Jellyfin] Failed to resize webview:', e),
-              );
-            }
-          }
-        });
-      } catch (e) {
-        console.warn('[Jellyfin] Failed to attach resize listener:', e);
-      }
-    })();
-    return () => {
-      unlisten?.();
-    };
-  }, [computeBounds, visible]);
+    const frame = videoAreaRef.current;
+    if (!frame || !visible || state !== 'connected') return;
+    let previous = computeBounds();
+    const observer = new ResizeObserver(() => {
+      if (!connectedRef.current) return;
+      const bounds = computeBounds();
+      if (!bounds || (previous && bounds.x === previous.x && bounds.y === previous.y &&
+          bounds.width === previous.width && bounds.height === previous.height)) return;
+      previous = bounds;
+      void jellyfinEmbedResize(bounds).catch((e) =>
+        console.warn('[Jellyfin] Failed to resize webview:', e),
+      );
+    });
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [computeBounds, visible, state]);
 
   // Keep the onPlay prop fresh (it may be re-created by App on re-renders).
   const onPlayRef = useRef(onPlay);
@@ -361,8 +368,11 @@ export function JellyfinPage({ visible, onPlay }: JellyfinPageProps) {
     const url = serverUrl.trim();
     setError('');
     setMessage('');
+    setInvalidField(null);
     if (!url) {
       setError('Enter the Jellyfin server URL first.');
+      setInvalidField('url');
+      urlInput.current?.focus();
       return;
     }
     let parsed: URL;
@@ -370,17 +380,22 @@ export function JellyfinPage({ visible, onPlay }: JellyfinPageProps) {
       parsed = new URL(url);
       if (!/^https?:$/.test(parsed.protocol)) throw new Error('not http(s)');
     } catch {
-      setError('That URL is not valid — include http:// or https:// (e.g. http://192.168.1.10:8096).');
+      setError('Start the server URL with http:// or https://, for example http://192.168.1.10:8096.');
+      setInvalidField('url');
+      urlInput.current?.focus();
       return;
     }
 
     setState('connecting');
+    setUserName(null);
     try {
       // Optional credential validation against the Jellyfin API.
       if (username.trim() && password) {
         const session = await jellyfinAuthenticate(url, username.trim(), password);
         if (!session || !session.token) {
-          setError('Login failed — double-check your username and password.');
+          setError('Login failed. Check your username and password.');
+          setInvalidField('credentials');
+          passwordInput.current?.focus();
           setState('idle');
           return;
         }
@@ -392,8 +407,7 @@ export function JellyfinPage({ visible, onPlay }: JellyfinPageProps) {
 
       setState('connected');
       connectedRef.current = true;
-      if (username.trim()) setMessage(`Connected — authenticated as ${username.trim()}.`);
-      else setMessage('Connected.');
+      setMessage('Opening Jellyfin…');
     } catch (e) {
       console.warn('[Jellyfin] Connect failed:', e);
       setError('Could not reach that server URL.');
@@ -407,7 +421,10 @@ export function JellyfinPage({ visible, onPlay }: JellyfinPageProps) {
     if (!url) return;
     setMessage('');
     setError('');
-    await applyBoundsOpen(url);
+    const opened = await applyBoundsOpen(url);
+    if (!opened && connectedRef.current) {
+      setError('Could not reload Jellyfin. Try again or disconnect.');
+    }
   };
 
   const handleDisconnect = async () => {
@@ -416,6 +433,7 @@ export function JellyfinPage({ visible, onPlay }: JellyfinPageProps) {
     setMessage('');
     setError('');
     setPassword('');
+    setInvalidField(null);
     setUserName(null);
     try {
       await jellyfinEmbedClose();
@@ -427,12 +445,31 @@ export function JellyfinPage({ visible, onPlay }: JellyfinPageProps) {
 
   return (
     <div className="jellyfin-page" ref={pageRef}>
-      <div className="jellyfin-toolbar">
+      <form
+        className="jellyfin-toolbar"
+        data-connected={state === 'connected'}
+        aria-label="Jellyfin"
+        aria-busy={state === 'connecting'}
+        onInput={() => {
+          if (error) setError('');
+          if (invalidField) setInvalidField(null);
+        }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (state === 'idle') void handleConnect();
+        }}
+      >
         <div className="jellyfin-fields">
           <input
             className="jellyfin-input jellyfin-url"
             type="text"
-            placeholder="Server URL — e.g. http://192.168.1.10:8096"
+            aria-label="Jellyfin server URL"
+            ref={urlInput}
+            readOnly={state === 'connecting'}
+            aria-required="true"
+            aria-invalid={invalidField === 'url'}
+            aria-describedby={invalidField === 'url' ? 'jellyfin-notice' : undefined}
+            placeholder="Server URL, e.g. http://192.168.1.10:8096"
             value={serverUrl}
             onChange={(e) => setServerUrl(e.target.value)}
             autoComplete="url"
@@ -441,7 +478,10 @@ export function JellyfinPage({ visible, onPlay }: JellyfinPageProps) {
           <input
             className="jellyfin-input"
             type="text"
-            placeholder="Username (if required)"
+            aria-label="Username (if required)"
+            readOnly={state !== 'idle'}
+            aria-invalid={invalidField === 'credentials'}
+            placeholder="Username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             autoComplete="username"
@@ -450,7 +490,12 @@ export function JellyfinPage({ visible, onPlay }: JellyfinPageProps) {
           <input
             className="jellyfin-input"
             type="password"
-            placeholder="Password (if required)"
+            aria-label="Password (if required)"
+            ref={passwordInput}
+            readOnly={state !== 'idle'}
+            aria-invalid={invalidField === 'credentials'}
+            aria-describedby={invalidField === 'credentials' ? 'jellyfin-notice' : undefined}
+            placeholder="Password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="current-password"
@@ -459,31 +504,34 @@ export function JellyfinPage({ visible, onPlay }: JellyfinPageProps) {
         <div className="jellyfin-actions">
           {state === 'connected' ? (
             <>
-              <button className="jellyfin-btn" onClick={handleReload} disabled={!connectedRef.current}>
+              <button type="button" className="jellyfin-btn" onClick={handleReload} disabled={!connectedRef.current}>
                 Reload
               </button>
-              <button className="jellyfin-btn jellyfin-btn-ghost" onClick={handleDisconnect}>
+              <button type="button" className="jellyfin-btn jellyfin-btn-ghost" onClick={handleDisconnect}>
                 Disconnect
               </button>
             </>
           ) : (
-            <button className="jellyfin-btn jellyfin-btn-primary" onClick={handleConnect} disabled={state === 'connecting'}>
+            <button type="submit" className="jellyfin-btn jellyfin-btn-primary" disabled={state === 'connecting'}>
               {state === 'connecting' ? 'Connecting…' : 'Connect'}
             </button>
           )}
         </div>
-        {userName && <span className="jellyfin-user">{userName}</span>}
-      </div>
+        {userName && <span className="jellyfin-user" title={userName}>{userName}</span>}
+      </form>
 
       {(message || error) && (
-        <div className={`jellyfin-notice ${error ? 'is-error' : ''}`}>{error || message}</div>
-      )}      <div className="jellyfin-frame-wrap" ref={videoAreaRef}>
+        <div id="jellyfin-notice" className={`jellyfin-notice ${error ? 'is-error' : ''}`} role={error ? 'alert' : 'status'}>
+          {error || message}
+        </div>
+      )}
+      <div className="jellyfin-frame-wrap" ref={videoAreaRef}>
         {state === 'idle' ? (
           <div className="jellyfin-empty">
             <div className="jellyfin-empty-title">Jellyfin</div>
             <p className="jellyfin-empty-text">
-              Enter your Jellyfin server URL above and press Connect to load it here.
-              Add a username and password when the server requires them.
+              Enter your server URL and select Connect.
+              Add a username and password if your server requires them.
             </p>
           </div>
         ) : (

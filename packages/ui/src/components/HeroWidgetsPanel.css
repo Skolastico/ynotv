@@ -4,6 +4,11 @@
   left: 24px;
   z-index: 60;
   width: 240px;
+  max-height: calc(100% - 128px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   background: transparent;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -30,9 +35,27 @@
 }
 
 /* Push down when live sports overlay ticker is active at the top */
-.app.has-live-sports-autohide .hero-widgets-panel,
-.app.has-live-sports-persistent .hero-widgets-panel {
+.app:has(.live-sports-overlay) .hero-widgets-panel {
   top: 140px; /* Pushed below the sports ticker */
+  max-height: max(42px, calc(100% - 214px));
+}
+
+.compact-window .hero-widgets-panel {
+  top: 40px;
+  left: 8px;
+  padding: 6px;
+  width: min(234px, 56%);
+  max-height: calc(100% - 106px);
+}
+
+.compact-window .widgets-panel-item {
+  gap: 7px;
+  padding: 7px;
+  overflow-wrap: anywhere;
+}
+
+.compact-window .widgets-panel-item > span {
+  min-width: 0;
 }
 
 .widgets-panel-section {
@@ -46,7 +69,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.7);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   padding-bottom: 6px;
   margin-bottom: 2px;
@@ -54,7 +77,7 @@
 }
 
 .hero-widgets-panel.design-v3 .widgets-panel-header {
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.7);
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
@@ -73,7 +96,7 @@
   font-size: 13px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.75);
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
   border: 1px solid transparent;
 }
 
@@ -105,7 +128,9 @@
 .widgets-panel-remove-btn {
   background: transparent;
   border: none;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.75);
+  min-width: 24px;
+  min-height: 24px;
   font-size: 10px;
   font-weight: bold;
   cursor: pointer;
@@ -124,12 +149,14 @@
 
 .widgets-panel-item.click-item {
   cursor: pointer;
+  text-align: left;
+  background: transparent;
+  font-family: inherit;
 }
 
 .widgets-panel-item.click-item:hover {
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
-  transform: translateX(4px);
 }
 
 .hero-widgets-panel.design-v3 .widgets-panel-item.click-item:hover {
@@ -139,5 +166,23 @@
 }
 
 .widgets-panel-item.click-item:active {
-  transform: translateX(2px) scale(0.98);
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.hero-widgets-panel button:focus-visible {
+  outline: 2px solid var(--accent-primary, #78d9ff);
+  outline-offset: -2px;
+}
+
+.compact-window .widgets-panel-item > span svg { flex-shrink: 0; }
+
+@media (max-height: 380px) {
+  .compact-window .hero-widgets-panel { padding-block: 4px; }
+  .compact-window .hero-widgets-panel .widgets-panel-section { gap: 4px; }
+  .compact-window .hero-widgets-panel .widgets-panel-header { padding-bottom: 2px; margin-bottom: 0; }
+  .compact-window .hero-widgets-panel .widgets-panel-item {
+    gap: 4px;
+    padding: 3px 4px;
+    font-size: 12px;
+  }
 }

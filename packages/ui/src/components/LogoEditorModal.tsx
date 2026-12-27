@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useLayoutEffect, useRef } fr
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from './common/DialogSurface';
 import { db, type StoredChannel, type EpgChannelOverride } from '../db';
 import { ChannelLogo } from './ChannelLogo';
 import { batchUpsertLogoOverrides } from '../services/epg-overrides';
@@ -36,7 +37,8 @@ export function LogoEditorModal({
   const [filterMode, setFilterMode] = useState<'all' | 'auto' | 'light' | 'dark' | 'no-padding'>('all');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
   // Virtualized grid: only cards near the scroll viewport are rendered. Selection and
   // bulk actions always operate on the full `filteredChannels` array, never the window.
   const contentRef = useRef<HTMLDivElement>(null);
@@ -46,14 +48,11 @@ export function LogoEditorModal({
   const [gridWidth, setGridWidth] = useState(0);
   const [rowHeight, setRowHeight] = useState(0);
 
-  // Close on Escape
   useEffect(() => {
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [onClose]);
+    if (!saveSuccess) return;
+    const timeout = window.setTimeout(() => setSaveSuccess(false), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [saveSuccess]);
 
   // Load category channels and existing logo overrides
   useEffect(() => {
@@ -63,7 +62,7 @@ export function LogoEditorModal({
       try {
         let channelList: StoredChannel[] = [];
 
-        if (categoryId.startsWith('link:')) {
+        if (typeof categoryId === 'string' && categoryId.startsWith('link:')) {
           const linkId = parseInt(categoryId.replace('link:', ''), 10);
           if (!isNaN(linkId)) {
             const link = await db.playlistCategoryLinks.get(linkId);
@@ -366,6 +365,8 @@ export function LogoEditorModal({
 
   // Save changes to database
   const handleSaveChanges = async () => {
+    setSaveError(false);
+    setSaveSuccess(false);
     setSaving(true);
     try {
       const updates: Array<{
@@ -400,10 +401,10 @@ export function LogoEditorModal({
         await batchUpsertLogoOverrides(updates);
         setInitialBgMap({ ...logoBgMap });
         setInitialPaddingMap({ ...logoPaddingMap });
-        setSaveSuccess(`✓ Updated ${updates.length} channel logo setting${updates.length > 1 ? 's' : ''}`);
-        setTimeout(() => setSaveSuccess(null), 3000);
+        setSaveSuccess(true);
       }
     } catch (err) {
+      setSaveError(true);
       console.error('[LogoEditorModal] Error saving logo settings:', err);
     } finally {
       setSaving(false);
@@ -411,8 +412,8 @@ export function LogoEditorModal({
   };
 
   return createPortal(
-    <div className="logo-editor-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="logo-editor-modal" role="dialog" aria-modal="true" aria-labelledby="logo-editor-title">
+    <div className="logo-editor-overlay" onClick={(e) => { if (!saving && e.target === e.currentTarget) onClose(); }}>
+      <DialogSurface className="logo-editor-modal" label={`${t('title')} — ${categoryName}`} onDismiss={() => { if (!saving) onClose(); }}>
         
         {/* Header */}
         <div className="logo-editor-header">
@@ -424,7 +425,7 @@ export function LogoEditorModal({
               {t('subtitle')}
             </div>
           </div>
-          <button className="logo-editor-close-btn" onClick={onClose} title={t('closeEsc')}>✕</button>
+          <button className="logo-editor-close-btn" disabled={saving} onClick={onClose} aria-label={t('closeEsc')} title={t('closeEsc')}>✕</button>
         </div>
 
         {/* Toolbar & Filters */}
@@ -434,42 +435,48 @@ export function LogoEditorModal({
             <input
               type="text"
               className="logo-editor-search-input"
+              aria-label={t('searchPlaceholder')}
               placeholder={t('searchPlaceholder')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
             {searchQuery && (
-              <button className="clear-search-btn" onClick={() => setSearchQuery('')}>✕</button>
+              <button className="clear-search-btn" aria-label={i18n.t('common:clearSearch')} onClick={() => setSearchQuery('')}>✕</button>
             )}
           </div>
 
           <div className="logo-editor-filter-tabs">
             <button
               className={`filter-tab ${filterMode === 'all' ? 'active' : ''}`}
+              aria-pressed={filterMode === 'all'}
               onClick={() => setFilterMode('all')}
             >
               {t('allTab', { count: counts.total })}
             </button>
             <button
               className={`filter-tab ${filterMode === 'auto' ? 'active' : ''}`}
+              aria-pressed={filterMode === 'auto'}
               onClick={() => setFilterMode('auto')}
             >
               {t('autoTab', { count: counts.auto })}
             </button>
             <button
               className={`filter-tab ${filterMode === 'light' ? 'active' : ''}`}
+              aria-pressed={filterMode === 'light'}
               onClick={() => setFilterMode('light')}
             >
               ☀️ {t('lightTab', { count: counts.light })}
             </button>
             <button
               className={`filter-tab ${filterMode === 'dark' ? 'active' : ''}`}
+              aria-pressed={filterMode === 'dark'}
               onClick={() => setFilterMode('dark')}
             >
               🌙 {t('darkTab', { count: counts.dark })}
             </button>
             <button
               className={`filter-tab ${filterMode === 'no-padding' ? 'active' : ''}`}
+              aria-pressed={filterMode === 'no-padding'}
               onClick={() => setFilterMode('no-padding')}
             >
               🖼️ {t('noPaddingTab', { count: counts.noPadding })}
@@ -586,6 +593,7 @@ export function LogoEditorModal({
                       <input
                         type="checkbox"
                         checked={isSelected}
+                        aria-label={channel.name}
                         onChange={() => toggleSelectChannel(channel.stream_id)}
                       />
                       <span className="channel-title" title={channel.name}>
@@ -604,8 +612,8 @@ export function LogoEditorModal({
                         />
                       </div>
                       <div className={`status-badge status-${bg}`}>
-                        {bg === 'light' ? '☀️ Light' : bg === 'dark' ? '🌙 Dark' : 'Default'}
-                        {pad === 'none' ? ' • No Pad' : ''}
+                        {bg === 'light' ? t('light') : bg === 'dark' ? t('dark') : i18n.t('common:default')}
+                        {pad === 'none' ? ' • ' + i18n.t('epg:noPad') : ''}
                       </div>
                     </div>
 
@@ -613,24 +621,27 @@ export function LogoEditorModal({
                     <div className="card-segmented-control">
                       <button
                         className={`segmented-btn ${bg === 'auto' ? 'active' : ''}`}
+                        aria-pressed={bg === 'auto'}
                         onClick={(e) => { e.stopPropagation(); setChannelBg(channel.stream_id, 'auto'); }}
                         title={i18n.t('epg:defaultBgTitle')}
                       >
-                        Default
+                        {i18n.t('common:default')}
                       </button>
                       <button
                         className={`segmented-btn ${bg === 'light' ? 'active' : ''}`}
+                        aria-pressed={bg === 'light'}
                         onClick={(e) => { e.stopPropagation(); setChannelBg(channel.stream_id, 'light'); }}
                         title={i18n.t('epg:lightBgTitle')}
                       >
-                        Light
+                        {t('light')}
                       </button>
                       <button
                         className={`segmented-btn ${bg === 'dark' ? 'active' : ''}`}
+                        aria-pressed={bg === 'dark'}
                         onClick={(e) => { e.stopPropagation(); setChannelBg(channel.stream_id, 'dark'); }}
                         title={i18n.t('epg:darkBgTitle')}
                       >
-                        Dark
+                        {t('dark')}
                       </button>
                     </div>
 
@@ -641,6 +652,7 @@ export function LogoEditorModal({
                     <div className="card-segmented-control card-padding-control">
                       <button
                         className={`segmented-btn ${pad === undefined ? 'active' : ''}`}
+                        aria-pressed={pad === undefined}
                         onClick={(e) => { e.stopPropagation(); setChannelPadding(channel.stream_id, undefined); }}
                         title={i18n.t('epg:paddingDefaultTitle')}
                       >
@@ -648,6 +660,7 @@ export function LogoEditorModal({
                       </button>
                       <button
                         className={`segmented-btn ${pad === 'default' ? 'active' : ''}`}
+                        aria-pressed={pad === 'default'}
                         onClick={(e) => { e.stopPropagation(); setChannelPadding(channel.stream_id, 'default'); }}
                         title={i18n.t('epg:normalPaddingTitle')}
                       >
@@ -655,6 +668,7 @@ export function LogoEditorModal({
                       </button>
                       <button
                         className={`segmented-btn ${pad === 'none' ? 'active' : ''}`}
+                        aria-pressed={pad === 'none'}
                         onClick={(e) => { e.stopPropagation(); setChannelPadding(channel.stream_id, 'none'); }}
                         title={i18n.t('epg:noPadTitle')}
                       >
@@ -677,11 +691,12 @@ export function LogoEditorModal({
         {/* Footer */}
         <div className="logo-editor-footer">
           <div className="footer-status-left">
-            {saveSuccess && <span className="save-success-msg">{saveSuccess}</span>}
-            {!saveSuccess && hasChanges && <span className="unsaved-msg">● {t('unsavedChanges')}</span>}
+            {saveError && <span role="alert">{i18n.t('vod:failedSave')}</span>}
+            {saveSuccess && !hasChanges && <span role="status" className="save-success-msg">{i18n.t('epg:saved')}</span>}
+            {!saveError && hasChanges && <span className="unsaved-msg">● {t('unsavedChanges')}</span>}
           </div>
           <div className="footer-actions-right">
-            <button className="logo-editor-btn logo-editor-btn-secondary" onClick={onClose}>
+            <button className="logo-editor-btn logo-editor-btn-secondary" disabled={saving} onClick={onClose}>
               {i18n.t('common:cancel')}
             </button>
             <button
@@ -694,7 +709,7 @@ export function LogoEditorModal({
           </div>
         </div>
 
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

@@ -1,0 +1,86 @@
+.nuvio-settings-tab .nuvio-pref-row {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nuvio-settings-tab .nuvio-pref-select {
+  flex: 1 1 130px;
+  min-width: 0;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  text-align: start;
+  font-family: inherit;
+  overflow-wrap: anywhere;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.nuvio-settings-tab .nuvio-pref-select[aria-pressed="true"] { cursor: default; }
+.nuvio-settings-tab .nuvio-pref-active { display: inline-block; }
+.nuvio-settings-tab .nuvio-pref-danger { color: #ffaaaa; }
+.nuvio-settings-tab .nuvio-pref-create input[type="text"] { min-width: 0; }
+.nuvio-settings-tab .nuvio-pref-create button:disabled { opacity: 0.6; cursor: default; }
+.nuvio-settings-tab .nuvio-pref-create .nuvio-pref-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 1px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.nuvio-pref-swatch span {
+  display: block;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 30%, transparent);
+  width: 100%;
+  height: 100%;
+}
+
+.nuvio-settings-tab .nuvio-pref-swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--text-primary);
+}
+
+.nuvio-settings-tab .nuvio-pref-style {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nuvio-pref-style button {
+  flex: 1 1 5em;
+  padding: 8px 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nuvio-settings-tab :is(button,input,select,textarea):focus-visible {
+  outline: 2px solid var(--accent-primary) !important;
+  outline-offset: 3px;
+}
+
+/* Preserve the swatches and selected style through the shared light button theme. */
+[data-theme="light"] .nuvio-settings-tab .nuvio-pref-row button.nuvio-pref-select[type="button"],
+[data-theme="light"] .nuvio-settings-tab .nuvio-pref-create button.nuvio-pref-swatch[type="button"] {
+  border: none !important;
+  background: transparent !important;
+}
+
+[data-theme="light"] .nuvio-settings-tab .nuvio-pref-row .nuvio-pref-active,
+[data-theme="light"] .nuvio-settings-tab .nuvio-pref-create button[type="submit"] {
+  color: #fff !important;
+}
+
+[data-theme="light"] .nuvio-settings-tab .nuvio-pref-style button[type="button"][aria-pressed="true"] {
+  background: var(--lt-bg-info, #e0f2fe) !important;
+  border-color: var(--accent-primary) !important;
+}
+
+[data-theme="light"] .nuvio-settings-tab .nuvio-pref-danger { color: #a71f29; }
+[data-theme="light"] .nuvio-settings-tab .nuvio-pref-sync {
+  color: color-mix(in srgb, var(--accent-primary) 85%, black) !important;
+}

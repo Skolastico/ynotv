@@ -95,6 +95,7 @@ export function CacheTab({ timeshiftEnabled, timeshiftCacheBytes, liveBufferOffs
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:cache.enableTimeshift')}
                 type="checkbox"
                 checked={timeshiftEnabled}
                 onChange={(e) => handleTimeshiftToggle(e.target.checked)}
@@ -137,6 +138,7 @@ export function CacheTab({ timeshiftEnabled, timeshiftCacheBytes, liveBufferOffs
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <input
+                      aria-label={i18n.t('settings:cache.customSize')}
                       type="number"
                       min="16"
                       max="16384"
@@ -214,6 +216,7 @@ export function CacheTab({ timeshiftEnabled, timeshiftCacheBytes, liveBufferOffs
                 </p>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '12px' }}>
                   <input
+                    aria-label={i18n.t('settings:cache.liveBufferOffset')}
                     type="range"
                     min="0"
                     max="30"

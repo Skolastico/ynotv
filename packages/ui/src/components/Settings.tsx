@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import type { Source } from '@ynotv/core';
 import { useEpgView, useSetEpgView, useSetEpgVisibleHours, useSetEpgClockFormat, useSetEpgShowDate, useUIStore, useIncludeAllChannelsToPlaylist, useSetIncludeAllChannelsToPlaylist, useEpgThreeColumn, useSetEpgThreeColumn, useEpgThreeColumnRowLayout, useSetEpgThreeColumnRowLayout } from '../stores/uiStore';
-import { SettingsSidebar, SETTINGS_TAB_LABEL_KEYS, type SettingsTabId } from './settings/SettingsSidebar';
+import { SettingsSidebar, SettingsSectionSelect, SETTINGS_TAB_LABEL_KEYS, type SettingsTabId } from './settings/SettingsSidebar';
+import { DialogSurface } from './common/DialogSurface';
 import { searchSettings, type SettingsSearchResult } from './settings/SettingsSearchIndex';
 import { SourcesTab } from './settings/SourcesTab';
 import { SecurityTab } from './settings/SecurityTab';
@@ -13,11 +14,11 @@ import { UITab } from './settings/UITab';
 import { ThemeTab } from './settings/ThemeTab';
 import { OptimizationTab } from './settings/OptimizationTab';
 import { StartupTab, type SavedLayoutState } from './settings/StartupTab';
-import { NavigationTab } from './settings/NavigationTab';
-import { PlaybackTab } from './settings/PlaybackTab';
+import { NavigationTab, type NavigationSubTabId } from './settings/NavigationTab';
+import { PlaybackTab, type PlaybackSubTabId } from './settings/PlaybackTab';
 import { CacheTab } from './settings/CacheTab';
 import { AboutTab } from './settings/AboutTab';
-import { LiveTVTab } from './settings/LiveTVTab';
+import { LiveTVTab, type LiveTVSubTabId } from './settings/LiveTVTab';
 import { SubtitlesTab, type SubtitleSettings } from './settings/SubtitlesTab';
 import { ScrobblingTab } from './settings/ScrobblingTab';
 import { SimklTab } from './settings/SimklTab';
@@ -27,6 +28,7 @@ import { NuvioTab } from './settings/NuvioTab';
 import { ProxyTab } from './settings/ProxyTab';
 import { DiscordTab } from './settings/DiscordTab';
 import { useModal } from './Modal';
+import { confirmNuvioLayoutChange } from './nuvio/confirmNuvioLayoutChange';
 import { TmdbTab } from './settings/TmdbTab';
 import { useSettingsStore, DEFAULT_MAX_SEARCH_RESULTS, clampMaxSearchResults } from '../stores/settingsStore';
 import type { ShortcutsMap, ThemeId, CustomThemeConfig, SavedProxyProfile } from '../types/app';
@@ -50,6 +52,7 @@ interface SettingsProps {
   customThemeConfig?: CustomThemeConfig;
   onCustomThemeConfigChange?: (config: Partial<CustomThemeConfig>) => void;
   initialTab?: SettingsTabId;
+  startAddingSource?: boolean;
   editSourceId?: string | null;
   pendingSubTabFromParent?: string | null;
   onConsumePendingSubTab?: () => void;
@@ -194,6 +197,7 @@ export function Settings({
   customThemeConfig,
   onCustomThemeConfigChange,
   initialTab = 'sources',
+  startAddingSource = false,
   editSourceId = null,
   pendingSubTabFromParent,
   onConsumePendingSubTab,
@@ -328,58 +332,25 @@ export function Settings({
   onDiscordShowTimestampChange,
 }: SettingsProps) {
   useTranslation();
-  const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
-  const { showConfirm, ModalComponent } = useModal();
-  const nuvioHasUnsavedHomeLayout = useUIStore((s) => s.nuvioHasUnsavedHomeLayout);
-  const nuvioTabSaveFn = useUIStore((s) => s.nuvioTabSaveFn);
-
-  const handleTabChange = (newTab: SettingsTabId) => {
-    if (activeTab === 'nuvio' && nuvioHasUnsavedHomeLayout) {
-      showConfirm(
-        i18n.t('settings:unsavedChanges'),
-        i18n.t('settings:unsavedHomeLayoutConfirm'),
-        async () => {
-          try {
-            await nuvioTabSaveFn?.();
-            useUIStore.setState({ nuvioHasUnsavedHomeLayout: false });
-            setActiveTab(newTab);
-          } catch (err) {
-            // Error was already alerted inside child component
-          }
-        },
-        () => {
-          useUIStore.setState({ nuvioHasUnsavedHomeLayout: false });
-          setActiveTab(newTab);
-        },
-        i18n.t('common:save'),
-        i18n.t('settings:discardChanges')
-      );
-    } else {
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(startAddingSource ? 'sources' : initialTab);
+  const [openSourceOnEntry, setOpenSourceOnEntry] = useState(startAddingSource);
+  const { showConfirmThree, ModalComponent } = useModal();
+  const handleTabChange = (newTab: SettingsTabId, subTab?: string) => {
+    const activate = () => {
       setActiveTab(newTab);
+      setOpenSourceOnEntry(false);
+      setPendingSubTab(subTab ?? null);
+    };
+    if (activeTab === 'nuvio') {
+      confirmNuvioLayoutChange(showConfirmThree, activate);
+    } else {
+      activate();
     }
   };
 
   const handleClose = () => {
-    if (activeTab === 'nuvio' && nuvioHasUnsavedHomeLayout) {
-      showConfirm(
-        i18n.t('settings:unsavedChanges'),
-        i18n.t('settings:unsavedHomeLayoutConfirm'),
-        async () => {
-          try {
-            await nuvioTabSaveFn?.();
-            useUIStore.setState({ nuvioHasUnsavedHomeLayout: false });
-            onClose();
-          } catch (err) {
-            // Error was already alerted inside child component
-          }
-        },
-        () => {
-          useUIStore.setState({ nuvioHasUnsavedHomeLayout: false });
-          onClose();
-        },
-        i18n.t('common:save'),
-        i18n.t('settings:discardChanges')
-      );
+    if (activeTab === 'nuvio') {
+      confirmNuvioLayoutChange(showConfirmThree, onClose);
     } else {
       onClose();
     }
@@ -405,7 +376,7 @@ export function Settings({
       onConsumePendingSubTab?.();
     }
   }, [pendingSubTabFromParent, onConsumePendingSubTab]);
-  const [searchResults, setSearchResults] = useState<SettingsSearchResult[]>([]);
+  const searchResults = useMemo(() => searchSettings(searchQuery.trim()), [searchQuery]);
   const searchRef = useRef<HTMLDivElement>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [isEncryptionAvailable, setIsEncryptionAvailable] = useState(true);
@@ -1413,43 +1384,27 @@ export function Settings({
     setSettingsLoaded(true);
   }
 
-  // Search functionality
+  // Consume each search jump once, including a repeated search in the same section.
   useEffect(() => {
-    setSearchResults(searchSettings(searchQuery));
-  }, [searchQuery]);
-
-  useEffect(() => {
-    setPendingSubTab(null);
-  }, [activeTab]);
+    if (pendingSubTab) setPendingSubTab(null);
+  }, [pendingSubTab]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
-        setSearchResults([]);
-        setSearchQuery('');
-      }
-    }
-    function handleEscape(e: KeyboardEvent) {
-      if (e.key === 'Escape' && searchQuery) {
-        setSearchResults([]);
         setSearchQuery('');
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleEscape);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleEscape);
     };
-  }, [searchQuery]);
+  }, []);
 
   function handleSearchResultClick(result: SettingsSearchResult) {
-    handleTabChange(result.tabId);
-    if (result.subTabId) {
-      setPendingSubTab(result.subTabId);
-    }
+    searchRef.current?.querySelector('input')?.focus();
+    handleTabChange(result.tabId, result.subTabId);
     setSearchQuery('');
-    setSearchResults([]);
   }
 
   function groupByTab(results: SettingsSearchResult[]) {
@@ -2739,6 +2694,7 @@ export function Settings({
       case 'sources':
         return (
           <SourcesTab
+            startAddingSource={openSourceOnEntry}
             initialSubTab={pendingSubTab as 'source' | 'epg' | 'refresh' | 'stalker_prefs' | 'global_ua' | undefined}
             sources={sources}
             isEncryptionAvailable={isEncryptionAvailable}
@@ -2933,6 +2889,7 @@ export function Settings({
       case 'navigation':
         return (
           <NavigationTab
+            initialSubTab={pendingSubTab as NavigationSubTabId | undefined}
             navHiddenTabs={navHiddenTabs}
             onNavHiddenTabsChange={handleNavHiddenTabsChange}
             epgHiddenButtons={epgHiddenButtons}
@@ -2984,7 +2941,7 @@ export function Settings({
       case 'playback':
         return (
           <PlaybackTab
-            initialSubTab={(pendingSubTabFromParent || pendingSubTab) as 'mpv' | 'reconnect' | 'cast' | 'popout' | 'skipintro' | 'catchup' | undefined}
+            initialSubTab={(pendingSubTabFromParent || pendingSubTab) as PlaybackSubTabId | undefined}
             mpvParams={mpvParams}
             mpvHwdecEnabled={mpvHwdecEnabled}
             onMpvHwdecEnabledChange={handleMpvHwdecEnabledChange}
@@ -3073,7 +3030,7 @@ export function Settings({
       case 'livetv':
         return (
            <LiveTVTab
-            initialSubTab={pendingSubTab as any}
+            initialSubTab={pendingSubTab as LiveTVSubTabId | undefined}
             logoCacheEnabled={logoCacheEnabled}
             onLogoCacheEnabledChange={setLogoCacheEnabled}
             logoCacheMaxMb={logoCacheMaxMb}
@@ -3252,14 +3209,17 @@ export function Settings({
 
   return (
     <div className={`settings-overlay${isFullScreen ? ' settings-overlay--fullscreen' : ''}${activeTab === 'theme' ? ' settings-overlay--no-blur' : ''}`}>
-      <div className={`settings-panel settings-panel--sidebar${isFullScreen ? ' settings-panel--fullscreen' : ''}`}>
+      <DialogSurface className={`settings-panel settings-panel--sidebar${isFullScreen ? ' settings-panel--fullscreen' : ''}`}
+        label={t('title')} onDismiss={handleClose}>
         <div className="settings-header">
           <div className="settings-header-left">
             <h2>{t('title')}</h2>
-            <div className="settings-language">
+            <SettingsSectionSelect activeTab={activeTab} onTabChange={handleTabChange} />
+            <div className="settings-language" data-language={language}>
               <span className="settings-language-label">{t('languageLabel')}</span>
               <select
                 className="settings-language-select"
+                aria-label={t('languageLabel')}
                 value={language}
                 onChange={(e) => onLanguageChange(e.target.value)}
                 title={t('languageDescription')}
@@ -3270,7 +3230,31 @@ export function Settings({
               </select>
             </div>
           </div>
-          <div className="settings-search" ref={searchRef}>
+          <div className="settings-search" ref={searchRef}
+            onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setSearchQuery('');
+            }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing || !searchQuery) return;
+              const input = event.currentTarget.querySelector('input')!;
+              if (event.key === 'Escape') {
+                event.stopPropagation();
+                setSearchQuery('');
+                input.focus();
+                return;
+              }
+              const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.settings-search-item'));
+              if (event.key === 'Enter' && event.target === input && items.length) {
+                event.preventDefault();
+                items[0].click();
+              } else if (items.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                event.preventDefault();
+                const index = items.indexOf(event.target as HTMLButtonElement);
+                const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+                (event.key === 'ArrowUp' && index < 0 ? items[items.length - 1] : items[next] ?? input).focus();
+              }
+            }}
+          >
             <div className="settings-search-input-wrapper">
             <svg className="settings-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <circle cx="11" cy="11" r="8" />
@@ -3279,18 +3263,21 @@ export function Settings({
             <input
               type="text"
               className="settings-search-input"
+              aria-label={t('searchPlaceholder')}
               placeholder={t('searchPlaceholder')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
             {searchQuery && (
-              <button className="settings-search-clear" onClick={() => { setSearchQuery(''); setSearchResults([]); }}>
+              <button className="settings-search-clear" aria-label={i18n.t('common:clearSearch')}
+                onClick={() => { setSearchQuery(''); searchRef.current?.querySelector('input')?.focus(); }}>
                 ✕
               </button>
             )}
           </div>
-          {searchResults.length > 0 && (
+          {searchQuery.trim() && (
             <div className="settings-search-results">
+              {!searchResults.length && <div className="settings-search-empty" role="status">{i18n.t('common:noResultsFound')}</div>}
               {groupByTab(searchResults).map((group) => (
                 <div key={group.tabId} className="settings-search-group">
                   <div className="settings-search-group-label">{t(SETTINGS_TAB_LABEL_KEYS[group.tabId])}</div>
@@ -3337,7 +3324,7 @@ export function Settings({
                 </svg>
               )}
             </button>
-            <button className="close-btn" onClick={handleClose}>✕</button>
+            <button className="close-btn" aria-label={i18n.t('common:close')} onClick={handleClose}>✕</button>
           </div>
         </div>
 
@@ -3366,7 +3353,7 @@ export function Settings({
             {renderTabContent()}
           </div>
         </div>
-      </div>
+      </DialogSurface>
       <ModalComponent />
     </div>
   );

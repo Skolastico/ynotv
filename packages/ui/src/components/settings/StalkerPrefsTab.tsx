@@ -63,6 +63,7 @@ export function StalkerPrefsTab() {
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
               <input
+                aria-label={i18n.t('settings:sources.stalkerPrefs.pageConcurrency')}
                 id="stalker-page-concurrency"
                 type="number"
                 inputMode="numeric"
@@ -90,6 +91,7 @@ export function StalkerPrefsTab() {
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
               <select
+                aria-label={i18n.t('settings:sources.stalkerPrefs.categoryCache')}
                 value={cacheMinutes}
                 onChange={(e) => setCacheMinutes(parseInt(e.target.value, 10))}
                 style={{ maxWidth: '280px' }}

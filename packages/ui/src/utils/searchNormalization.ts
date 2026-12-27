@@ -39,7 +39,8 @@ const LATIN_SINGLE_TO_CYRILLIC: Record<string, string> = {
  */
 export function cyrillicToLatin(text: string): string {
   if (!text) return '';
-  return text.split('').map(char => CYRILLIC_TO_LATIN_MAP[char] ?? char).join('');
+  if (!hasCyrillic(text)) return text;
+  return text.replace(/[\u0400-\u04FF]/g, char => CYRILLIC_TO_LATIN_MAP[char] ?? char);
 }
 
 /**
@@ -51,12 +52,12 @@ export function latinToCyrillic(text: string): string {
   for (const [regex, replacement] of LATIN_MULTI_TO_CYRILLIC) {
     result = result.replace(regex, replacement);
   }
-  return result.split('').map(char => {
+  return result.replace(/[a-zA-Z\u212A]/g, char => {
     const lower = char.toLowerCase();
     const sub = LATIN_SINGLE_TO_CYRILLIC[lower];
     if (!sub) return char;
     return char === char.toUpperCase() ? sub.toUpperCase() : sub;
-  }).join('');
+  });
 }
 
 /**
@@ -124,7 +125,15 @@ export function getSearchVariants(term: string): string[] {
     }
   }
 
-  return Array.from(variants).filter(v => v.length > 0);
+  // SQLite LIKE already folds ASCII case. Keep non-ASCII variants distinct
+  // (e.g. Cyrillic upper/lower) but don't scan every title for NEWS/news/News.
+  const seen = new Set<string>();
+  return [...variants].filter(variant => {
+    const key = variant.replace(/[A-Z]/g, ch => ch.toLowerCase());
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /**
@@ -161,33 +170,39 @@ export function buildSearchQueryClauses(fieldName: string, query: string): { sql
   };
 }
 
-/**
- * JavaScript multi-language array filter matcher.
- * Matches targetText against query words supporting Unicode case-folding, diacritics, and transliteration.
- */
+// Array filters invoke matchesSearch once per field per row. Keep only the
+// current query, never library entries or an accumulating search history.
+function prepareWords(query: string) {
+  return query.trim().split(/\s+/).map(word => {
+    const normalized = normalizeText(word);
+    return { normalized, latin: cyrillicToLatin(normalized), cyrillic: latinToCyrillic(normalized) };
+  });
+}
+let lastQuery = '';
+let lastWords: ReturnType<typeof prepareWords> = [];
+
 export function matchesSearch(targetText: string | null | undefined, query: string): boolean {
   if (!query || !query.trim()) return true;
   if (!targetText) return false;
+  if (query !== lastQuery) {
+    lastWords = prepareWords(query);
+    lastQuery = query;
+  }
 
-  const normTarget = normalizeText(targetText);
-  const latTarget = cyrillicToLatin(normTarget);
-  const cyrTarget = latinToCyrillic(normTarget);
-
-  const queryWords = query.trim().split(/\s+/).filter(w => w.length > 0);
-
-  return queryWords.every(word => {
-    const normWord = normalizeText(word);
-    if (normTarget.includes(normWord)) return true;
-    if (latTarget.includes(normWord)) return true;
-    if (cyrTarget.includes(normWord)) return true;
-
-    // Transliterated word check
-    const latWord = cyrillicToLatin(normWord);
-    if (normTarget.includes(latWord) || latTarget.includes(latWord)) return true;
-
-    const cyrWord = latinToCyrillic(normWord);
-    if (normTarget.includes(cyrWord) || cyrTarget.includes(cyrWord)) return true;
-
-    return false;
-  });
+  const target = normalizeText(targetText);
+  let latin: string | undefined;
+  let cyrillic: string | undefined;
+  for (const word of lastWords) {
+    if (target.includes(word.normalized) || target.includes(word.latin) || target.includes(word.cyrillic)) continue;
+    if (hasCyrillic(target)) {
+      latin ??= cyrillicToLatin(target);
+      if (latin.includes(word.normalized) || latin.includes(word.latin)) continue;
+    }
+    // Latin-to-Cyrillic can only introduce Cyrillic characters. A purely
+    // numeric/punctuation query that missed above cannot become a match.
+    if (!hasCyrillic(word.normalized) && !hasCyrillic(word.cyrillic)) return false;
+    cyrillic ??= latinToCyrillic(target);
+    if (!cyrillic.includes(word.normalized) && !cyrillic.includes(word.cyrillic)) return false;
+  }
+  return true;
 }

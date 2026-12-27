@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from './common/DialogSurface';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
 import { db } from '../db';
@@ -226,6 +227,7 @@ function SortableFailoverMemberRow({
         attributes,
         listeners,
         setNodeRef,
+        setActivatorNodeRef,
         transform,
         transition,
         isDragging,
@@ -243,11 +245,11 @@ function SortableFailoverMemberRow({
         <div
             ref={setNodeRef}
             style={style}
-            {...attributes}
-            {...listeners}
+            onPointerDown={event => listeners?.onPointerDown?.(event)}
             className={`fgl-member-row${isDragging ? ' dragging' : ''}`}
         >
-            <div className="fgl-member-left">
+            <div className="fgl-member-left" ref={setActivatorNodeRef} {...attributes}
+                onKeyDown={event => listeners?.onKeyDown?.(event)}>
                 <span className={`fgl-priority-badge ${isPrimary ? 'primary' : ''}`}>
                     {isPrimary
                         ? t('failover.primaryLabel', { defaultValue: 'Primary' })
@@ -314,10 +316,12 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
     const [deletingEmpty, setDeletingEmpty] = useState(false);
 
     const newNameInputRef = useRef<HTMLInputElement>(null);
+    const createButtonRef = useRef<HTMLButtonElement>(null);
+    const [savingName, setSavingName] = useState(false);
     const editNameInputRef = useRef<HTMLInputElement>(null);
 
     const loadGroups = useCallback(async () => {
-        setLoading(true);
+        // Keep existing rows mounted so focus returns to the opener after a subdialog.
         try {
             const data = await listFailoverGroups();
             setGroups(data);
@@ -344,6 +348,7 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
     useEffect(() => {
         if (creating && newNameInputRef.current) {
             newNameInputRef.current.focus();
+            newNameInputRef.current.parentElement?.scrollIntoView({ block: 'center' });
         }
     }, [creating]);
 
@@ -354,28 +359,26 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
         }
     }, [editingId]);
 
-    // Handle Escape key
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                if (editingId) {
-                    setEditingId(null);
-                } else if (creating) {
-                    setCreating(false);
-                } else if (showDeleteAllConfirm && !deletingAll) {
-                    setShowDeleteAllConfirm(false);
-                } else if (showDeleteEmptyConfirm && !deletingEmpty) {
-                    setShowDeleteEmptyConfirm(false);
-                } else if (deleteConfirmId) {
-                    setDeleteConfirmId(null);
-                } else {
-                    onClose();
-                }
-            }
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [editingId, creating, deleteConfirmId, showDeleteAllConfirm, deletingAll, showDeleteEmptyConfirm, deletingEmpty, onClose]);
+    const endCreate = () => {
+        setCreating(false);
+        setNewName('');
+        requestAnimationFrame(() => createButtonRef.current?.focus());
+    };
+
+    const dismiss = () => {
+        if (savingName) return;
+        if (editingId) {
+            setEditingId(null);
+            const rename = editNameInputRef.current?.closest('.fgl-card')?.querySelector<HTMLButtonElement>('.fgl-rename-btn');
+            requestAnimationFrame(() => rename?.focus());
+        } else if (creating) {
+            endCreate();
+        } else if (deleteConfirmId) {
+            setDeleteConfirmId(null);
+        } else {
+            onClose();
+        }
+    };
 
     // Expand & load channels for a specific group
     const toggleExpandGroup = async (groupId: string) => {
@@ -437,22 +440,23 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
 
     const handleCreate = async () => {
         const trimmed = newName.trim();
-        if (!trimmed) return;
+        if (!trimmed || savingName) return;
+        setSavingName(true);
         try {
             await createFailoverGroup(trimmed);
-            setNewName('');
-            setCreating(false);
+            endCreate();
             loadGroups();
         } catch (e) {
             console.error('Failed to create failover group:', e);
+        } finally {
+            setSavingName(false);
         }
     };
 
     const handleNewNameKey = (e: React.KeyboardEvent) => {
-        if (e.key === 'Enter') handleCreate();
-        if (e.key === 'Escape') {
-            setCreating(false);
-            setNewName('');
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat) {
+            e.preventDefault();
+            void handleCreate();
         }
     };
 
@@ -477,8 +481,10 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
     };
 
     const handleEditKey = (e: React.KeyboardEvent) => {
-        if (e.key === 'Enter') commitEdit();
-        if (e.key === 'Escape') setEditingId(null);
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            editNameInputRef.current?.blur();
+        }
     };
 
     const handleDelete = async (groupId: string) => {
@@ -599,8 +605,8 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
 
     return createPortal(
         <>
-            <div className="failover-group-list-overlay" onClick={onClose}>
-                <div className="failover-group-list-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="failover-group-list-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+                <DialogSurface className="failover-group-list-modal" label={t('failover.groups')} onDismiss={dismiss}>
                     {/* Header */}
                     <div className="failover-group-list-header">
                         <div className="failover-group-list-header-left">
@@ -623,6 +629,7 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
                                 <input
                                     type="text"
                                     className="fgl-search-input"
+                                    aria-label={t('failover.searchPlaceholder', { defaultValue: 'Search groups or channel names...' })}
                                     placeholder={t('failover.searchPlaceholder', { defaultValue: 'Search groups or channel names...' })}
                                     value={searchQuery}
                                     onChange={(e) => setSearchQuery(e.target.value)}
@@ -630,7 +637,7 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
 
                                 <div style={{ display: 'flex', gap: '8px' }}>
                                     {!creating ? (
-                                        <button className="fgl-create-btn" onClick={() => setCreating(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                        <button ref={createButtonRef} className="fgl-create-btn" onClick={() => setCreating(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                             <PlusSvg size={13} />
                                             <span>{t('failover.createGroup')}</span>
                                         </button>
@@ -682,13 +689,14 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
                                     <input
                                         ref={newNameInputRef}
                                         className="fgl-create-input"
+                                        aria-label={t('failover.createGroupPlaceholder')} readOnly={savingName}
                                         placeholder={t('failover.createGroupPlaceholder')}
                                         value={newName}
                                         onChange={(e) => setNewName(e.target.value)}
                                         onKeyDown={handleNewNameKey}
                                     />
-                                    <button className="fgl-create-ok" onClick={handleCreate}>{i18n.t('common:create')}</button>
-                                    <button className="fgl-create-cancel" onClick={() => { setCreating(false); setNewName(''); }}>{i18n.t('common:cancel')}</button>
+                                    <button className="fgl-create-ok" disabled={savingName || !newName.trim()} onClick={handleCreate}>{i18n.t('common:create')}</button>
+                                    <button className="fgl-create-cancel" disabled={savingName} onClick={endCreate}>{i18n.t('common:cancel')}</button>
                                 </div>
                             )}
 
@@ -703,11 +711,11 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
                                 border: '1px solid rgba(255, 255, 255, 0.06)',
                                 borderRadius: '8px',
                                 fontSize: '0.8rem',
-                                color: 'rgba(255, 255, 255, 0.75)',
+                                color: 'var(--text-secondary)',
                                 flexWrap: 'wrap',
                                 gap: '10px',
                             }}>
-                                <span style={{ fontWeight: 500, color: 'rgba(255, 255, 255, 0.6)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <span style={{ fontWeight: 500, display: 'flex', alignItems: 'center', gap: '6px' }}>
                                     <SettingsSvg size={13} />
                                     <span>{t('failover.widgetOverlayVisibility', { defaultValue: 'Widget Overlay Visibility:' })}</span>
                                 </span>
@@ -745,12 +753,12 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
                                     border: '1px solid rgba(255, 255, 255, 0.06)',
                                     borderRadius: '8px',
                                     fontSize: '0.8rem',
-                                    color: 'rgba(255, 255, 255, 0.75)',
+                                    color: 'var(--text-secondary)',
                                     flexWrap: 'wrap',
                                     gap: '10px',
                                 }}
                             >
-                                <span style={{ fontWeight: 500, color: 'rgba(255, 255, 255, 0.6)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <span style={{ fontWeight: 500, display: 'flex', alignItems: 'center', gap: '6px' }}>
                                     <SettingsSvg size={13} />
                                     <span>{t('failover.playbackBehavior', { defaultValue: 'Playback:' })}</span>
                                 </span>
@@ -857,18 +865,20 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
                                                             <input
                                                                 ref={editNameInputRef}
                                                                 className="fgl-edit-input"
+                                                                aria-label={i18n.t('common:rename')}
                                                                 value={editName}
                                                                 onChange={(e) => setEditName(e.target.value)}
                                                                 onKeyDown={handleEditKey}
                                                                 onBlur={commitEdit}
                                                             />
-                                                            <button className="fgl-edit-ok" onClick={commitEdit}>
+                                                            <button className="fgl-edit-ok" aria-label={i18n.t('common:save')}
+                                                                onMouseDown={e => e.preventDefault()} onClick={commitEdit}>
                                                                 <CheckSvg size={12} />
                                                             </button>
                                                         </div>
                                                     ) : (
                                                         <>
-                                                            <span className="fgl-card-name">{group.name}</span>
+                                                            <button className="fgl-card-name" aria-expanded={isExpanded} title={group.name}>{group.name}</button>
                                                             <span className={`fgl-card-badge ${group.memberCount > 0 ? 'has-streams' : ''}`}>
                                                                 {t('failover.streamCount', { count: group.memberCount })}
                                                             </span>
@@ -888,7 +898,7 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
                                                     </button>
 
                                                     <button
-                                                        className="fgl-action-btn"
+                                                        className="fgl-action-btn fgl-rename-btn"
                                                         onClick={() => startEdit(group)}
                                                         title={i18n.t('common:rename')}
                                                     >
@@ -928,7 +938,7 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
                                             {isExpanded && (
                                                 <div className="fgl-card-body">
                                                     {members.length === 0 ? (
-                                                        <div style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.4)', padding: '6px 0' }}>
+                                                        <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', padding: '6px 0' }}>
                                                             {t('failover.noChannelsInGroup', { defaultValue: 'No channels in this group yet. Click "Manage Channels" to add streams.' })}
                                                         </div>
                                                     ) : (
@@ -973,15 +983,17 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
                         </span>
                         <button className="close-done-btn" onClick={onClose}>{i18n.t('common:done')}</button>
                     </div>
-                </div>
+                </DialogSurface>
             </div>
 
             {showDeleteAllConfirm && (
                 <div
                     className="fgl-confirm-overlay"
-                    onClick={() => { if (!deletingAll) setShowDeleteAllConfirm(false); }}
+                    onClick={e => { if (e.target === e.currentTarget && !deletingAll) setShowDeleteAllConfirm(false); }}
                 >
-                    <div className="fgl-confirm-modal" onClick={(e) => e.stopPropagation()}>
+                    <DialogSurface className="fgl-confirm-modal"
+                        label={t('failover.deleteAllTitle', { defaultValue: 'Delete All Failover Groups' })}
+                        onDismiss={() => { if (!deletingAll) setShowDeleteAllConfirm(false); }}>
                         <h3 className="fgl-confirm-title">
                             <WarningSvg size={18} />
                             <span>{t('failover.deleteAllTitle', { defaultValue: 'Delete All Failover Groups' })}</span>
@@ -1008,16 +1020,18 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
                                 {deletingAll ? i18n.t('common:deleting') : i18n.t('common:yesDelete')}
                             </button>
                         </div>
-                    </div>
+                    </DialogSurface>
                 </div>
             )}
 
             {showDeleteEmptyConfirm && (
                 <div
                     className="fgl-confirm-overlay"
-                    onClick={() => { if (!deletingEmpty) setShowDeleteEmptyConfirm(false); }}
+                    onClick={e => { if (e.target === e.currentTarget && !deletingEmpty) setShowDeleteEmptyConfirm(false); }}
                 >
-                    <div className="fgl-confirm-modal" onClick={(e) => e.stopPropagation()}>
+                    <DialogSurface className="fgl-confirm-modal"
+                        label={t('failover.deleteEmptyTitle', { defaultValue: 'Remove Empty Failover Groups' })}
+                        onDismiss={() => { if (!deletingEmpty) setShowDeleteEmptyConfirm(false); }}>
                         <h3 className="fgl-confirm-title">
                             <WarningSvg size={18} />
                             <span>{t('failover.deleteEmptyTitle', { defaultValue: 'Remove Empty Failover Groups' })}</span>
@@ -1044,7 +1058,7 @@ export function FailoverGroupListModal({ onClose }: FailoverGroupListModalProps)
                                 {deletingEmpty ? i18n.t('common:deleting') : t('failover.deleteEmptyAction', { defaultValue: 'Remove Empty Groups' })}
                             </button>
                         </div>
-                    </div>
+                    </DialogSurface>
                 </div>
             )}
 

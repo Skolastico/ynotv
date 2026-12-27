@@ -24,13 +24,49 @@
     border-radius: var(--glass-modal-radius, 12px);
     width: 90%;
     max-width: 600px;
-    max-height: 80vh;
+    max-height: min(80vh, calc(100% - 16px));
+    box-sizing: border-box;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
     display: flex;
     flex-direction: column;
     box-shadow: var(--glass-settings-shadow, var(--glass-shadow, 0 20px 60px rgba(0, 0, 0, 0.5)));
     color: var(--glass-modal-color, inherit);
     /* Ensure CSS variables are inherited properly */
     font-size: var(--channel-font-size, 14px);
+}
+
+.channel-manager-modal > .channel-list {
+    min-height: min(10rem, 50vh);
+}
+
+.channel-manager-modal > :not(.channel-list),
+.channel-manager-header .close-btn {
+    flex-shrink: 0;
+}
+
+.channel-manager-modal .filter-words-input-row input {
+    min-width: 0;
+}
+
+.channel-manager-modal .channel-manager-footer {
+    flex-wrap: wrap;
+}
+
+@media (max-width: 660px), (max-height: 580px) {
+    .channel-manager-modal {
+        width: calc(100% - 16px);
+        max-height: calc(100% - 16px);
+    }
+    .channel-manager-modal > :is(.channel-manager-header, .channel-manager-stats, .channel-manager-actions,
+        .channel-manager-footer, .channel-search, .filter-words-panel) {
+        padding: 10px 12px;
+    }
+    .channel-manager-actions .divider-vertical { display: none; }
+    .channel-manager-modal .channel-manager-actions button { padding: 6px 8px; }
+    .channel-manager-modal .channel-manager-footer button { padding-inline: 8px; }
 }
 
 .channel-manager-header {
@@ -682,6 +718,8 @@
 }
 
 .channel-reorder .order-btn {
+    padding: 0;
+    white-space: nowrap;
     width: 24px;
     height: 24px;
     border-radius: 4px;

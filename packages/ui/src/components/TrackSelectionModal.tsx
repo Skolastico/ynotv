@@ -1,5 +1,6 @@
 import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from './common/DialogSurface';
 import { Bridge } from '../services/tauri-bridge';
 import { useSettingsStore } from '../stores/settingsStore';
 import { StoredChannel } from '../db';
@@ -242,7 +243,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
   const handleTrackKeyDown = (e: ReactKeyboardEvent<HTMLElement>, action: () => void) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      action();
+      if (!e.repeat) action();
     }
   };
 
@@ -411,11 +412,11 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
     : (activeTab === 'tracks' ? 'Audio Tracks' : 'Audio Devices');
 
   return (
-    <div className="track-modal-overlay" onClick={onClose}>
-      <div className="track-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="track-modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <DialogSurface className="track-modal" label={title} onDismiss={onClose}>
         <div className="track-modal-header">
           <h3>{title}</h3>
-          <button className="track-modal-close" onClick={onClose}>×</button>
+          <button className="track-modal-close" aria-label={t('close')} onClick={onClose}>×</button>
         </div>
 
         {type === 'subtitle' ? (
@@ -423,12 +424,14 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
             <button 
               className={`track-modal-tab ${activeTab === 'tracks' ? 'active' : ''}`}
               onClick={() => setActiveTab('tracks')}
+              aria-pressed={activeTab === 'tracks'}
             >
               Subtitle Tracks
             </button>
             <button 
               className={`track-modal-tab ${activeTab === 'settings' ? 'active' : ''}`}
               onClick={() => setActiveTab('settings')}
+              aria-pressed={activeTab === 'settings'}
             >
               Subtitle Settings
             </button>
@@ -438,19 +441,21 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
             <button 
               className={`track-modal-tab ${activeTab === 'tracks' ? 'active' : ''}`}
               onClick={() => setActiveTab('tracks')}
+              aria-pressed={activeTab === 'tracks'}
             >
               Audio Tracks
             </button>
             <button 
               className={`track-modal-tab ${activeTab === 'devices' ? 'active' : ''}`}
               onClick={() => setActiveTab('devices')}
+              aria-pressed={activeTab === 'devices'}
             >
               Audio Devices
             </button>
           </div>
         )}
 
-        <div className="track-modal-content">
+        <div className="track-modal-content" key={activeTab}>
           {loading ? (
             <div className="track-modal-loading">{t('loading')}</div>
           ) : (
@@ -473,7 +478,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
                     >
                       -0.1s
                     </button>
-                    <span className="audio-sync-value">
+                    <span className="audio-sync-value" aria-live="polite">
                       {audioDelay > 0 ? `+${audioDelay.toFixed(1)}s` : `${audioDelay.toFixed(1)}s`}
                     </span>
                     <button 
@@ -520,7 +525,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
                     >
                       -0.1s
                     </button>
-                    <span className="audio-sync-value">
+                    <span className="audio-sync-value" aria-live="polite">
                       {subDelay > 0 ? `+${subDelay.toFixed(1)}s` : `${subDelay.toFixed(1)}s`}
                     </span>
                     <button 
@@ -562,6 +567,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
                         min="10" 
                         max="80" 
                         value={subSize} 
+                        aria-label={t('fontSize')}
                         onChange={(e) => handleSubSizeChange(parseInt(e.target.value))}
                       />
                     </div>
@@ -578,6 +584,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
                         min="0" 
                         max="100" 
                         value={subVerticalOffset} 
+                        aria-label={t('verticalPosition')}
                         onChange={(e) => handleSubPosChange(parseInt(e.target.value))}
                       />
                     </div>
@@ -591,18 +598,21 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
                       <button 
                         className={`audio-sync-btn ${subAlign === 'left' ? 'active-align' : ''}`}
                         onClick={() => handleSubAlignChange('left')}
+                        aria-pressed={subAlign === 'left'}
                       >
                         Left
                       </button>
                       <button 
                         className={`audio-sync-btn ${subAlign === 'center' ? 'active-align' : ''}`}
                         onClick={() => handleSubAlignChange('center')}
+                        aria-pressed={subAlign === 'center'}
                       >
                         Center
                       </button>
                       <button 
                         className={`audio-sync-btn ${subAlign === 'right' ? 'active-align' : ''}`}
                         onClick={() => handleSubAlignChange('right')}
+                        aria-pressed={subAlign === 'right'}
                       >
                         Right
                       </button>
@@ -617,6 +627,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
                       <input 
                         type="color" 
                         value={subColor} 
+                        aria-label={t('textColor')}
                         onChange={(e) => handleSubColorChange(e.target.value)}
                       />
                       <span className="subtitle-hex-val">{subColor.toUpperCase()}</span>
@@ -631,6 +642,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
                       <input 
                         type="checkbox" 
                         checked={subBackgroundEnabled} 
+                        aria-label={t('backgroundBox')}
                         onChange={(e) => handleSubBackgroundToggle(e.target.checked)}
                       />
                       <span className="subtitle-toggle-slider"></span>
@@ -647,6 +659,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
                           <input 
                             type="color" 
                             value={subBackgroundColor} 
+                            aria-label={t('backgroundColor')}
                             onChange={(e) => handleSubBackgroundColorChange(e.target.value)}
                           />
                           <span className="subtitle-hex-val">{subBackgroundColor.toUpperCase()}</span>
@@ -664,6 +677,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
                             min="0" 
                             max="100" 
                             value={subBackgroundOpacity} 
+                            aria-label={t('backgroundOpacity')}
                             onChange={(e) => handleSubBackgroundOpacityChange(parseInt(e.target.value))}
                           />
                         </div>
@@ -679,6 +693,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
                       <li
                         key={device.name}
                         role="button"
+                        aria-pressed={isSelected}
                         tabIndex={0}
                         className={`track-item ${isSelected ? 'selected' : ''}`}
                         onClick={() => handleSelectDevice(device.name)}
@@ -710,6 +725,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
                             role="button"
                             tabIndex={0}
                             className={`track-item ${selectedId === 0 && !selectedCcId ? 'selected' : ''}`}
+                            aria-pressed={selectedId === 0 && !selectedCcId}
                             onClick={handleDisable}
                             onKeyDown={(e) => handleTrackKeyDown(e, handleDisable)}
                           >
@@ -722,6 +738,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
                             role="button"
                             tabIndex={0}
                             className={`track-item ${selectedId === track.id && !selectedCcId ? 'selected' : ''}`}
+                            aria-pressed={selectedId === track.id && !selectedCcId}
                             onClick={() => handleSelect(track.id)}
                             onKeyDown={(e) => handleTrackKeyDown(e, () => handleSelect(track.id))}
                           >
@@ -750,6 +767,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
                             role="button"
                             tabIndex={0}
                             className={`track-item ${selectedCcId === cc.id ? 'selected' : ''}`}
+                            aria-pressed={selectedCcId === cc.id}
                             onClick={() => handleSelectCc(cc.id)}
                             onKeyDown={(e) => handleTrackKeyDown(e, () => handleSelectCc(cc.id))}
                           >
@@ -771,7 +789,7 @@ export function TrackSelectionModal({ isOpen, type, onClose, channel }: TrackSel
         <div className="track-modal-footer">
           <button className="track-modal-btn" onClick={onClose}>{t('cancel')}</button>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 }

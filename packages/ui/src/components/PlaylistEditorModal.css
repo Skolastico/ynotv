@@ -13,15 +13,16 @@
     display: flex;
     justify-content: center;
     align-items: center;
-    z-index: 1000;
+    z-index: 10200;
     backdrop-filter: var(--glass-overlay-filter, blur(10px));
     -webkit-backdrop-filter: var(--glass-overlay-filter, blur(10px));
 }
 
 .playlist-editor-modal {
-    width: 95vw;
+    width: 95%;
     max-width: 1100px;
-    height: 85vh;
+    height: 85%;
+    container: playlist-editor / size;
     background: var(--glass-settings-bg, var(--bg-secondary, #121225));
     border: var(--glass-settings-border, 1px solid rgba(255, 255, 255, 0.08));
     box-shadow: var(--glass-settings-shadow, 0 24px 70px rgba(0, 0, 0, 0.7));
@@ -31,7 +32,10 @@
     display: flex;
     flex-direction: column;
     color: var(--glass-modal-color, var(--text-primary, #fff));
-    overflow: hidden;
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    scrollbar-width: thin;
 }
 
 /* ── Header ── */
@@ -39,6 +43,8 @@
     padding: var(--mg-hdr-padding, 16px 24px);
     border-bottom: var(--mg-hdr-border-bottom, 1px solid rgba(255, 255, 255, 0.08));
     display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
     justify-content: space-between;
     align-items: center;
     background: var(--mg-hdr-bg, rgba(255, 255, 255, 0.02));
@@ -47,6 +53,8 @@
 
 .ple-header-left {
     display: flex;
+    min-width: 0;
+    flex: 1 1 220px;
     align-items: center;
     gap: 12px;
 }
@@ -56,6 +64,7 @@
 }
 
 .ple-name-title {
+    min-width: 0;
     margin: 0;
     font-size: var(--mg-hdr-title-font-size, 1.15rem);
     font-weight: var(--mg-hdr-title-weight, 600);
@@ -67,12 +76,26 @@
     border-bottom: 1px dashed rgba(255, 255, 255, 0.3);
 }
 
-.ple-name-title:hover {
+.ple-name-title button,
+.ple-block-title-row .ple-block-title {
+    padding: 0;
+    border: 0;
+    color: inherit;
+    background: transparent;
+    text-align: start;
+    font: inherit;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.ple-name-title:not(.readonly):hover,
+.ple-block-title-row .ple-block-title:hover {
     color: var(--accent-primary, #00d4ff);
     border-color: var(--accent-primary, #00d4ff);
 }
 
 .ple-name-input {
+    min-width: 0;
     font-size: 1.15rem;
     font-weight: 600;
     background: var(--modal-input-bg, rgba(0, 0, 0, 0.4));
@@ -95,6 +118,7 @@
 
 .ple-header-right {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
     align-items: center;
 }
@@ -137,9 +161,47 @@
 
 /* ── Workspace ── */
 .playlist-editor-workspace {
-    flex: 1;
+    flex: 1 0 auto;
+    min-height: 0;
     display: flex;
     overflow: hidden;
+}
+
+/* Preserve the source and destination panes even below the usual desktop size. */
+.playlist-editor-workspace .ple-panel-content {
+    min-height: 9rem;
+    flex: 1 1 9rem;
+}
+
+.playlist-editor-modal :is(.ple-right-header-title-row, .ple-right-header-title-row > div,
+    .ple-block-card, .ple-cat-header, .ple-cat-ch-actions) {
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.playlist-editor-modal :is(.ple-block-info, .ple-cat-toggle) {
+    flex-basis: 110px;
+    min-width: 0;
+}
+
+@container playlist-editor (max-width: 675px) {
+    .playlist-editor-workspace { flex-direction: column; }
+    .playlist-editor-workspace > :is(.playlist-editor-left, .playlist-editor-right) {
+        width: 100%;
+        border-right: 0;
+    }
+    .playlist-editor-left { border-bottom: 1px solid var(--surface-border); }
+    .playlist-editor-header, .ple-panel-header, .playlist-editor-workspace .ple-panel-content {
+        padding: 10px 12px;
+    }
+    .ple-header-right { gap: 6px; }
+    .ple-header-right :is(.ple-show-hidden-label, .ple-export-btn, .ple-close-btn) {
+        padding: 6px 8px;
+    }
+    .playlist-editor-workspace .ple-panel-content {
+        flex: 0 1 auto;
+        max-height: 65cqh;
+    }
 }
 
 .playlist-editor-left {
@@ -279,7 +341,7 @@
     padding: 10px 14px;
     background: transparent;
     border: none;
-    color: #fff;
+    color: var(--text-primary, #fff);
     cursor: pointer;
     text-align: left;
     font-family: inherit;
@@ -553,16 +615,10 @@
     flex-wrap: wrap;
 }
 
-.ple-block-title {
+.ple-block-title-row .ple-block-title {
     font-size: 0.9rem;
     font-weight: 600;
-    cursor: pointer;
     border-bottom: 1px dashed transparent;
-}
-
-.ple-block-title:hover {
-    color: var(--accent-primary, #00d4ff);
-    border-color: var(--accent-primary, #00d4ff);
 }
 
 .ple-original-title-hint {

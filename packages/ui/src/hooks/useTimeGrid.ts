@@ -101,7 +101,8 @@ export function useTimeGrid({
 
     // Update anchor to current time (snapped to hour)
     const updateNow = () => {
-      setAnchor(floorToHour(getNow()));
+      const hour = floorToHour(getNow());
+      setAnchor(current => current.getTime() === hour.getTime() ? current : hour);
     };
 
     // Update immediately

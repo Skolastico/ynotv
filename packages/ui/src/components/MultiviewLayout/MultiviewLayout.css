@@ -156,6 +156,7 @@
    overflow:hidden on the grid clips it so it can never leak over other views. */
 .layout-mpv-placeholder,
 .layout-2x2-mpv {
+    container: multiview-screen / size;
     position: relative;
     grid-column: 1;
     grid-row: 1;
@@ -167,6 +168,13 @@
 .layout-pip-container:hover .multiview-cell-controls {
     opacity: 1;
     pointer-events: auto;
+}
+
+@media (hover: none) {
+    .layout-mpv-placeholder .multiview-cell-controls {
+        opacity: 1;
+        pointer-events: auto;
+    }
 }
 
 .layout-2x2-cells .multiview-cell-container,

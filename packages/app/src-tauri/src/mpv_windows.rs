@@ -14,7 +14,34 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::ClientOptions;
 use serde_json::{json, Value};
 
+/// One extra prebuffer on the next tune after repeated starvation. Only keep
+/// the origin in memory, never the channel path, login or query string.
+#[derive(Default)]
+struct BufferHistory {
+    origin: Option<String>,
+    first: Option<std::time::Instant>,
+    repeated: Option<std::time::Instant>,
+}
+
+impl BufferHistory {
+    fn tune(&mut self, origin: Option<String>, now: std::time::Instant) -> bool {
+        let protect = origin.is_some() && self.origin == origin
+            && self.repeated.is_some_and(|at| now.duration_since(at) < Duration::from_secs(90));
+        *self = Self { origin, ..Self::default() };
+        protect
+    }
+
+    fn starved(&mut self, now: std::time::Instant) {
+        if self.origin.is_none() { return; }
+        if self.first.is_some_and(|at| now.duration_since(at) < Duration::from_secs(30)) {
+            self.repeated = Some(now);
+        }
+        self.first = Some(now);
+    }
+}
+
 pub struct MpvState {
+    buffering: Arc<Mutex<BufferHistory>>,
     pub process: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     pub child: Mutex<Option<CommandChild>>,
     pub pid: Mutex<u32>,
@@ -36,6 +63,7 @@ pub struct MpvState {
 impl MpvState {
     pub fn new() -> Self {
         MpvState {
+            buffering: Arc::default(),
             process: Mutex::new(None),
             child: Mutex::new(None),
             pid: Mutex::new(0),
@@ -138,11 +166,15 @@ pub struct MpvStatus {
     pub video_track_id: Option<Value>,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
-#[serde(untagged)]
-enum MpvResponse {
-    Event { event: String, name: Option<String>, data: Option<Value> },
-    Response { request_id: u64, error: Option<String>, data: Option<Value> },
+// Borrow the fixed IPC identifiers from the line. An untagged enum would first
+// materialize a generic copy of every event (including the entire cache tree).
+#[derive(Deserialize, Debug)]
+struct MpvResponse<'a> {
+    event: Option<&'a str>,
+    name: Option<&'a str>,
+    request_id: Option<u64>,
+    error: Option<String>,
+    data: Option<Value>,
 }
 
 /// Find an MPV child HWND by exact Window Title using Win32 EnumChildWindows
@@ -537,18 +569,7 @@ async fn try_spawn_mpv<R: Runtime>(app: &AppHandle<R>, state: &tauri::State<'_, 
         }));
     }
 
-    // Wait for startup
-    tokio::time::sleep(Duration::from_millis(1000)).await;
-
-    // Verify process is still alive before trying IPC
-    if !is_process_alive(pid) {
-        log::error!("[MPV] mpv process (pid={}) died during startup", pid);
-        kill_and_clear_state(state);
-        return Err(format!("mpv process (pid={}) died during startup. Check that target/debug/mpv.exe is valid and not blocked by antivirus.", pid));
-    }
-
-    // Connect to IPC
-    let connect_res = connect_ipc(app, state, &socket_path).await;
+    let connect_res = connect_ipc(app, state, &socket_path, pid).await;
 
     if connect_res.is_err() {
         log::error!("[MPV] IPC connection failed: {:?}", connect_res);
@@ -568,19 +589,34 @@ async fn try_spawn_mpv<R: Runtime>(app: &AppHandle<R>, state: &tauri::State<'_, 
     connect_res
 }
 
+fn sample_due(last: &mut Option<std::time::Instant>, now: std::time::Instant, interval_ms: u64) -> bool {
+    if last.is_some_and(|t| now.duration_since(t) < Duration::from_millis(interval_ms)) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
 async fn connect_ipc<R: Runtime>(
     app: &AppHandle<R>,
     state: &tauri::State<'_, MpvState>,
     socket_path: &str,
+    pid: u32,
 ) -> Result<(), String> {
     let stream = {
-        let mut retries = 5;
+        // The pipe usually exists long before the first second. Preserve the
+        // previous 3.5 s startup budget on slow disks and antivirus scans.
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(3500);
+        let mut delay = Duration::from_millis(10);
         loop {
             match ClientOptions::new().open(socket_path) {
                 Ok(s) => break Ok(s),
-                Err(_) if retries > 0 => {
-                    tokio::time::sleep(Duration::from_millis(500)).await;
-                    retries -= 1;
+                Err(_) if !is_process_alive(pid) => {
+                    break Err(format!("mpv process (pid={}) died before IPC was ready", pid));
+                }
+                Err(_) if tokio::time::Instant::now() < deadline => {
+                    tokio::time::sleep_until((tokio::time::Instant::now() + delay).min(deadline)).await;
+                    delay = (delay * 2).min(Duration::from_millis(80));
                 }
                 Err(e) => break Err(format!("Failed to connect to named pipe: {}", e)),
             }
@@ -608,6 +644,7 @@ async fn connect_ipc<R: Runtime>(
 
     // Spawn reader task
     let app_handle = app.clone();
+    let buffering = state.buffering.clone();
     let pending_requests = state.pending_requests.clone();
 
     tauri::async_runtime::spawn(async move {
@@ -635,6 +672,8 @@ async fn connect_ipc<R: Runtime>(
         // already compensates by polling eof-reached in its status monitor;
         // here the observed property delivers the same signal event-driven.
         let mut last_eof_reached = false;
+        let mut last_progress = None;
+        let mut last_cache = None;
 
         loop {
             line.clear();
@@ -643,8 +682,22 @@ async fn connect_ipc<R: Runtime>(
                 Ok(_) => {
                     if let Ok(msg) = serde_json::from_str::<MpvResponse>(&line) {
                         match msg {
-                            MpvResponse::Event { event, name, data } => {
-                                if event == "file-loaded" {
+                            MpvResponse { event: Some(event), name, data, .. } => {
+                                if event == "start-file" {
+                                    // time-pos and duration can become unavailable between
+                                    // files. Never send the old position with the new track.
+                                    status.position = 0.0;
+                                    status.duration = 0.0;
+                                    status.paused_for_cache = false;
+                                    status.eof_reached = false;
+                                    last_eof_reached = false;
+                                    status.core_idle = true;
+                                    status.video_track_id = None;
+                                    status.video_format = None;
+                                    last_progress = None;
+                                    last_cache = None;
+                                    let _ = app_handle.emit("mpv-status", &status);
+                                } else if event == "file-loaded" {
                                     // mpv has just finished loading a new file and auto-selected
                                     // subtitle tracks (potentially activating both embedded CEA-608
                                     // closed-captions AND a soft WebVTT track simultaneously, which
@@ -655,6 +708,8 @@ async fn connect_ipc<R: Runtime>(
                                     let _ = tx_for_reader.try_send(disable_sid.to_string());
                                     let _ = app_handle.emit("mpv-file-loaded", true);
                                 } else if event == "seek" {
+                                    last_progress = None;
+                                    last_cache = None;
                                     // mpv started a seek — emit so the frontend can suppress
                                     // subtitle display during the seek on stalker portal VODs.
                                     let _ = app_handle.emit("mpv-seek", true);
@@ -664,13 +719,25 @@ async fn connect_ipc<R: Runtime>(
                                     let _ = app_handle.emit("mpv-playback-restart", true);
                                 } else if event == "property-change" {
                                     if let (Some(name), Some(data)) = (name, data) {
-                                        match name.as_str() {
+                                        match name {
                                             "pause" => status.playing = !data.as_bool().unwrap_or(false),
                                             "volume" => status.volume = data.as_f64().unwrap_or(100.0),
                                             "mute" => status.muted = data.as_bool().unwrap_or(false),
-                                            "time-pos" => status.position = data.as_f64().unwrap_or(0.0),
+                                            "time-pos" => {
+                                                let position = data.as_f64().unwrap_or(0.0);
+                                                if status.position == 0.0 && position > 0.0 {
+                                                    last_progress = None;
+                                                }
+                                                status.position = position;
+                                            }
                                             "duration" => status.duration = data.as_f64().unwrap_or(0.0),
-                                            "paused-for-cache" => status.paused_for_cache = data.as_bool().unwrap_or(false),
+                                            "paused-for-cache" => {
+                                                let paused = data.as_bool().unwrap_or(false);
+                                                if paused && !status.paused_for_cache && status.playing && status.position > 0.0 {
+                                                    buffering.lock().unwrap().starved(std::time::Instant::now());
+                                                }
+                                                status.paused_for_cache = paused;
+                                            }
                                             "core-idle" => status.core_idle = data.as_bool().unwrap_or(false),
                                             "eof-reached" => {
                                                 let eof = data.as_bool().unwrap_or(false);
@@ -703,6 +770,11 @@ async fn connect_ipc<R: Runtime>(
                                             "vid" => status.video_track_id = Some(data.clone()),
                                             "video-format" => status.video_format = data.as_str().map(|s| s.to_string()),
                                             "demuxer-cache-state" => {
+                                                // This property has its own payload. It never
+                                                // changes MpvStatus, so don't send both.
+                                                if !sample_due(&mut last_cache, std::time::Instant::now(), if status.playing { 1000 } else { 500 }) {
+                                                    continue;
+                                                }
                                                 // Emit timeshift-update event for frontend scrubber
                                                 if let Some(obj) = data.as_object() {
                                                     let cache_start = obj.get("cache-start").and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -723,7 +795,17 @@ async fn connect_ipc<R: Runtime>(
                                             }
                                             _ => {}
                                         }
-                                        let _ = app_handle.emit("mpv-status", status.clone());
+                                        if name == "demuxer-cache-state" {
+                                            continue;
+                                        }
+                                        // Keep full precision locally (including the end-file
+                                        // snapshot). Only the UI clock needs a lower cadence.
+                                        if (name == "duration" || (name == "time-pos" && status.playing && !status.core_idle))
+                                            && !sample_due(&mut last_progress, std::time::Instant::now(), 250)
+                                        {
+                                            continue;
+                                        }
+                                        let _ = app_handle.emit("mpv-status", &status);
                                     }
                                 } else if event == "end-file" {
                                     // Parse fallback errors if stderr didn't catch them
@@ -759,7 +841,7 @@ async fn connect_ipc<R: Runtime>(
                                     }
                                 }
                             }
-                            MpvResponse::Response { request_id, error, data } => {
+                            MpvResponse { request_id: Some(request_id), error, data, .. } => {
                                 let mut pending = pending_requests.lock().unwrap();
                                 if let Some(sender) = pending.remove(&request_id) {
                                     if let Some(err) = error {
@@ -771,6 +853,7 @@ async fn connect_ipc<R: Runtime>(
                                     let _ = sender.send(Ok(data.unwrap_or(Value::Null)));
                                 }
                             }
+                            _ => {}
                         }
                     }
                 }
@@ -786,7 +869,9 @@ async fn connect_ipc<R: Runtime>(
     let _ = send_command_internal(state, "observe_property", vec![json!(3), json!("mute")]).await;
     let _ = send_command_internal(state, "observe_property", vec![json!(4), json!("time-pos")]).await;
     let _ = send_command_internal(state, "observe_property", vec![json!(5), json!("duration")]).await;
-    let _ = send_command_internal(state, "observe_property", vec![json!(6), json!("demuxer-cache-state")]).await;
+    if crate::read_store_setting(app, "timeshiftEnabled").and_then(|v| v.as_bool()).unwrap_or(true) {
+        let _ = send_command_internal(state, "observe_property", vec![json!(6), json!("demuxer-cache-state")]).await;
+    }
     let _ = send_command_internal(state, "observe_property", vec![json!(7), json!("paused-for-cache")]).await;
     let _ = send_command_internal(state, "observe_property", vec![json!(8), json!("core-idle")]).await;
     let _ = send_command_internal(state, "observe_property", vec![json!(9), json!("vid")]).await;
@@ -822,9 +907,12 @@ async fn send_command_internal(
     });
 
     let tx_channel = state.ipc_tx.lock().unwrap().clone();
-    if let Some(sender) = tx_channel {
-        sender.send(cmd_json.to_string()).await.map_err(|e| e.to_string())?;
-    } else {
+    let sent = match tx_channel {
+        Some(sender) => sender.send(cmd_json.to_string()).await.is_ok(),
+        None => false,
+    };
+    if !sent {
+        state.pending_requests.lock().unwrap().remove(&request_id);
         return Err("IPC not connected".to_string());
     }
 
@@ -879,7 +967,7 @@ pub async fn init_mpv_with_params<R: Runtime>(
         if pid > 0 && is_process_alive(pid) {
             log::info!("[MPV] Process alive (pid={}), reconnecting IPC...", pid);
             let socket_path = get_socket_path();
-            return connect_ipc(&app, &state, &socket_path).await;
+            return connect_ipc(&app, &state, &socket_path, pid).await;
         } else {
             log::warn!("[MPV] Previous process (pid={}) is dead; clearing state and respawning", pid);
             kill_and_clear_state(&state);
@@ -889,8 +977,125 @@ pub async fn init_mpv_with_params<R: Runtime>(
     spawn_mpv(&app, &state, custom_params).await
 }
 
-pub async fn load_file<R: Runtime>(app: &AppHandle<R>, url: String) -> Result<(), String> {
+#[tauri::command]
+pub async fn mpv_timeshift_observation(app: AppHandle, enabled: bool) -> Result<(), String> {
     let state = app.state::<MpvState>();
+    if !*state.socket_connected.lock().unwrap() { return Ok(()); }
+    // Re-registering the same ID in mpv adds a second observer.
+    send_command_internal(&state, "unobserve_property", vec![json!(6)]).await?;
+    if enabled {
+        send_command_internal(&state, "observe_property", vec![json!(6), json!("demuxer-cache-state")]).await?;
+    }
+    Ok(())
+}
+
+// Per-file overrides expire on the next load, including the switch to VOD.
+// Leave unknown formats, local recordings and user tuning alone.
+fn live_options(url: &str, live: bool, timeshift: bool, args: &[String]) -> serde_json::Map<String, Value> {
+    let mut options = serde_json::Map::new();
+    if !live || !(url.starts_with("https://") || url.starts_with("http://")) {
+        return options;
+    }
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let extension = path.rsplit('.').next().unwrap_or_default();
+    let ts = extension.eq_ignore_ascii_case("ts");
+    if !ts && !extension.eq_ignore_ascii_case("m3u8") {
+        return options;
+    }
+    let custom = |key: &str| args.iter().any(|arg| {
+        arg.trim_start_matches('-').split(['=', ' ']).next() == Some(key)
+    });
+    if !custom("demuxer-lavf-analyzeduration") && !custom("demuxer-lavf-probesize")
+        && !custom("demuxer-lavf-o") && !custom("demuxer-lavf-probe-info") {
+        // Direct MPEG-TS can start as soon as the first audio/video packets arrive.
+        // HLS needs a larger probe. Recovery loads still use mpv's full defaults.
+        options.insert("demuxer-lavf-analyzeduration".into(), json!(if ts { "0.25" } else { "0.5" }));
+    }
+    if !timeshift && !custom("cache-secs") && !custom("demuxer-readahead-secs")
+        && !custom("demuxer-max-bytes") && !custom("cache-pause-wait") {
+        options.insert("cache-secs".into(), json!("30"));
+        // Keep the entire forward jitter buffer. Reclaim already played packets.
+        if !custom("demuxer-max-back-bytes") {
+            options.insert("demuxer-max-back-bytes".into(), json!("0"));
+        }
+    }
+    options
+}
+
+fn tune_resources(
+    opts: &mut serde_json::Map<String, Value>, quality: &str, recovering: bool, args: &[String],
+) {
+    if opts.is_empty() || recovering || quality == "quality" { return; }
+    // Only trim read-ahead that we added ourselves. Keep the larger reserve
+    // after repeated underruns, and never shrink the configured rewind window.
+    if let Some(seconds) = opts.get_mut("cache-secs") {
+        *seconds = json!(if quality == "performance" { "18" } else { "24" });
+    }
+    if quality != "performance" { return; }
+    let has = |key: &str| args.iter().any(|arg| {
+        arg.trim_start_matches('-').split(['=', ' ']).next() == Some(key)
+    });
+    // Preserve automatic sizing for renderers/filters with temporal references.
+    if !args.iter().any(|a| a == "--vo=gpu") || !args.iter().any(|a| a == "--hwdec=auto")
+        || args.iter().any(|arg| {
+            let key = arg.trim_start_matches('-').split(['=', ' ']).next().unwrap_or("");
+            key.starts_with("vf") || key.starts_with("glsl-shader") || key.starts_with("deinterlace")
+                || matches!(key, "interpolation" | "hdr-compute-peak") && !arg.ends_with("=no")
+                || matches!(key, "profile" | "gpu-api" | "gpu-context" | "hwdec-extra-frames"
+                    | "video-reversal-buffer" | "play-direction" | "video-sync" | "tscale")
+        })
+    {
+        return;
+    }
+    opts.insert("hwdec-extra-frames".into(), json!("4"));
+    for key in ["correct-downscaling", "linear-downscaling"] {
+        if !has(key) && !has(&format!("no-{key}")) {
+            opts.insert(key.into(), json!("no"));
+        }
+    }
+}
+
+pub async fn load_file<R: Runtime>(
+    app: &AppHandle<R>, url: String, live: bool, timeshift: bool, user_agent: Option<String>, quality: &str,
+) -> Result<(), String> {
+    let state = app.state::<MpvState>();
+    let mut options = {
+        let args = state.last_spawn_args.lock().unwrap();
+        let mut opts = live_options(&url, live, timeshift, &args);
+        let adaptive = opts.contains_key("demuxer-lavf-analyzeduration")
+            && !args.iter().any(|arg| matches!(arg.trim_start_matches('-').split(['=', ' ']).next(),
+                Some("cache-pause" | "no-cache-pause" | "cache-pause-initial" | "no-cache-pause-initial" |
+                    "cache-pause-wait" | "no-cache" | "cache-secs" | "demuxer-readahead-secs"))
+                || arg.trim_start_matches('-') == "cache=no");
+        let origin = if adaptive {
+            tauri::Url::parse(&url).ok().map(|u| u.origin().ascii_serialization())
+        } else { None };
+        let recovering = state.buffering.lock().unwrap().tune(origin, std::time::Instant::now());
+        tune_resources(&mut opts, quality, recovering, &args);
+        if recovering {
+            opts.insert("cache-pause-initial".into(), json!("yes"));
+            opts.insert("cache-pause-wait".into(), json!("3.75"));
+        }
+        opts
+    };
+    if !options.is_empty() {
+        // Reset sync together with the tune instead of waiting for a separate IPC reply.
+        options.insert("audio-delay".into(), json!("0"));
+        if let Some(agent) = &user_agent {
+            options.insert("user-agent".into(), json!(agent));
+        }
+        let args = vec![json!(url), json!("replace"), json!(-1), Value::Object(options)];
+        match send_command_internal(&state, "loadfile", args).await {
+            // Older sidecars predate the insertion-index argument. A rejected
+            // command never opened a connection, so retry without overrides.
+            Err(error) if error == "invalid parameter" => {}
+            result => return result.map(|_| ()),
+        }
+    }
+    if let Some(agent) = user_agent {
+        let _ = set_property(app, "user-agent".into(), json!(agent)).await;
+    }
+    let _ = set_property(app, "audio-delay".into(), json!(0.0)).await;
     send_command_internal(&state, "loadfile", vec![Value::String(url)]).await.map(|_| ())
 }
 
@@ -1239,4 +1444,96 @@ pub async fn set_verbose_logging<R: Runtime>(app: &AppHandle<R>, enabled: bool) 
     )
     .await
     .map(|_| ())
+}
+
+#[cfg(test)]
+mod playback_tests {
+    use super::*;
+
+    #[test]
+    fn ipc_decodes_events_and_direct_replies() {
+        let tick: MpvResponse = serde_json::from_str(r#"{"event":"property-change","name":"time-pos","data":1.5}"#).unwrap();
+        assert_eq!(tick.name, Some("time-pos"));
+        assert_eq!(tick.data, Some(json!(1.5)));
+        let reply: MpvResponse = serde_json::from_str(r#"{"request_id":12,"data":{"tracks":[]},"error":"success"}"#).unwrap();
+        assert_eq!(reply.request_id, Some(12));
+        assert_eq!(reply.data.unwrap()["tracks"], json!([]));
+    }
+
+    #[test]
+    fn resource_limits_respect_user_tuning_and_recovery() {
+        let url = "https://example.test/live.ts";
+        let args = ["--vo=gpu".into(), "--hwdec=auto".into()];
+        for (profile, timeshift, recovering, expected) in [
+            ("performance", false, false, "18"), ("balanced", false, false, "24"),
+            ("quality", false, false, "30"), ("performance", false, true, "30"),
+            ("performance", true, false, ""),
+        ] {
+            let mut opts = live_options(url, true, timeshift, &args);
+            tune_resources(&mut opts, profile, recovering, &args);
+            assert_eq!(opts.get("cache-secs").and_then(Value::as_str).unwrap_or(""), expected);
+            assert_eq!(opts.contains_key("hwdec-extra-frames"), profile == "performance" && !recovering);
+        }
+        for custom in ["--vf=lavfi=yadif", "--interpolation=yes", "--deinterlace=yes", "--hwdec-extra-frames=12"] {
+            let mut custom_args = args.to_vec();
+            custom_args.push(custom.into());
+            let mut opts = live_options(url, true, false, &custom_args);
+            tune_resources(&mut opts, "performance", false, &custom_args);
+            assert!(!opts.contains_key("hwdec-extra-frames"));
+        }
+    }
+
+    #[test]
+    fn additional_buffer_is_bound_to_origin_and_consumed_once() {
+        let start = std::time::Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let a = Some("https://a.test".to_owned());
+        let mut history = BufferHistory::default();
+        assert!(!history.tune(a.clone(), at(0)));
+        history.starved(at(2));
+        assert!(!history.tune(a.clone(), at(4)));
+        history.starved(at(6));
+        history.starved(at(9));
+        assert!(history.tune(a.clone(), at(12)));
+        assert!(!history.tune(a.clone(), at(13)));
+        history.starved(at(20));
+        history.starved(at(22));
+        assert!(!history.tune(a.clone(), at(120)));
+        history.starved(at(140));
+        history.starved(at(142));
+        assert!(!history.tune(Some("https://b.test".into()), at(145)));
+        assert!(!history.tune(a, at(146)));
+    }
+
+    #[test]
+    fn progress_gate_keeps_first_and_latest_ticks() {
+        let start = std::time::Instant::now();
+        let mut last = None;
+        let sent: Vec<_> = (0..1000)
+            .filter(|&ms| sample_due(&mut last, start + Duration::from_millis(ms), 250))
+            .collect();
+        assert_eq!(sent, [0, 250, 500, 750]);
+        last = None; // a seek or a new file
+        assert!(sample_due(&mut last, start + Duration::from_millis(751), 250));
+    }
+
+    #[test]
+    fn live_tuning_is_scoped_to_network_channels() {
+        let ts = "https://example.test/stream.TS?token=.m3u8";
+        assert!(live_options(ts, false, false, &[]).is_empty());
+        assert!(live_options("file:///movie.ts", true, false, &[]).is_empty());
+        assert!(live_options("https://example.test/movie.mp4?a=.ts", true, false, &[]).is_empty());
+        let enabled = live_options(ts, true, true, &[]);
+        assert_eq!(enabled.len(), 1);
+        assert_eq!(enabled["demuxer-lavf-analyzeduration"], "0.25");
+        let hls = live_options("http://example.test/live.m3u8", true, false, &[]);
+        assert_eq!(hls["demuxer-lavf-analyzeduration"], "0.5");
+        assert_eq!(hls["demuxer-max-back-bytes"], "0");
+        assert!(!live_options(ts, true, false, &["--demuxer-max-back-bytes=4MiB".into()])
+            .contains_key("demuxer-max-back-bytes"));
+        assert_eq!(hls["cache-secs"], "30");
+        assert!(live_options(ts, true, false, &[
+            "--cache-secs=90".into(), "--demuxer-lavf-probesize=2MiB".into(),
+        ]).is_empty());
+    }
 }

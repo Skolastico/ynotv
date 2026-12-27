@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import i18n from '../i18n';
+import { DialogSurface } from './common/DialogSurface';
 import { OnScreenKeyboard } from './OnScreenKeyboard';
 import './OnScreenKeyboardModal.css';
 
@@ -27,32 +30,45 @@ export function OnScreenKeyboardModal({
   onCancel,
 }: OnScreenKeyboardModalProps) {
   const [value, setValue] = useState(initialValue);
+  const original = useRef(initialValue);
 
   const setValueAndNotify = (next: string) => {
     setValue(next);
     onValueChange?.(next);
   };
 
-  return (
-    <div className="osk-input-overlay" onClick={onCancel}>
-      <div className="osk-input-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="osk-input-title">{title}</div>
+  const cancel = () => {
+    if (value !== original.current) onValueChange?.(original.current);
+    onCancel();
+  };
+
+  // The host can be a transformed, clipped toolbar inside another dialog.
+  return createPortal(
+    <div className="osk-input-overlay" onClick={(event) => {
+      event.stopPropagation();
+      if (event.target === event.currentTarget) cancel();
+    }}>
+      <DialogSurface className="osk-input-modal" label={title} onDismiss={cancel}>
+        <div className="osk-input-title" data-typing={Boolean(value)}>{title}</div>
         <OnScreenKeyboard
           value={value}
           onKeyPress={(char) => setValueAndNotify(value + char)}
-          onBackspace={() => setValueAndNotify(value.slice(0, -1))}
+          onBackspace={() => setValueAndNotify(Array.from(value).slice(0, -1).join(''))}
           onClear={() => setValueAndNotify('')}
           onDone={() => onCommit(value)}
-          onCancel={onCancel}
+          onCancel={cancel}
         />
         <button
+          type="button"
           className="modal-close osk-input-close"
-          onClick={onCancel}
-          title="Close"
+          onClick={cancel}
+          title={i18n.t('common:close')}
+          aria-label={i18n.t('common:close')}
         >
           ✕
         </button>
-      </div>
-    </div>
+      </DialogSurface>
+    </div>,
+    document.body,
   );
 }

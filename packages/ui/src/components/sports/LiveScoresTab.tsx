@@ -1,8 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import type { SportsEvent } from '@ynotv/core';
 import {
   getAvailableCategories,
-  getLeaguesByCategory,
   isEventLiveOrPastStart,
 } from '../../services/sports';
 import { useSportsSettingsStore } from '../../stores/sportsSettingsStore';
@@ -11,6 +10,7 @@ import { useSetSportsSelectedTab } from '../../stores/uiStore';
 import { useEpgClockFormat } from '../../stores/uiStore';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
+import { FollowedGames } from './MatchAlerts';
 import { GameCard } from './GameCard';
 import { GameDetail } from './GameDetail';
 import { GameCardSkeleton } from './LoadingSkeleton';
@@ -63,14 +63,21 @@ export function LiveScoresTab({
     }
   };
 
-  const categories = getAvailableCategories();
-  
-  const filteredEvents = selectedCategory === 'all' 
-    ? events 
-    : events.filter(e => {
-        const leagueConfig = getLeaguesByCategory(selectedCategory);
-        return leagueConfig.some(l => l.id === e.league.id);
-      });
+  const categories = useMemo(() => getAvailableCategories(), [i18n.language]);
+  // Each league belongs to one category. Count once per feed update rather
+  // than rebuilding the entire league configuration for every event and tab.
+  const byCategory = useMemo(() => {
+    const groups = new Map<string, SportsEvent[]>();
+    const byLeague = new Map<string, SportsEvent[]>();
+    for (const cat of categories) {
+      const group: SportsEvent[] = [];
+      groups.set(cat.id, group);
+      for (const leagueId of cat.leagues) byLeague.set(leagueId, group);
+    }
+    for (const event of events) byLeague.get(event.league.id)?.push(event);
+    return groups;
+  }, [categories, events]);
+  const filteredEvents = selectedCategory === 'all' ? events : byCategory.get(selectedCategory) ?? [];
 
   const liveCount = filteredEvents.filter(isEventLiveOrPastStart).length;
 
@@ -139,24 +146,22 @@ export function LiveScoresTab({
         <div className="live-categories">
           <button
             className={`live-category-btn ${selectedCategory === 'all' ? 'active' : ''}`}
+            aria-pressed={selectedCategory === 'all'}
             onClick={() => setSelectedCategory('all')}
           >
             {i18n.t('sports:all')}
           </button>
           {categories.map(cat => {
-            const count = events.filter(e => {
-              const leagues = getLeaguesByCategory(cat.id);
-              return leagues.some(l => l.id === e.league.id);
-            }).length;
-            
+            const count = byCategory.get(cat.id)?.length ?? 0;
             const hasEnabledLeagues = cat.leagues.some(l => liveLeagues.includes(l));
-            const shouldShow = count > 0 || (loading && events.length === 0 && hasEnabledLeagues);
+            const shouldShow = count > 0 || selectedCategory === cat.id || (loading && events.length === 0 && hasEnabledLeagues);
             if (!shouldShow) return null;
             
             return (
               <button
                 key={cat.id}
                 className={`live-category-btn ${selectedCategory === cat.id ? 'active' : ''}`}
+                aria-pressed={selectedCategory === cat.id}
                 onClick={() => setSelectedCategory(cat.id)}
               >
                 {cat.name}
@@ -265,6 +270,7 @@ export function LiveScoresTab({
         </button>
       </div>
 
+      <FollowedGames />
       {loading && events.length === 0 ? (
         <div className="skeleton-grid">
           {Array.from({ length: 6 }, (_, i) => (
@@ -286,6 +292,11 @@ export function LiveScoresTab({
           </div>
           <h3>{i18n.t('sports:noGamesAvailable')}</h3>
           <p>{i18n.t('sports:noGamesCheckBack')}</p>
+          {selectedCategory !== 'all' ? (
+            <button className="sports-btn" onClick={() => setSelectedCategory('all')}>{i18n.t('common:showAll')}</button>
+          ) : (
+            <button className="sports-btn" onClick={() => setSelectedTab('leagues')}>{i18n.t('sports:allLeagues')}</button>
+          )}
         </div>
       ) : (
         sortedLeagues.map(leagueName => {

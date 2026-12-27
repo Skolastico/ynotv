@@ -304,3 +304,127 @@
 .strem-catalogs-modal-body::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-hover-color, var(--accent-primary, rgba(0, 212, 255, 0.5)));
 }
+
+/* Confirmations are portalled to body. The panel alone inherits the app zoom. */
+.modal-overlay.confirmation-overlay {
+    padding: 8px;
+    z-index: 25000;
+}
+
+.confirmation-overlay .modal-container {
+    container: confirmation / inline-size;
+    box-sizing: border-box;
+    margin: 0;
+    max-width: 420px;
+    max-height: calc((100vh - 16px) / var(--app-zoom, 1));
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    background: var(--bg-secondary);
+    box-shadow: var(--glass-shadow);
+}
+
+.confirmation-overlay .modal-header,
+.confirmation-overlay .modal-footer {
+    flex: none;
+}
+
+.confirmation-overlay .modal-title,
+.confirmation-overlay .modal-message,
+.confirmation-overlay .modal-btn {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.confirmation-overlay .modal-body {
+    flex: 1 1 auto;
+    min-height: 36px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.confirmation-overlay .modal-message {
+    white-space: pre-line;
+}
+
+.confirmation-overlay .modal-btn {
+    min-height: 34px;
+    padding-inline: 16px;
+    white-space: normal;
+    line-height: 1.25;
+}
+
+.confirmation-overlay button:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+}
+
+.confirmation-overlay .modal-btn-secondary:focus-visible,
+.confirmation-overlay .modal-btn-neutral:focus-visible {
+    color: var(--text-primary);
+}
+
+@container confirmation (width < 400px) {
+    .modal-header, .modal-footer {
+        gap: 7px;
+        padding-inline: 14px;
+    }
+    .modal-body {
+        padding: 12px 14px 16px;
+    }
+    .modal-message {
+        padding-inline: 0;
+    }
+    .confirmation-overlay .modal-btn {
+        padding: 8px;
+        flex: 1 1 auto;
+    }
+}
+
+@media (max-height: 520px), (max-width: 520px) {
+    .confirmation-overlay .modal-header {
+        gap: 8px;
+        padding: 10px 12px 0;
+    }
+    .confirmation-overlay .modal-title {
+        font-size: 16px;
+        line-height: 1.25;
+    }
+    .confirmation-overlay .modal-icon {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+    }
+    .confirmation-overlay .modal-icon svg {
+        width: 20px;
+        height: 20px;
+    }
+    .confirmation-overlay .modal-message {
+        padding-inline: 0;
+        font-size: 14px;
+    }
+    .confirmation-overlay .modal-body {
+        padding: 8px 12px;
+    }
+    .confirmation-overlay .modal-input {
+        padding: 7px 10px;
+        margin-top: 8px;
+    }
+    .confirmation-overlay .modal-footer {
+        padding: 6px 12px 10px;
+        gap: 6px;
+    }
+    .confirmation-overlay .modal-btn {
+        padding: 7px 6px;
+        font-size: 13px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .modal-overlay.confirmation-overlay, .confirmation-overlay .modal-container {
+        animation: none;
+    }
+}

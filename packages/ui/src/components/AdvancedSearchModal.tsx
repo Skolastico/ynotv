@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { DialogSurface } from './common/DialogSurface';
+import { KeyboardSearchInput } from './KeyboardSearchInput';
 import { createPortal } from 'react-dom';
 import i18n from '../i18n';
 import { db, type StoredCategory, type CategoryFolder } from '../db';
@@ -273,16 +275,6 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
     }
   }, [initialConfig]);
 
-  // Handle escape key
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, onClose]);
-
   // Group categories by source preserving exact display_order
   const categoriesBySource = useMemo(() => {
     const grouped = new Map<string, StoredCategory[]>();
@@ -370,9 +362,10 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
     setSelectedCategoryIds(new Set());
   }, []);
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = useCallback((value = query) => {
+    if (value.trim().length < 2) return;
     onSearch({
-      query: query.trim(),
+      query: value.trim(),
       scope,
       sourceIds: Array.from(selectedSourceIds),
       categoryIds: Array.from(selectedCategoryIds),
@@ -381,7 +374,7 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
   }, [query, scope, selectedSourceIds, selectedCategoryIds, useForRegular, onSearch]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
       handleSubmit();
     }
   }, [handleSubmit]);
@@ -393,7 +386,7 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
 
   return createPortal(
     <div className="advanced-search-overlay">
-      <div className="advanced-search-modal">
+      <DialogSurface className="advanced-search-modal" label={i18n.t('epg:advancedSearch')} onDismiss={onClose}>
         {/* Header */}
         <div className="advanced-search-header">
           <div className="advanced-search-title">
@@ -403,7 +396,7 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
             </svg>
             <h2>{i18n.t('epg:advancedSearch')}</h2>
           </div>
-          <button className="advanced-search-close-btn" onClick={onClose} aria-label={i18n.t('common:close')}>
+          <button className="advanced-search-close-btn" data-action="close" onClick={onClose} aria-label={i18n.t('common:close')}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -415,23 +408,26 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
         <div className="advanced-search-body">
           {/* Search Input */}
           <div className="advanced-search-section">
-            <label className="advanced-search-label">{i18n.t('epg:searchTerm')}</label>
+            <label className="advanced-search-label" htmlFor="advanced-search-query">{i18n.t('epg:searchTerm')}</label>
             <div className="advanced-search-input-wrap">
               <svg className="advanced-search-input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="11" cy="11" r="8"></circle>
                 <path d="m21 21-4.3-4.3"></path>
               </svg>
-              <input
-                type="text"
+              <KeyboardSearchInput
+                label={i18n.t('epg:searchTerm')}
+                id="advanced-search-query"
                 className="advanced-search-input"
                 placeholder={i18n.t('epg:searchTermPlaceholder')}
                 value={query}
-                onChange={e => setQuery(e.target.value)}
+                onValueChange={setQuery}
+                onSubmit={handleSubmit}
                 onKeyDown={handleKeyDown}
                 autoFocus
               />
               {query && (
-                <button className="advanced-search-input-clear" onClick={() => setQuery('')}>
+                <button className="advanced-search-input-clear" aria-label={i18n.t('common:clearSearch')}
+                  onClick={() => { setQuery(''); document.getElementById('advanced-search-query')?.focus(); }}>
                   ✕
                 </button>
               )}
@@ -444,6 +440,7 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
             <div className="advanced-search-scope">
               <button
                 className={`scope-btn ${scope === 'channels' ? 'active' : ''}`}
+                aria-pressed={scope === 'channels'}
                 onClick={() => setScope('channels')}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -454,6 +451,7 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
               </button>
               <button
                 className={`scope-btn ${scope === 'epg' ? 'active' : ''}`}
+                aria-pressed={scope === 'epg'}
                 onClick={() => setScope('epg')}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -466,6 +464,7 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
               </button>
               <button
                 className={`scope-btn ${scope === 'both' ? 'active' : ''}`}
+                aria-pressed={scope === 'both'}
                 onClick={() => setScope('both')}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -510,14 +509,12 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
                     <div key={source.id} className="filter-source-group">
                       <div
                         className={`filter-source-header ${isExpanded ? 'expanded' : ''}`}
-                        onClick={() => toggleExpandSource(source.id)}
                       >
-                        <svg className="filter-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="9 18 15 12 9 6"></polyline>
-                        </svg>
-                        <div
+                        <button type="button" role="checkbox"
+                          aria-label={source.name}
+                          aria-checked={isIndeterminate ? 'mixed' : isSourceSelected}
                           className={`filter-checkbox ${isSourceSelected ? 'checked' : ''} ${isIndeterminate ? 'indeterminate' : ''}`}
-                          onClick={e => { e.stopPropagation(); toggleSource(source.id); }}
+                          onClick={() => { toggleSource(source.id); }}
                         >
                           {isSourceSelected && !isIndeterminate && (
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -529,11 +526,18 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
                               <line x1="5" y1="12" x2="19" y2="12"></line>
                             </svg>
                           )}
-                        </div>
-                        <span className="filter-source-name">{source.name}</span>
-                        <span className="filter-source-count">
-                          {selectedCount > 0 ? `${selectedCount}/${sourceCategories.length}` : sourceCategories.length}
-                        </span>
+                        </button>
+                        <button type="button" className="filter-disclosure" aria-expanded={isExpanded}
+                          onClick={() => toggleExpandSource(source.id)}
+                        >
+                          <svg className="filter-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="9 18 15 12 9 6"></polyline>
+                          </svg>
+                          <span className="filter-source-name">{source.name}</span>
+                          <span className="filter-source-count">
+                            {selectedCount > 0 ? `${selectedCount}/${sourceCategories.length}` : sourceCategories.length}
+                          </span>
+                        </button>
                       </div>
 
                       {isExpanded && (() => {
@@ -545,21 +549,22 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
                         const renderCatItem = (cat: StoredCategory) => {
                           const isCatSelected = selectedCategoryIds.has(cat.category_id);
                           return (
-                            <div
+                            <button type="button"
+                              aria-pressed={isCatSelected}
                               key={cat.category_id}
                               className={`filter-category-item ${isCatSelected ? 'selected' : ''}`}
                               onClick={() => toggleCategory(cat.category_id, source.id)}
                             >
-                              <div className={`filter-checkbox ${isCatSelected ? 'checked' : ''}`}>
+                              <span aria-hidden="true" className={`filter-checkbox ${isCatSelected ? 'checked' : ''}`}>
                                 {isCatSelected && (
                                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                                     <polyline points="20 6 9 17 4 12"></polyline>
                                   </svg>
                                 )}
-                              </div>
+                              </span>
                               <span className="filter-category-name">{cat.category_name}</span>
                               <span className="filter-category-count">{cat.channel_count ?? 0}</span>
-                            </div>
+                            </button>
                           );
                         };
 
@@ -579,21 +584,12 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
                                   <div key={folder.folder_id} className="filter-folder-group">
                                     <div
                                       className="filter-folder-header"
-                                      onClick={() => {
-                                        setExpandedFolders(prev => {
-                                          const next = new Set(prev);
-                                          if (next.has(folder.folder_id)) next.delete(folder.folder_id);
-                                          else next.add(folder.folder_id);
-                                          return next;
-                                        });
-                                      }}
                                     >
-                                      <svg className="filter-chevron" style={{ transform: isFolderExpanded ? 'rotate(90deg)' : 'rotate(0deg)' }} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                        <polyline points="9 18 15 12 9 6"></polyline>
-                                      </svg>
-                                      <div
+                                      <button type="button" role="checkbox"
+                                        aria-label={folder.name}
+                                        aria-checked={isFolderIndeterminate ? 'mixed' : isFolderSelected}
                                         className={`filter-checkbox ${isFolderSelected ? 'checked' : ''} ${isFolderIndeterminate ? 'indeterminate' : ''}`}
-                                        onClick={e => { e.stopPropagation(); toggleFolderInSearch(folder.folder_id, source.id); }}
+                                        onClick={() => { toggleFolderInSearch(folder.folder_id, source.id); }}
                                       >
                                         {isFolderSelected && !isFolderIndeterminate && (
                                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -605,14 +601,28 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
                                             <line x1="5" y1="12" x2="19" y2="12"></line>
                                           </svg>
                                         )}
-                                      </div>
+                                      </button>
                                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent-primary, #00d4ff)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
                                         <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
                                       </svg>
-                                      <span className="filter-folder-name">{folder.name}</span>
-                                      <span className="filter-source-count">
-                                        {folderSelectedCount > 0 ? `${folderSelectedCount}/${folderCats.length}` : folderCats.length}
-                                      </span>
+                                      <button type="button" className="filter-disclosure" aria-expanded={isFolderExpanded}
+                                        onClick={() => {
+                                            setExpandedFolders(prev => {
+                                              const next = new Set(prev);
+                                              if (next.has(folder.folder_id)) next.delete(folder.folder_id);
+                                              else next.add(folder.folder_id);
+                                              return next;
+                                            });
+                                          }}
+                                      >
+                                        <svg className="filter-chevron" style={{ transform: isFolderExpanded ? 'rotate(90deg)' : 'rotate(0deg)' }} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                          <polyline points="9 18 15 12 9 6"></polyline>
+                                        </svg>
+                                        <span className="filter-folder-name">{folder.name}</span>
+                                        <span className="filter-source-count">
+                                          {folderSelectedCount > 0 ? `${folderSelectedCount}/${folderCats.length}` : folderCats.length}
+                                        </span>
+                                      </button>
                                     </div>
 
                                     {isFolderExpanded && (
@@ -660,7 +670,7 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
           </button>
           <button
             className={`advanced-search-btn primary ${!canSearch ? 'disabled' : ''}`}
-            onClick={handleSubmit}
+            onClick={() => handleSubmit()}
             disabled={!canSearch}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -670,7 +680,7 @@ export function AdvancedSearchModal({ isOpen, initialConfig, onSearch, onClose }
             {i18n.t('epg:search')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

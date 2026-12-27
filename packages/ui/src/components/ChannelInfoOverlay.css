@@ -185,7 +185,8 @@
   height: 100%;
   background: var(--accent-primary, #00d4ff);
   border-radius: 2px;
-  transition: width 0.5s ease;
+  transform-origin: left center;
+  transition: transform 0.5s ease;
 }
 
 /* Responsive */

@@ -168,22 +168,22 @@ export function StremioCatalogRow({
           )}
           {isPageMode ? (
             <>
-              <span className="stremio-row-page-indicator" style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.35)', marginRight: '6px' }}>
+              <span className="stremio-row-page-indicator" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginRight: '6px' }}>
                 {currentPage}
               </span>
-              <button className="stremio-row-nav-btn" onClick={() => onPageChange(-1)} disabled={!currentPage || currentPage <= 1}>
+              <button className="stremio-row-nav-btn" aria-label={i18n.t('vod:prev')} onClick={() => onPageChange(-1)} disabled={!currentPage || currentPage <= 1}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 18l-6-6 6-6" /></svg>
               </button>
-              <button className="stremio-row-nav-btn" onClick={() => onPageChange(1)} disabled={!hasMore}>
+              <button className="stremio-row-nav-btn" aria-label={i18n.t('vod:next')} onClick={() => onPageChange(1)} disabled={!hasMore}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18l6-6-6-6" /></svg>
               </button>
             </>
           ) : (
             <>
-              <button className="stremio-row-nav-btn" onClick={() => scroll('left')} disabled={!canScrollLeft}>
+              <button className="stremio-row-nav-btn" aria-label={i18n.t('vod:scrollLeft')} onClick={() => scroll('left')} disabled={!canScrollLeft}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 18l-6-6 6-6" /></svg>
               </button>
-              <button className="stremio-row-nav-btn" onClick={() => scroll('right')} disabled={!canScrollRight}>
+              <button className="stremio-row-nav-btn" aria-label={i18n.t('vod:scrollRight')} onClick={() => scroll('right')} disabled={!canScrollRight}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18l6-6-6-6" /></svg>
               </button>
             </>
@@ -196,7 +196,9 @@ export function StremioCatalogRow({
             {items.map((item, idx) => {
               const cardImg = landscape ? (item.background || item.poster) : item.poster;
               return (
-                <div
+                <button
+                  type="button"
+                  aria-label={item.name}
                   key={`${item.id}-${idx}`}
                   className={`stremio-row-card ${landscape ? 'landscape' : ''}`}
                   onMouseEnter={(e) => onCardMouseEnter(item, e.currentTarget, e)}
@@ -258,7 +260,7 @@ export function StremioCatalogRow({
                     return null;
                   })()}
               </div>
-            </div>
+            </button>
           );
         })}
           </div>

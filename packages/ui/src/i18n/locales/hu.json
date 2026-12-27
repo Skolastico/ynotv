@@ -1504,6 +1504,7 @@
       "disclaimer": "Jogi nyilatkozat: a ynoTV független, nyílt forráskódú asztali kliens, és nem áll kapcsolatban a Nuvio-val, és nem is támogatja azt. A bejelentkezési adatait kizárólag a Nuvio szervereihez való közvetlen csatlakozásra használjuk a szinkronizáláshoz — a ynoTV soha nem tárolja és nem továbbítja őket.",
       "syncedAt": "Szinkronizálva: {{time}}",
       "profileNamePlaceholder": "Profilnév",
+      "profileColor": "Profil színe",
       "deleteProfileConfirm": "Biztosan törli a(z) „{{name}}” profilt? Ez törli a profil összes szinkronizált adatát.",
       "deleteProfileTooltip": "Profiladatok törlése",
       "tmdbTokenPlaceholder": "eyJhbGciOiJIUzI1Ni...",
@@ -2921,6 +2922,21 @@
     "matches": "Mérkőzések",
     "searchEpgForTeam": "EPG-keresés: {{home}} vs {{away}}",
     "searchEpgForQuery": "EPG-keresés: {{query}}",
+    "alerts": {
+      "follow": "Mérkőzés követése",
+      "unfollow": "Követés leállítása",
+      "following": "Követett mérkőzések",
+      "started": "Elkezdődött a mérkőzés",
+      "goal": "Gól",
+      "points": "Új állás",
+      "correction": "Javított eredmény",
+      "period": "{{period}}. játékrész",
+      "break": "Szünet",
+      "resumed": "Folytatódik a játék",
+      "finished": "Végeredmény",
+      "postponed": "Elhalasztva",
+      "cancelled": "Törölve"
+    },
     "gameCardAria": "{{away}} vs {{home}}, {{status}}",
     "statusScheduled": "Ütemezett",
     "league": "Liga",
@@ -3914,6 +3930,7 @@
     "logoLockedHint": "A logó zárolva van — az EPG-egyezés, forrás vagy automatikus egyezés módosítása megőrzi ezt a logót."
   },
   "live": {
+    "groupPickerDescription": "Válassz egy csoportot, hogy csatornái és éppen futó műsorai megjelenjenek a többi widget mellett.",
     "active": "Aktív",
     "clickPlusToSelect": "Kattintson a + gombra a csatorna kiválasztásához",
     "current": "Jelenlegi",

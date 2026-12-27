@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { SettingsSubTabs } from './SettingsSubTabs';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import { useSettingsStore } from '../../stores/settingsStore';
 import './PlaybackTab.css'; // Reuse existing tab styles
 
+export type NavigationSubTabId = 'titlebar' | 'category' | 'vod' | 'epg';
+
 interface NavigationTabProps {
+  initialSubTab?: NavigationSubTabId;
   navHiddenTabs: string[];
   onNavHiddenTabsChange: (tabs: string[]) => void;
   epgHiddenButtons: string[];
@@ -85,6 +89,7 @@ const EPG_BUTTON_LABEL_KEYS = {
 } as const satisfies Record<EpgButtonId, `epgButtons.${EpgButtonId}`>;
 
 export function NavigationTab({
+  initialSubTab,
   navHiddenTabs,
   onNavHiddenTabsChange,
   epgHiddenButtons,
@@ -108,7 +113,10 @@ export function NavigationTab({
   showVodRecent,
   onShowVodRecentChange,
 }: NavigationTabProps) {
-  const [activeSubTab, setActiveSubTab] = useState<'titlebar' | 'category' | 'vod' | 'epg'>('titlebar');
+  const [activeSubTab, setActiveSubTab] = useState<NavigationSubTabId>(initialSubTab || 'titlebar');
+  useEffect(() => {
+    if (initialSubTab) setActiveSubTab(initialSubTab);
+  }, [initialSubTab]);
   const { t } = useTranslation('nav');
   const storeShowVodAll = useSettingsStore((s) => s.showVodAll);
   const storeShowVodFavorites = useSettingsStore((s) => s.showVodFavorites);
@@ -168,34 +176,13 @@ export function NavigationTab({
 
   return (
     <div className="playback-tab-content" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div className="settings-tabs" style={{ padding: '0 20px', flexShrink: 0 }}>
-        <button
-          className={`settings-tab ${activeSubTab === 'titlebar' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('titlebar')}
-        >
-          {i18n.t('settings:navigation.tabs.titlebar')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'category' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('category')}
-        >
-          {i18n.t('settings:navigation.tabs.category')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'vod' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('vod')}
-        >
-          {i18n.t('settings:navigation.tabs.vod')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'epg' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('epg')}
-        >
-          {i18n.t('settings:navigation.tabs.epg')}
-        </button>
-      </div>
-
-      <div className="settings-tab-content">
+      <SettingsSubTabs label={i18n.t('settings:tabs.navigation')}
+        active={activeSubTab} onChange={setActiveSubTab} items={[
+          { id: 'titlebar', label: i18n.t('settings:navigation.tabs.titlebar') },
+          { id: 'category', label: i18n.t('settings:navigation.tabs.category') },
+          { id: 'vod', label: i18n.t('settings:navigation.tabs.vod') },
+          { id: 'epg', label: i18n.t('settings:navigation.tabs.epg') },
+        ]}>
         {activeSubTab === 'titlebar' && (
           <div className="settings-section" style={{ paddingBottom: '8px' }}>
             <div className="section-header">
@@ -223,6 +210,7 @@ export function NavigationTab({
                   </div>
                 </div>
                 <input
+                  aria-label={t(NAV_ITEM_LABEL_KEYS[item.id])}
                   type="checkbox"
                   checked={isVisible(item.id)}
                   onChange={(e) => handleToggle(item.id, e.target.checked)}
@@ -251,6 +239,7 @@ export function NavigationTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:navigation.showAllChannels')}
                     type="checkbox"
                     checked={showAllChannels}
                     onChange={(e) => onShowAllChannelsChange(e.target.checked)}
@@ -267,6 +256,7 @@ export function NavigationTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:navigation.showFavorites')}
                     type="checkbox"
                     checked={showFavorites}
                     onChange={(e) => onShowFavoritesChange(e.target.checked)}
@@ -283,6 +273,7 @@ export function NavigationTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:navigation.showWatchlist')}
                     type="checkbox"
                     checked={showWatchlist}
                     onChange={(e) => onShowWatchlistChange(e.target.checked)}
@@ -299,6 +290,7 @@ export function NavigationTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:navigation.showRecentlyViewed')}
                     type="checkbox"
                     checked={showRecentlyViewed}
                     onChange={(e) => onShowRecentlyViewedChange(e.target.checked)}
@@ -328,6 +320,7 @@ export function NavigationTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:navigation.showVodAll')}
                     type="checkbox"
                     checked={effectiveShowVodAll}
                     onChange={(e) => handleVodAllToggle(e.target.checked)}
@@ -344,6 +337,7 @@ export function NavigationTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:navigation.showVodFavorites')}
                     type="checkbox"
                     checked={effectiveShowVodFavorites}
                     onChange={(e) => handleVodFavoritesToggle(e.target.checked)}
@@ -360,6 +354,7 @@ export function NavigationTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:navigation.showVodPlaylists')}
                     type="checkbox"
                     checked={effectiveShowVodPlaylists}
                     onChange={(e) => handleVodPlaylistsToggle(e.target.checked)}
@@ -376,6 +371,7 @@ export function NavigationTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:navigation.showVodLocal')}
                     type="checkbox"
                     checked={effectiveShowVodLocal}
                     onChange={(e) => handleVodLocalToggle(e.target.checked)}
@@ -392,6 +388,7 @@ export function NavigationTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:navigation.showVodRecent')}
                     type="checkbox"
                     checked={effectiveShowVodRecent}
                     onChange={(e) => handleVodRecentToggle(e.target.checked)}
@@ -430,6 +427,7 @@ export function NavigationTab({
                   </div>
                 </div>
                 <input
+                  aria-label={t(EPG_BUTTON_LABEL_KEYS[item.id])}
                   type="checkbox"
                   checked={isEpgButtonVisible(item.id)}
                   onChange={(e) => handleEpgToggle(item.id, e.target.checked)}
@@ -481,6 +479,7 @@ export function NavigationTab({
                 </div>
               </div>
               <input
+                aria-label={i18n.t('settings:navigation.epgCatchupFilter')}
                 id="epg-catchup-filter"
                 type="checkbox"
                 checked={epgCatchupFilterEnabled}
@@ -490,7 +489,7 @@ export function NavigationTab({
             </div>
           </div>
         )}
-      </div>
+      </SettingsSubTabs>
     </div>
   );
 }

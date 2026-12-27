@@ -63,3 +63,10 @@ thoughts/
 **/libmpv/libmpv-2.dll
 nul
 /.freebuff
+
+# Local workspace state and test downloads
+/.agents/
+/.codex/
+/.impeccable/
+/output/
+__pycache__/

@@ -54,6 +54,7 @@
 }
 
 .settings-nav-item {
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -80,4 +81,8 @@
   font-weight: var(--stg-nav-active-weight, 500);
   border: var(--stg-nav-active-border, none);
   box-shadow: var(--stg-nav-active-shadow, none);
+}
+
+html.modern-ui-v3[data-theme="light"] .settings-sidebar {
+  --stg-nav-active-color: color-mix(in srgb, var(--accent-primary) 80%, black);
 }

@@ -1059,7 +1059,7 @@ html.modern-ui-v3 {
   --sm-as-hdr-padding: 20px 24px 16px;
   --sm-as-footer-padding: 16px 24px 20px;
   --sm-as-divider-color: rgba(255, 255, 255, 0.15);
-  --sm-as-input-placeholder: rgba(255, 255, 255, 0.3);
+  --sm-as-input-placeholder: var(--text-secondary);
   --sm-as-clear-bg: rgba(255, 255, 255, 0.08);
   --sm-as-clear-color: rgba(255, 255, 255, 0.6);
   --sm-as-clear-radius: 6px;
@@ -1267,9 +1267,6 @@ html.modern-ui-v3 {
   --src-type-radius: 20px;
   --src-type-font-size: 0.64rem;
   --src-type-letter-spacing: 0.08em;
-  --src-enabled-border-left: 3px solid color-mix(in srgb, var(--accent-primary, #00d4ff) 55%, transparent);
-  --src-disabled-opacity: 0.5;
-  --src-disabled-border-left: 3px solid rgba(255, 255, 255, 0.1);
   --src-btn-blur: blur(8px) saturate(130%);
   --src-btn-radius: 7px;
   --src-btn-primary-bg: color-mix(in srgb, var(--accent-primary, #00d4ff) 25%, rgba(255, 255, 255, 0.04));
@@ -1691,41 +1688,7 @@ html.modern-ui-v3[data-theme="light"] {
   --sm-a-btn-hover-bg: rgba(0, 0, 0, 0.06);
   --sm-a-btn-hover-border: rgba(0, 0, 0, 0.15);
   --sm-a-btn-hover-color: #000;
-  /* Advanced search modal — light */
-  --sm-as-modal-bg: rgba(255, 255, 255, 0.45);
-  --sm-as-modal-border: 1px solid rgba(0, 0, 0, 0.08);
-  --sm-as-modal-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 8px 32px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.02);
-  --sm-as-modal-color: #000;
-  --sm-as-divider-color: rgba(0, 0, 0, 0.15);
-  --sm-as-input-placeholder: rgba(0, 0, 0, 0.3);
-  --sm-as-clear-bg: rgba(0, 0, 0, 0.05);
-  --sm-as-clear-color: rgba(0, 0, 0, 0.6);
-  --sm-as-clear-hover-bg: rgba(0, 0, 0, 0.1);
-  --sm-as-clear-hover-color: #000;
-  --sm-as-scope-bg: rgba(0, 0, 0, 0.03);
-  --sm-as-scope-border: 1px solid rgba(0, 0, 0, 0.08);
-  --sm-as-scope-color: rgba(0, 0, 0, 0.7);
-  --sm-as-scope-hover-bg: rgba(0, 0, 0, 0.06);
-  --sm-as-scope-hover-border: rgba(0, 0, 0, 0.15);
-  --sm-as-scope-hover-color: #000;
-  --sm-as-filters-bg: rgba(0, 0, 0, 0.03);
-  --sm-as-filters-border: 1px solid rgba(0, 0, 0, 0.06);
-  --sm-as-filter-hover-bg: rgba(0, 0, 0, 0.04);
-  --sm-as-src-name-color: rgba(0, 0, 0, 0.85);
-  --sm-as-cat-name-color: rgba(0, 0, 0, 0.6);
-  --sm-as-cat-name-sel-color: #000;
-  --sm-as-checkbox-border: rgba(0, 0, 0, 0.25);
-  --sm-as-loading-color: rgba(0, 0, 0, 0.5);
-  --sm-as-empty-color: rgba(0, 0, 0, 0.4);
-  --sm-as-toggle-bg: rgba(0, 0, 0, 0.08);
-  --sm-as-toggle-label-color: rgba(0, 0, 0, 0.7);
-  --sm-as-secondary-bg: rgba(0, 0, 0, 0.03);
-  --sm-as-secondary-border: 1px solid rgba(0, 0, 0, 0.08);
-  --sm-as-secondary-color: rgba(0, 0, 0, 0.7);
-  --sm-as-secondary-hover-bg: rgba(0, 0, 0, 0.06);
-  --sm-as-secondary-hover-border: rgba(0, 0, 0, 0.15);
-  --sm-as-secondary-hover-color: #000;
-  --sm-as-count-color: rgba(0, 0, 0, 0.35);
+  /* Light advanced search colors are shared by all layouts in light-theme-overrides.css. */
   /* Sports game-detail modal — light */
   --gd-hdr-border-bottom: 1px solid rgba(0, 0, 0, 0.06);
   --gd-scoreboard-border-bottom: 1px solid rgba(0, 0, 0, 0.06);
@@ -2785,8 +2748,7 @@ html.modern-ui-v3[data-theme="light"] .type-selector button.active {
 
 /* Buttons in Settings modal */
 
-.modern-ui-v3 .save-btn,
-.modern-ui-v3 .settings-fullscreen-btn {
+.modern-ui-v3 .save-btn {
   background: var(--accent-primary, #00d4ff) !important;
   color: var(--set-save-color, #121424) !important;
   font-weight: 600 !important;
@@ -2796,8 +2758,7 @@ html.modern-ui-v3[data-theme="light"] .type-selector button.active {
   box-shadow: var(--set-save-shadow, 0 4px 12px rgba(0, 212, 255, 0.25)) !important;
 }
 
-.modern-ui-v3 .save-btn:hover:not(:disabled),
-.modern-ui-v3 .settings-fullscreen-btn:hover {
+.modern-ui-v3 .save-btn:hover:not(:disabled) {
   background: var(--set-save-hover-bg, #33e0ff) !important;
   transform: translateY(-1px) !important;
   box-shadow: var(--set-save-hover-shadow, 0 6px 16px rgba(0, 212, 255, 0.4)) !important;
@@ -2812,6 +2773,7 @@ html.modern-ui-v3[data-theme="light"] .type-selector button.active {
    (later modal-input batch) in dark and the light rules below. */
 
 .modern-ui-v3 .reset-shortcuts-btn,
+.modern-ui-v3 .settings-fullscreen-btn,
 .modern-ui-v3 .close-btn,
 .modern-ui-v3 .sync-btn,
 .modern-ui-v3 .add-btn {
@@ -2822,7 +2784,17 @@ html.modern-ui-v3[data-theme="light"] .type-selector button.active {
   transition: var(--set-btn-transition, all 0.2s cubic-bezier(0.16, 1, 0.3, 1)) !important;
 }
 
+/* Adding a provider is the primary action beside the batch refresh controls. */
+.modern-ui-v3 .section-actions .add-btn {
+  --set-btn-bg: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  --set-btn-border: 1px solid color-mix(in srgb, var(--accent-primary) 58%, transparent);
+  --set-btn-color: var(--text-primary);
+  --set-btn-hover-bg: color-mix(in srgb, var(--accent-primary) 28%, transparent);
+  --set-btn-hover-border: var(--accent-primary);
+}
+
 .modern-ui-v3 .reset-shortcuts-btn:hover,
+.modern-ui-v3 .settings-fullscreen-btn:hover,
 .modern-ui-v3 .close-btn:hover,
 .modern-ui-v3 .sync-btn:hover:not(:disabled),
 .modern-ui-v3 .add-btn:hover {
@@ -3224,7 +3196,7 @@ html.modern-ui-v3[data-theme="light"] .close-btn:hover {
 }
 
 html.modern-ui-v3[data-theme="light"] .save-btn,
-html.modern-ui-v3[data-theme="light"] .sync-btn,
+html.modern-ui-v3[data-theme="light"] .sync-btn:where(:not(.section-actions .sync-btn)),
 html.modern-ui-v3[data-theme="light"] .add-btn {
   border: 1px solid transparent !important;
   background: var(--accent-primary, #0066cc) !important;
@@ -3232,7 +3204,7 @@ html.modern-ui-v3[data-theme="light"] .add-btn {
 }
 
 html.modern-ui-v3[data-theme="light"] .save-btn:hover:not(:disabled),
-html.modern-ui-v3[data-theme="light"] .sync-btn:hover:not(:disabled),
+html.modern-ui-v3[data-theme="light"] .sync-btn:where(:not(.section-actions .sync-btn)):hover:not(:disabled),
 html.modern-ui-v3[data-theme="light"] .add-btn:hover {
   background: var(--set-save-hover-bg, color-mix(in srgb, var(--accent-primary, #0066cc) 85%, black)) !important;
 }

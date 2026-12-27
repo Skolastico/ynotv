@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from 'react';
+import { DialogSurface } from './common/DialogSurface';
 import { createPortal } from 'react-dom';
 import type { StoredProgram, StoredChannel, WatchlistOptions } from '../db';
 import type { WatchlistItem } from '../db';
@@ -62,20 +63,6 @@ export function WatchlistOptionsModal({
     });
   }, [onConfirm, reminderEnabled, reminderMinutes, autoswitchEnabled, autoswitchSeconds]);
 
-  // Handle escape key
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCancel();
-      }
-    };
-
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, onCancel]);
-
   if (!isOpen || !program || !channel) return null;
 
   const formatEpgTime = (timestamp: number | Date) => {
@@ -84,11 +71,11 @@ export function WatchlistOptionsModal({
   };
 
   return createPortal(
-    <div className="watchlist-modal-overlay" onClick={onCancel}>
-      <div className="watchlist-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="watchlist-modal-overlay" onClick={e => { if (e.target === e.currentTarget) onCancel(); }}>
+      <DialogSurface className="watchlist-modal" label={isEditMode ? i18n.t('common:editWatchlistSettings') : i18n.t('common:addToWatchlist')} onDismiss={onCancel}>
         <div className="watchlist-modal-header">
-          <h3>{isEditMode ? '✏️ Edit Watchlist' : '📋 Add to Watchlist'}</h3>
-          <button className="watchlist-modal-close" onClick={onCancel}>
+          <h3>{isEditMode ? i18n.t('common:editWatchlistSettings') : i18n.t('common:addToWatchlist')}</h3>
+          <button className="watchlist-modal-close" aria-label={i18n.t('common:close')} onClick={onCancel}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -114,24 +101,25 @@ export function WatchlistOptionsModal({
                 checked={reminderEnabled}
                 onChange={(e) => setReminderEnabled(e.target.checked)}
               />
-              <span className="watchlist-option-text">🔔 Set Reminder</span>
+              <span className="watchlist-option-text">🔔 {i18n.t('tvShows:setReminder')}</span>
             </label>
 
             {reminderEnabled && (
               <div className="watchlist-option-detail">
-                <label>{i18n.t('tvShows:remindMe')}</label>
+                <label htmlFor="watchlist-reminder-minutes">{i18n.t('tvShows:remindMe')}</label>
                 <div className="watchlist-reminder-input">
                   <input
                     type="number"
                     min="0"
                     max="120"
+                    id="watchlist-reminder-minutes"
                     value={reminderMinutes}
                     onChange={(e) => setReminderMinutes(Math.max(0, Math.min(120, parseInt(e.target.value) || 0)))}
                   />
                   <span>{i18n.t('common:minutesBeforeStart')}</span>
                 </div>
                 {reminderMinutes === 0 && (
-                  <span className="watchlist-hint">(at program start time)</span>
+                  <span className="watchlist-hint">{i18n.t('tvShows:atProgramStart')}</span>
                 )}
               </div>
             )}
@@ -145,27 +133,28 @@ export function WatchlistOptionsModal({
                 checked={autoswitchEnabled}
                 onChange={(e) => setAutoswitchEnabled(e.target.checked)}
               />
-              <span className="watchlist-option-text">🔄 Auto-Switch Channel</span>
+              <span className="watchlist-option-text">🔄 {i18n.t('tvShows:autoSwitchChannel')}</span>
             </label>
 
             {autoswitchEnabled && (
               <div className="watchlist-option-detail">
-                <label>{i18n.t('common:autoSwitch')}</label>
+                <label htmlFor="watchlist-switch-seconds">{i18n.t('common:autoSwitch')}</label>
                 <div className="watchlist-reminder-input">
                   <input
                     type="number"
                     min="0"
                     max="300"
+                    id="watchlist-switch-seconds"
                     value={autoswitchSeconds}
                     onChange={(e) => setAutoswitchSeconds(Math.max(0, Math.min(300, parseInt(e.target.value) || 0)))}
                   />
                   <span>{i18n.t('common:secondsBeforeProgramStart')}</span>
                 </div>
                 {autoswitchSeconds === 0 ? (
-                  <span className="watchlist-hint">(at program start time)</span>
+                  <span className="watchlist-hint">{i18n.t('tvShows:atProgramStart')}</span>
                 ) : (
                   <span className="watchlist-hint">
-                    Will switch to {channel.name} {autoswitchSeconds} seconds early
+                    {i18n.t('tvShows:willSwitchEarly', { channel: channel.name, seconds: autoswitchSeconds })}
                   </span>
                 )}
               </div>
@@ -175,13 +164,13 @@ export function WatchlistOptionsModal({
 
         <div className="watchlist-modal-footer">
           <button className="watchlist-btn secondary" onClick={onCancel}>
-            Cancel
+            {i18n.t('common:cancel')}
           </button>
           <button className="watchlist-btn primary" onClick={handleConfirm}>
             {isEditMode ? i18n.t('common:saveChanges') : i18n.t('common:addToWatchlist')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

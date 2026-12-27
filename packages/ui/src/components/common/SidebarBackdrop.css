@@ -1,0 +1,57 @@
+/* Keep the title bar accessible while the drawer covers the page. */
+.sidebar-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 44%);
+  z-index: 9;
+}
+
+.active-view-guide > .sidebar-backdrop {
+  position: fixed;
+  inset-block-start: 32px;
+  z-index: 85;
+}
+
+.app .vod-page.compact-sidebar .vertical-sidebar {
+  position: absolute;
+  inset: var(--page-pad-top, 0) auto 0 0;
+  align-self: stretch;
+  min-height: 0;
+  height: auto;
+  max-width: calc(100% - 48px);
+  background: var(--bg-secondary);
+  transition: opacity 140ms ease;
+}
+
+.app.compact-window .category-strip {
+  max-width: calc(100% - 48px);
+}
+
+.app.compact-window .category-strip.visible:not(.autohide) {
+  background: var(--strip-autohide-bg, var(--bg-secondary));
+}
+
+.app.compact-window :is(.category-strip-resizer, .sidebar-edge-hint) {
+  display: none;
+}
+
+.app.compact-window :is(button.show-sidebar-btn, button.vod-show-sidebar-btn),
+:is(button.show-sidebar-btn, button.vod-show-sidebar-btn):focus-visible {
+  transform: translateY(-50%);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.app.compact-window :is(button.show-sidebar-btn, button.vod-show-sidebar-btn) {
+  width: 24px;
+  height: 46px;
+  padding: 0;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--text-primary) 22%, transparent);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.app.compact-window :is(button.show-sidebar-btn, button.vod-show-sidebar-btn):hover {
+  color: var(--accent-primary);
+}

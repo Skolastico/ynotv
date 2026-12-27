@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { DialogSurface } from '../common/DialogSurface';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { LeagueConfig } from '../../stores/sportsSettingsStore';
@@ -275,8 +276,8 @@ export const AutoLinkSettingsModal: React.FC<AutoLinkSettingsModalProps> = ({
   if (!isOpen) return null;
 
   return createPortal(
-    <div className="als-overlay" onClick={onClose}>
-      <div className="als-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="als-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <DialogSurface className="als-modal" label={t('sports:autoLinkSettings')} onDismiss={onClose}>
         {/* Modal Header */}
         <div className="als-header">
           <div className="als-header-info">
@@ -298,7 +299,7 @@ export const AutoLinkSettingsModal: React.FC<AutoLinkSettingsModalProps> = ({
         {/* Navigation Tabs */}
         <div className="als-nav-tabs">
           <button
-            className={`als-nav-tab ${activeTab === 'strategy' ? 'active' : ''}`}
+            className={`als-nav-tab ${activeTab === 'strategy' ? 'active' : ''}`} aria-pressed={activeTab === 'strategy'}
             onClick={() => setActiveTab('strategy')}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -310,7 +311,7 @@ export const AutoLinkSettingsModal: React.FC<AutoLinkSettingsModalProps> = ({
           </button>
 
           <button
-            className={`als-nav-tab ${activeTab === 'sources' ? 'active' : ''}`}
+            className={`als-nav-tab ${activeTab === 'sources' ? 'active' : ''}`} aria-pressed={activeTab === 'sources'}
             onClick={() => setActiveTab('sources')}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -323,7 +324,7 @@ export const AutoLinkSettingsModal: React.FC<AutoLinkSettingsModalProps> = ({
           </button>
 
           <button
-            className={`als-nav-tab ${activeTab === 'categories' ? 'active' : ''}`}
+            className={`als-nav-tab ${activeTab === 'categories' ? 'active' : ''}`} aria-pressed={activeTab === 'categories'}
             onClick={() => setActiveTab('categories')}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -410,8 +411,9 @@ export const AutoLinkSettingsModal: React.FC<AutoLinkSettingsModalProps> = ({
 
               <div className="als-settings-grid-2col">
                 <div className="als-setting-box">
-                  <label className="als-setting-label">{t('sports:minConfidence')}:</label>
+                  <label className="als-setting-label" htmlFor="als-minConfidence">{t('sports:minConfidence')}:</label>
                   <select
+                    id="als-minConfidence"
                     className="als-select-control"
                     value={minConfidence}
                     onChange={(e) => setMinConfidence(parseFloat(e.target.value))}
@@ -426,8 +428,9 @@ export const AutoLinkSettingsModal: React.FC<AutoLinkSettingsModalProps> = ({
                 </div>
 
                 <div className="als-setting-box">
-                  <label className="als-setting-label">{t('sports:channelsPerTeam')}:</label>
+                  <label className="als-setting-label" htmlFor="als-channelsPerTeam">{t('sports:channelsPerTeam')}:</label>
                   <select
+                    id="als-channelsPerTeam"
                     className="als-select-control"
                     value={maxCandidatesPerTeam}
                     onChange={(e) => setMaxCandidatesPerTeam(parseInt(e.target.value, 10))}
@@ -524,12 +527,13 @@ export const AutoLinkSettingsModal: React.FC<AutoLinkSettingsModalProps> = ({
                   <input
                     type="text"
                     className="als-search-input"
+                    aria-label={t('sports:searchCategories')}
                     placeholder={t('sports:searchCategories')}
                     value={categorySearch}
                     onChange={(e) => setCategorySearch(e.target.value)}
                   />
                   {categorySearch && (
-                    <button className="als-search-clear" onClick={() => setCategorySearch('')}>
+                    <button className="als-search-clear" aria-label={t('common:clearSearch')} onClick={() => setCategorySearch('')}>
                       ✕
                     </button>
                   )}
@@ -621,34 +625,27 @@ export const AutoLinkSettingsModal: React.FC<AutoLinkSettingsModalProps> = ({
                         <div
                           className="als-source-group-header"
                           onClick={() => handleToggleExpandSource(group.sourceId)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              handleToggleExpandSource(group.sourceId);
-                            }
-                          }}
                         >
                           <div className="als-source-group-left">
-                            <span className={`als-source-chevron ${isExpanded ? 'expanded' : ''}`}>
+                            <button type="button" aria-expanded={isExpanded} aria-label={group.sourceName} className={`als-source-chevron ${isExpanded ? 'expanded' : ''}`}>
                               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                                 <polyline points="9 18 15 12 9 6" />
                               </svg>
-                            </span>
+                            </button>
                             <label
                               className="als-source-group-checkbox"
                               onClick={(e) => e.stopPropagation()}
                             >
                               <input
                                 type="checkbox"
+                                aria-label={group.sourceName}
                                 checked={isAllGroupSelected}
                                 ref={(el) => {
                                   if (el) el.indeterminate = isSomeGroupSelected;
                                 }}
                                 onChange={() => handleToggleSourceCategories(group.categories)}
                               />
-                              <span className="sss-checkbox-custom" />
+                              <span className="als-checkbox-custom" />
                             </label>
                             <span className="als-source-group-title">{group.sourceName}</span>
                             <span className="als-source-total-count">({group.categories.length})</span>
@@ -720,7 +717,7 @@ export const AutoLinkSettingsModal: React.FC<AutoLinkSettingsModalProps> = ({
             )}
           </div>
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

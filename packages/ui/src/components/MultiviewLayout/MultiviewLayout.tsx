@@ -1,5 +1,6 @@
 import { useRef, useState, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useToolbarDisclosure } from '../../hooks/useToolbarDisclosure';
 import { HlsMultiviewCell } from '../MultiviewCell/HlsMultiviewCell';
 import { CanvasMultiviewCell } from '../MultiviewCell/CanvasMultiviewCell';
 import { PlayIcon, PauseIcon, ReloadIcon, StopIcon, VolumeIcon, AspectRatioIcon } from '../MultiviewCell/MultiviewIcons';
@@ -182,6 +183,7 @@ export function MultiviewLayout({
 }: MultiviewLayoutProps) {
     const { t } = useTranslation('player');
     const [showMainAspectMenu, setShowMainAspectMenu] = useState(false);
+    const aspectDisclosure = useToolbarDisclosure<HTMLDivElement>(showMainAspectMenu, setShowMainAspectMenu);
     const audioMaxVolume = useSettingsStore((s) => s.subtitleSettings?.audioMaxVolume || 100);
     const slot2 = slots.find(s => s.id === 2)!;
     const slot3 = slots.find(s => s.id === 3)!;
@@ -267,6 +269,7 @@ export function MultiviewLayout({
                     <input
                         type="range"
                         className="multiview-cell-volume-slider"
+                        aria-label={t('volume')}
                         min="0"
                         max={audioMaxVolume}
                         value={mainMuted ? 0 : mainVolume}
@@ -283,9 +286,10 @@ export function MultiviewLayout({
                     {mainPlaying ? <PauseIcon /> : <PlayIcon />}
                 </button>
 
-                <div className="multiview-cell-aspect-wrapper">
+                <div className="multiview-cell-aspect-wrapper" {...aspectDisclosure}>
                     <button
                         className="multiview-cell-controls-btn"
+                        aria-expanded={showMainAspectMenu}
                         onClick={() => setShowMainAspectMenu(v => !v)}
                         title={`${t('aspectRatio')}: ${getAspectRatioLabel(mainAspectRatio || 'fit')}`}
                     >

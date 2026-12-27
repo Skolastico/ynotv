@@ -15,11 +15,9 @@
   flex-direction: column;
   z-index: 80;
 
-  /* GPU acceleration hints to prevent smearing */
-  transform: translate3d(0, 100%, 0);
-  will-change: transform, opacity;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
+  /* Keep the guide measurable for virtualization without pinning a full
+     screen compositor layer throughout playback. */
+  transform: translateY(100%);
 
   opacity: 0;
   /* Removed transform and padding-left transitions for instant snapping */
@@ -30,6 +28,15 @@
   transform: none;
   opacity: 1;
   will-change: auto;
+}
+
+.guide-panel.hidden {
+  visibility: hidden;
+}
+
+.guide-panel.hidden .live-dot,
+.guide-panel.hidden .guide-channel-row.currently-playing::before {
+  animation-play-state: paused;
 }
 
 /* With categories visible */
@@ -174,34 +181,124 @@
 
 /* Optional: Indicate it is a preview area if no video is selected */
 .guide-preview-placeholder {
-  color: var(--guide-placeholder-color, rgba(255, 255, 255, 0.5));
-  font-size: var(--guide-placeholder-font-size, 1.2rem);
-  font-weight: var(--guide-placeholder-font-weight, 400);
-  letter-spacing: var(--guide-placeholder-letter-spacing, normal);
-  background: var(--guide-placeholder-bg, var(--surface-color, rgba(0, 0, 0, 0.5)));
-  backdrop-filter: var(--guide-placeholder-filter, blur(var(--glass-blur, 10px)));
-  -webkit-backdrop-filter: var(--guide-placeholder-filter, blur(var(--glass-blur, 10px)));
-  padding: var(--guide-placeholder-padding, 20px 30px);
-  border-radius: var(--guide-placeholder-radius, 12px);
-  border: var(--guide-placeholder-border, var(--glass-border, 1px solid rgba(255, 255, 255, 0.1)));
-  box-shadow: var(--guide-placeholder-shadow, none);
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.guide-select-channel {
+  margin-block: auto;
+  font-size: clamp(14px, 2vw, 22px);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-primary);
+}
+
+.guide-panel:not(.alt-view-active) .guide-top-section:not(.multiview-grid-active) {
+  min-height: 0;
+  max-height: min(54%, max(52px, 100% - 144px));
+}
+
+.guide-panel:not(.alt-view-active) .guide-top-section:not(.multiview-grid-active) .guide-preview-pane {
+  min-height: 0;
+  max-height: calc(46vh / var(--app-zoom, 1));
+  min-width: 0;
+}
+
+.guide-panel:not(.alt-view-active) .guide-top-section:not(.alternate-view, .multiview-grid-active) {
+  --preview-min: min(154px, 54%);
+  --preview-max: max(54%, 100% - 150px);
+}
+
+.guide-panel:not(.alt-view-active) .guide-top-section:not(.alternate-view, .multiview-grid-active) > .guide-preview-pane {
+  min-width: var(--preview-min);
+  max-width: var(--preview-max);
+}
+
+.guide-panel:not(.alt-view-active) .guide-top-section:not(.alternate-view, .multiview-grid-active) > .guide-info-pane {
+  left: clamp(var(--preview-min), var(--preview-width), var(--preview-max));
+}
+
+.guide-panel .guide-info-pane:not(.alt-mode, .multiview-split-active) {
+  container: guide-details / size;
+}
+
+.app.compact-window .guide-info-pane {
+  padding: clamp(6px, 2.4vw, 16px);
+}
+
+@container guide-details (width < 430px) or (height < 240px) {
+  .guide-info-pane .guide-program-title {
+    font-size: min(var(--epg-title-font-size, 32px), clamp(14px, 7cqi, 25px));
+    line-height: 1.15;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .guide-info-pane .guide-program-meta {
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 0;
+  }
+  .guide-info-pane .guide-program-description {
+    margin-top: 0;
+  }
+}
+
+@container guide-details (height < 130px) {
+  .guide-info-pane .guide-program-title {
+    -webkit-line-clamp: 2;
+    margin-bottom: 4px;
+  }
+  .guide-info-pane .guide-program-meta {
+    font-size: 12px;
+    gap: 4px;
+  }
+}
+
+@container guide-details (height < 64px) {
+  .guide-info-pane .guide-program-title {
+    -webkit-line-clamp: 1;
+  }
+  .guide-info-pane .guide-select-channel {
+    font-size: 12px;
+    line-height: 1.15;
+    text-align: center;
+  }
+}
+
+.app.compact-window .guide-info-pane:has(.guide-select-channel) {
+  padding: 3px 6px;
+}
+
+.guide-panel .guide-info-pane:focus-visible {
+  outline: 2px solid var(--accent-primary, #00d4ff);
+  outline-offset: -3px;
+}
+
+.app.compact-window .guide-empty h3 {
+  font-size: 15px;
 }
 
 /* Mini Media Bar for EPG Preview - Gradient scrim with floating pill buttons */
-.guide-preview-minibar {
+/* The glass theme otherwise gives even a 36px-tall preview 32px of padding. */
+.guide-panel .guide-preview-pane .guide-preview-minibar {
+  container: guide-media / inline-size;
+  box-sizing: border-box;
+  max-height: 100%;
   position: absolute;
   bottom: 0;
   left: 0;
   right: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
   z-index: 20;
-  padding: 24px 16px 12px 16px;
+  padding: min(7%, 20px) min(3%, 14px) min(3%, 12px) !important;
   background: var(--gpm-bg, linear-gradient(
     to top,
     rgba(0, 0, 0, 0.88) 0%,
@@ -212,6 +309,16 @@
   backdrop-filter: var(--gpm-filter, blur(12px) saturate(140%));
   -webkit-backdrop-filter: var(--gpm-filter, blur(12px) saturate(140%));
   border-radius: 0 0 12px 12px;
+}
+
+.guide-preview-pane:not(:hover) .guide-preview-minibar:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.guide-panel :is(button, .guide-channel-info, input[type="range"]):focus-visible {
+  outline: 2px solid var(--accent-primary, #00d4ff);
+  outline-offset: -2px;
 }
 
 /* Seek bar row */
@@ -333,7 +440,7 @@
   transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1), background 0.2s;
 }
 
-.guide-minibar-volume:hover {
+.guide-minibar-volume:is(:hover, :focus-within) {
   width: 90px;
   background: rgba(255, 255, 255, 0.16);
 }
@@ -364,16 +471,52 @@
   cursor: pointer;
 }
 
-.guide-minibar-volume:hover .guide-minibar-volume-slider {
+.guide-minibar-volume:is(:hover, :focus-within) .guide-minibar-volume-slider {
   width: 42px;
   opacity: 1;
 }
 
+/* At narrow preview widths expand the volume slider above its button,
+   instead of pushing the PiP control out of the video. */
+@container guide-media (width < 280px) {
+  .guide-preview-minibar .guide-minibar-group {
+    gap: 2px;
+  }
+  .guide-preview-minibar .guide-minibar-btn {
+    width: min(28px, 15cqi);
+    height: min(28px, 15cqi);
+    padding: 2px;
+  }
+  .guide-preview-minibar .guide-minibar-volume {
+    --guide-volume-size: min(28px, 15cqi);
+    position: relative;
+    width: var(--guide-volume-size);
+    height: var(--guide-volume-size);
+    overflow: visible;
+    border: 0;
+  }
+  .guide-minibar-volume .guide-minibar-volume-slider {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    margin: 0;
+    border: 4px solid rgb(0 0 0 / 80%);
+    border-radius: 6px;
+    background: rgb(0 0 0 / 65%);
+  }
+  .guide-minibar-volume:is(:hover, :focus-within) .guide-minibar-volume-slider {
+    width: 68px;
+  }
+  .guide-preview-minibar .guide-minibar-seek-time {
+    display: none;
+  }
+}
+
 /* Volume button — nested inside the pill, flush to left */
 .guide-minibar-volume .guide-minibar-btn {
-  width: 28px !important;
-  height: 28px !important;
-  min-width: 28px;
+  width: var(--guide-volume-size, 28px) !important;
+  height: var(--guide-volume-size, 28px) !important;
+  min-width: var(--guide-volume-size, 28px);
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
@@ -566,6 +709,8 @@
 }
 
 .guide-grid-section {
+  container: guide-grid / size;
+  min-height: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -639,7 +784,7 @@
 }
 
 .guide-program-meta > span:first-child {
-  flex-shrink: 0;
+  overflow-wrap: anywhere;
 }
 
 .guide-program-category {
@@ -664,7 +809,9 @@
   background: var(--guide-prog-bar-bg, var(--surface-border, rgba(255, 255, 255, 0.2)));
   border-radius: 2px;
   width: 200px;
-  flex-shrink: 0;
+  flex: 0 1 200px;
+  min-width: 32px;
+  max-width: 100%;
   overflow: hidden;
   box-shadow: var(--guide-prog-bar-shadow, none);
   margin-top: var(--guide-prog-bar-margin-top, 0);
@@ -786,6 +933,7 @@
 }
 
 .guide-current-time {
+  white-space: nowrap;
   font-size: var(--guide-clock-font-size, 1.4rem);
   font-weight: 300;
   color: var(--accent-primary, #00d4ff);
@@ -987,14 +1135,14 @@
 
 .epg-alphabet-menu {
   position: absolute;
-  top: calc(100% + 6px);
+  top: 100%;
   right: 0;
   background: color-mix(in srgb, var(--surface-color, #181824) 92%, #000 8%);
   border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.2));
   border-radius: 10px;
   padding: 8px;
   display: grid;
-  grid-template-columns: repeat(7, 30px);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
   z-index: 1050;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08);
@@ -1004,22 +1152,12 @@
   box-sizing: border-box;
 }
 
-/* Invisible bridge so hovering from button to menu doesn't trigger mouseleave */
-.epg-alphabet-menu::before {
-  content: '';
-  position: absolute;
-  top: -12px;
-  left: 0;
-  right: 0;
-  height: 12px;
-}
-
 .epg-alphabet-item {
   display: flex;
   align-items: center;
   justify-content: center;
   height: 30px;
-  width: 30px;
+  width: 100%;
   border-radius: 5px;
   border: 1px solid transparent;
   background: color-mix(in srgb, var(--surface-color, #242436) 70%, rgba(255, 255, 255, 0.08) 30%);
@@ -1061,7 +1199,7 @@
 
 .epg-resolution-menu {
   position: absolute;
-  top: calc(100% + 6px);
+  top: 100%;
   right: 0;
   background: color-mix(in srgb, var(--surface-color, #181824) 92%, #000 8%);
   border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.2));
@@ -1078,18 +1216,16 @@
   box-sizing: border-box;
 }
 
-/* Invisible bridge so hovering from button to menu doesn't trigger mouseleave */
-.epg-resolution-menu::before {
-  content: '';
-  position: absolute;
-  top: -12px;
-  left: 0;
-  right: 0;
-  height: 12px;
+/* The guide clips its contents, including these menus, to the pane. */
+.guide-header :is(.epg-resolution-menu, .epg-alphabet-menu) {
+  max-height: max(42px, 100cqh - 58px);
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .epg-resolution-item {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   height: 28px;
@@ -1234,6 +1370,9 @@
 }
 
 .guide-time-marker {
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
@@ -1451,6 +1590,20 @@ html.epg-highlight-border-current .guide-channel-row.currently-playing::after {
   position: absolute;
   bottom: 4px;
   right: 8px;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+}
+
+/* Channel metadata sits in the bottom corner. Keep long names above it
+   without moving the logo or changing the virtual list's row height. */
+.guide-grid-section .guide-channel-info:not(.has-playlist-name, .has-bitrate-badge, .with-source):has(.channel-row-metadata .metadata-badge) .guide-channel-name-container {
+  padding-bottom: 16px;
+}
+
+.guide-grid-section .guide-channel-source {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* Detailed badge styling to match preview panel */
@@ -1752,14 +1905,111 @@ html.epg-disable-channel-fade .guide-channels {
   scroll-behavior: auto !important;
 }
 
+/* Use the size of the actual timeline, including changes to the docked strip. */
+@container guide-grid (width < 790px) {
+  .guide-grid-section .guide-header {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .guide-header .guide-header-left,
+  .guide-header .guide-header-right {
+    gap: 6px;
+  }
+  .guide-header .guide-header-left button:hover :is(.btn-label, .guide-source-count-hint) {
+    max-width: 0;
+    margin-left: 0;
+  }
+  .guide-header .guide-playback-mode-label,
+  .guide-header .guide-search-title:has(~ .guide-search-tabs),
+  .guide-header .guide-search-query:has(~ .guide-search-tabs),
+  .guide-header .guide-channel-count:has(~ .guide-search-tabs) {
+    display: none;
+  }
+  .guide-header .guide-current-time {
+    font-size: 15px;
+  }
+  .guide-header .guide-search-tabs {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    gap: 4px;
+  }
+  .guide-header .search-tab {
+    padding: 4px 7px;
+  }
+}
+
+@container guide-grid (width < 555px) {
+  .guide-header {
+    flex-wrap: wrap;
+  }
+  .guide-header .epg-alphabet-dropdown-container {
+    position: static;
+  }
+  .guide-panel:not(.alt-view-active) .guide-header .epg-resolution-menu {
+    left: 0;
+    right: auto;
+  }
+  .guide-header .epg-alphabet-menu {
+    top: calc(100% - 7px);
+    right: 6px;
+    max-width: calc(100% - 12px);
+    max-height: max(42px, 100cqh - 80px);
+  }
+  .guide-header .guide-nav-btn {
+    margin-right: 0 !important;
+  }
+  .guide-header .guide-header-right {
+    margin-left: auto;
+    gap: 4px;
+  }
+  .guide-header.searching .guide-header-left {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+  .guide-header .guide-current-time {
+    font-size: 14px;
+  }
+  .guide-header .guide-search-tabs .search-tab-icon {
+    display: none;
+  }
+  .guide-header .guide-now-btn {
+    padding-inline: 8px;
+  }
+}
+
+@container guide-grid (width < 330px) {
+  .guide-grid-section .guide-header {
+    padding-inline: 6px;
+    gap: 0;
+  }
+  .guide-header .guide-header-right .guide-nav-btn {
+    padding-inline: 5px !important;
+  }
+  .guide-header .guide-now-btn {
+    padding-inline: 5px;
+  }
+  .guide-header .guide-current-time, .guide-header .search-tab-count {
+    display: none;
+  }
+  .guide-header .guide-header-right {
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 3px;
+  }
+}
+
 /* Empty State */
 .guide-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 100%;
-  padding: 60px 20px;
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: 8px 16px;
   text-align: center;
 }
 
@@ -1778,13 +2028,13 @@ html.epg-disable-channel-fade .guide-channels {
 .guide-empty p {
   margin: 8px 0 0;
   font-size: 0.9rem;
-  color: var(--text-muted, rgba(255, 255, 255, 0.4));
+  color: var(--text-secondary, #ccc);
 }
 
 .guide-empty .hint {
   margin-top: 16px;
   font-size: 0.8rem;
-  color: var(--text-muted, rgba(255, 255, 255, 0.3));
+  color: var(--text-secondary, #ccc);
 }
 
 /* Search Results Styles */
@@ -1796,6 +2046,11 @@ html.epg-disable-channel-fade .guide-channels {
 }
 
 .guide-search-query {
+  min-width: 0;
+  max-width: 24cqi;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 0.9rem;
   color: var(--text-muted, rgba(255, 255, 255, 0.6));
   font-style: italic;
@@ -1842,7 +2097,7 @@ html.epg-disable-channel-fade .guide-channels {
   transform: translateY(12px) scale(0.9);
   pointer-events: none;
   transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-              transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+              transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
               background-color 0.2s ease,
               border-color 0.2s ease,
               color 0.2s ease;
@@ -2594,13 +2849,73 @@ html.epg-disable-channel-fade .guide-channels {
   margin: 0;
 }
 
-/* Watchlist Actions */
+/* Keep watchlist actions outside the text column and reachable without
+   horizontal scrolling, including in the three-column guide. */
+.guide-watchlist .watchlist-row .guide-channel-info {
+  width: var(--epg-channel-column-width, 264px);
+  max-width: 46%;
+  min-width: 0;
+  padding-block: 6px;
+}
+
+.guide-watchlist .watchlist-summary {
+  align-self: center;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 12px;
+  color: var(--text-primary);
+}
+
+.guide-watchlist .watchlist-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guide-watchlist .watchlist-time {
+  color: var(--text-secondary);
+  font-size: 0.85em;
+  margin-top: 3px;
+}
+
+.guide-watchlist .search-section-subtitle {
+  color: var(--text-secondary);
+}
+
+@container guide-grid (width < 620px) {
+  .guide-grid-section .guide-watchlist {
+    padding: 4px 8px;
+  }
+  .guide-watchlist .watchlist-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .guide-watchlist .watchlist-row .guide-channel-info {
+    max-width: 100%;
+    width: auto;
+    padding: 3px 8px;
+  }
+  .guide-watchlist .watchlist-row .guide-channel-number {
+    display: none;
+  }
+  .guide-watchlist .watchlist-summary {
+    padding: 2px 8px 6px;
+  }
+  .guide-watchlist .watchlist-actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    gap: 4px;
+    padding: 4px;
+  }
+}
+
 .watchlist-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
-  background: var(--panel-bg);
+  border-left: 1px solid var(--surface-border);
 }
 
 .watchlist-btn-edit,
@@ -2614,8 +2929,8 @@ html.epg-disable-channel-fade .guide-channels {
   align-items: center;
   justify-content: center;
   transition: all 0.15s ease;
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.7);
+  background: var(--surface-hover);
+  color: var(--text-primary);
 }
 
 .watchlist-btn-edit:hover {

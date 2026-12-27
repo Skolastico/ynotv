@@ -10,7 +10,18 @@
 
 A feature-rich, open source IPTV player for Windows built on [Tauri v2](https://tauri.app) and [mpv](https://mpv.io). 
 
-[Documentation](https://tbeezy.github.io/ynotvdoc)
+## Skolastico edition
+
+This fork of ynoTV 2.5.7 adds a native [Android TV app](android-tv/README.md), [PC to TV account transfer](docs/tv-link.md), [playback optimizations](docs/efficiency.md) and live game alerts. The upstream download links below refer to the original project.
+
+### Follow a game while watching another channel
+
+- **Windows** — Open **Sports** and use the bell on a live or upcoming game. You can also follow a match from its details. Return to your stream. Use the same bell again or remove the match from **Following** in **Live Now** to stop alerts.
+- **Android TV** — Open **Sports calendar**, select a game and choose **Follow game**. Return to the player. Open the same match and choose **Unfollow** to stop.
+
+Selections are saved on each device. While the app is open, a six-second notice shows the latest score without changing the stream or taking focus. Games are checked around kickoff and roughly every 15 seconds during play. The app groups requests by competition and scoreboard date. Changes between two checks can be combined. Timing and coverage depend on the ESPN scoreboard. A live result may arrive ahead of a delayed stream. Alerts finish with the match and stale entries expire 24 hours after the scheduled start.
+
+[Upstream documentation](https://tbeezy.github.io/ynotvdoc)
 
 [![Watch the video](https://i.ibb.co/207znsrw/ynotv-go-Ckngt-Ezr.png)](https://i.ibb.co/207znsrw/ynotv-go-Ckngt-Ezr.png)
 

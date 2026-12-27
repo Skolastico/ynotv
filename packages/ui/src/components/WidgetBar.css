@@ -19,19 +19,26 @@
   border-radius: 12px !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08),
               0 8px 32px rgba(0, 0, 0, 0.4) !important;
-  overflow: hidden;
-  max-height: 240px;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  max-width: calc((100% - 32px) / var(--widget-scale, 1));
+  max-height: min(240px, max(74px, calc((100% - 186px) / var(--widget-scale, 1))));
 
   /* Scale the entire unified panel at once */
   transform: scale(var(--widget-scale, 1));
   transform-origin: bottom left;
 
-  pointer-events: none;
+  pointer-events: auto;
   transition: bottom 0.3s ease;
 }
 
 /* Hairline vertical column dividers between active widget columns */
 .widget-bar > * {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   pointer-events: auto;
   border-right: 1px solid rgba(255, 255, 255, 0.07) !important;
   border-bottom: none !important;
@@ -63,10 +70,11 @@
 .widget-bar .favorites-header,
 .widget-bar .whats-next-header,
 .widget-bar .custom-group-header {
-  padding: 10px 14px 6px 14px;
+  flex-shrink: 0;
+  padding: 8px 14px 6px;
   font-size: 0.62rem;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.75);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   border-bottom: 1px solid rgba(255, 255, 255, 0.07) !important;
@@ -166,7 +174,7 @@
 }
 
 /* Show controls when the widget is hovered */
-[class$="-widget"]:hover .widget-move-controls {
+.widget-bar > :is(:hover, :focus-within) .widget-move-controls {
   opacity: 1;
 }
 
@@ -175,8 +183,8 @@
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 4px;
   color: rgba(255, 255, 255, 0.7);
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -194,3 +202,52 @@
   opacity: 0.3;
   cursor: not-allowed;
 }
+
+.widget-bar:empty { display: none; }
+.widget-bar > * > :first-child > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.widget-bar .widget-move-controls { flex-shrink: 0; }
+.widget-bar :is(button, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-primary, #78d9ff);
+  outline-offset: -2px;
+}
+
+/* On the home screen, reserve separate space for the widget picker and transport. */
+.app:has(.hero-widgets-panel):has(.widget-bar:not(:empty)) {
+  --home-widget-bottom: 72px;
+  --home-widget-top: 48px;
+  --home-widget-height: clamp(74px, calc((100% - 112px) * .46), 240px);
+}
+
+.app.compact-window:has(.hero-widgets-panel):has(.widget-bar:not(:empty)) {
+  --home-widget-top: 40px;
+  --home-widget-bottom: 58px;
+}
+
+.app:has(.hero-widgets-panel) .widget-bar {
+  bottom: var(--home-widget-bottom) !important;
+  max-height: calc(var(--home-widget-height) / var(--widget-scale, 1));
+}
+
+.app:has(.hero-widgets-panel):has(.placeholder__add-source) .widget-bar {
+  max-width: calc(min(240px, 52%) / var(--widget-scale, 1));
+}
+
+.app:has(.widget-bar:not(:empty)) .hero-widgets-panel {
+  max-height: calc(100% - var(--home-widget-top) - var(--home-widget-bottom) - var(--home-widget-height) - 6px);
+}
+
+.app:has(.live-sports-overlay):has(.widget-bar:not(:empty)) .hero-widgets-panel {
+  max-height: max(42px, calc(100% - 146px - var(--home-widget-bottom) - var(--home-widget-height)));
+}
+
+.compact-window .widget-bar > :is(.recent-channels-widget, .favorites-widget, .custom-group-widget) {
+  flex: 0 1 210px;
+  min-width: 136px;
+}
+.compact-window .widget-bar > * > :first-child { padding: 3px 6px; }
+.compact-window .widget-bar .widget-move-btn:disabled { display: none; }
+.compact-window .widget-bar > * > :last-child { min-height: 0; padding-block: 1px; }

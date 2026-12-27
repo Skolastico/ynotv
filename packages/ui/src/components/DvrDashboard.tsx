@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { listen } from '@tauri-apps/api/event';
 import {
     getScheduledRecordings,
     getCompletedRecordings,
+    getRecordingThumbnail,
     getActiveRecordings,
     cancelRecording,
     deleteRecording,
@@ -15,6 +16,7 @@ import {
 } from '../db';
 import { dbEvents } from '../db/sqlite-adapter';
 import { useModal } from './Modal';
+import { DialogSurface } from './common/DialogSurface';
 import { useTranslation } from 'react-i18next';
 import { DvrTab } from './settings/DvrTab';
 import { useDownloadStore } from '../stores/downloadStore';
@@ -83,19 +85,22 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
     // Modal hook
     const { showConfirm, showConfirmThree, showError, showSuccess, showPrompt, ModalComponent } = useModal();
 
-    async function loadData(showLoading = true) {
-        if (showLoading) setLoading(true);
+    // Keep filters, focus and thumbnails mounted while the backend updates a recording.
+    const dataRequest = useRef(0);
+    async function loadData() {
+        const request = ++dataRequest.current;
         try {
             const [schedData, recData] = await Promise.all([
                 getScheduledRecordings(),
                 getCompletedRecordings(),
             ]);
+            if (request !== dataRequest.current) return;
             setScheduled(schedData);
             setRecorded(recData);
         } catch (error) {
             console.error('Failed to load DVR data:', error);
         } finally {
-            if (showLoading) setLoading(false);
+            if (request === dataRequest.current) setLoading(false);
         }
     }
 
@@ -116,6 +121,7 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
         });
 
         return () => {
+            ++dataRequest.current;
             unsubscribeSchedules();
             unsubscribeRecordings();
         };
@@ -124,25 +130,32 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
     // Poll for active recording progress every 1 second
     const prevActiveCountRef = useRef(0);
     useEffect(() => {
+        let disposed = false;
+        let timer: ReturnType<typeof setTimeout>;
         const pollActiveRecordings = async () => {
             const active = await getActiveRecordings();
-            setActiveRecordings(active);
+            if (disposed) return;
+            // Avoid re-rendering the entire dashboard every second when idle.
+            setActiveRecordings(previous => !active.length && !previous.length ? previous : active);
 
             if (active.length !== prevActiveCountRef.current) {
                 prevActiveCountRef.current = active.length;
-                const schedData = await getScheduledRecordings();
-                setScheduled(schedData);
+                void loadData();
             }
+            timer = setTimeout(pollActiveRecordings, 1000);
         };
 
         pollActiveRecordings();
-        const interval = setInterval(pollActiveRecordings, 1000);
-        return () => clearInterval(interval);
+        return () => {
+            disposed = true;
+            clearTimeout(timer);
+        };
     }, []);
 
     // Listen for DVR events from backend
     useEffect(() => {
         let unlistenFn: (() => void) | undefined;
+        let disposed = false;
 
         const setupListener = async () => {
             try {
@@ -158,11 +171,12 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
                     console.log('[DVR Dashboard] Event received:', data.event_type, data);
 
                     if (data.event_type === 'started' || data.event_type === 'completed' || data.event_type === 'failed') {
-                        loadData(false);
+                        loadData();
                         getActiveRecordings().then(setActiveRecordings);
                     }
                 });
-                unlistenFn = unlisten;
+                if (disposed) unlisten();
+                else unlistenFn = unlisten;
             } catch (error) {
                 console.error('[DVR Dashboard] Failed to setup event listener:', error);
             }
@@ -171,6 +185,7 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
         setupListener();
 
         return () => {
+            disposed = true;
             if (unlistenFn) {
                 unlistenFn();
             }
@@ -198,8 +213,8 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
 
     function handleEditStart(item: DvrSchedule) {
         setEditingSchedule(item);
-        setEditStartPadding(item.start_padding_sec || 60);
-        setEditEndPadding(item.end_padding_sec || 300);
+        setEditStartPadding(item.start_padding_sec ?? 60);
+        setEditEndPadding(item.end_padding_sec ?? 300);
         
         const rec = item.recurrence || 'once';
         if (rec.startsWith("every:")) {
@@ -231,7 +246,7 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
                 editEndPadding,
                 finalRecurrence !== 'once' ? finalRecurrence : undefined
             );
-            await loadData(false);
+            await loadData();
             setEditingSchedule(null);
         } catch (error) {
             console.error('Failed to update schedule:', error);
@@ -302,7 +317,7 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
                 if (!trimmed || trimmed === currentTitle) return;
                 try {
                     await updateRecordingTitle(id, trimmed);
-                    await loadData(false);
+                    await loadData();
                 } catch (error) {
                     console.error('Failed to rename recording:', error);
                     showError(i18n.t('contextMenu.error'), i18n.t('dvr:failedToRenameRecording'));
@@ -358,8 +373,8 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
     return (
         <div className="dvr-dashboard">
             {/* Top Navigation */}
-            <header className="dvr-topbar">
-                <div className="dvr-topbar-left">
+            <header className="dvr-topbar page-tabs">
+                <div className="dvr-topbar-left page-tabs-left">
                     <div className="dvr-brand">
                         <svg className="dvr-brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                             <path d="M15 10l4.553-2.276A1 1 0 0 1 21 8.618v6.764a1 1 0 0 1-1.447.894L15 14M5 18h8a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2z" />
@@ -368,9 +383,11 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
                     </div>
                 </div>
 
-                <div className="dvr-topbar-center">
+                <div className="dvr-topbar-center page-tabs-center">
                     <button
                         className={`dvr-topbar-item ${activeTab === 'scheduled' ? 'active' : ''}`}
+                        aria-pressed={activeTab === 'scheduled'}
+                        title={i18n.t('dvr:scheduled')}
                         onClick={() => setActiveTab('scheduled')}
                     >
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="dvr-topbar-icon">
@@ -385,6 +402,8 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
 
                     <button
                         className={`dvr-topbar-item ${activeTab === 'recorded' ? 'active' : ''}`}
+                        aria-pressed={activeTab === 'recorded'}
+                        title={i18n.t('dvr:recordings')}
                         onClick={() => setActiveTab('recorded')}
                     >
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="dvr-topbar-icon">
@@ -397,6 +416,8 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
 
                     <button
                         className={`dvr-topbar-item ${activeTab === 'downloads' ? 'active' : ''}`}
+                        aria-pressed={activeTab === 'downloads'}
+                        title={i18n.t('dvr:downloads')}
                         onClick={() => setActiveTab('downloads')}
                     >
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="dvr-topbar-icon">
@@ -414,6 +435,8 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
 
                     <button
                         className={`dvr-topbar-item ${activeTab === 'settings' ? 'active' : ''}`}
+                        aria-pressed={activeTab === 'settings'}
+                        title={i18n.t('dvr:settingsTab')}
                         onClick={() => setActiveTab('settings')}
                     >
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="dvr-topbar-icon">
@@ -424,7 +447,7 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
                     </button>
                 </div>
 
-                <div className="dvr-topbar-right">
+                <div className="dvr-topbar-right page-tabs-right">
                     {activeCount > 0 && (
                         <div className="dvr-recording-indicator">
                             <span className="dvr-recording-pulse" />
@@ -438,7 +461,10 @@ export function DvrDashboard({ onPlay, onClose }: DvrDashboardProps) {
             <main className="dvr-main">
 
 
-                <div className="dvr-content">
+                <div className="dvr-content" key={activeTab} tabIndex={0} role="region"
+                    aria-label={activeTab === 'scheduled' ? i18n.t('dvr:scheduled')
+                        : activeTab === 'recorded' ? i18n.t('dvr:recordings')
+                        : activeTab === 'downloads' ? i18n.t('dvr:downloads') : i18n.t('dvr:settingsTab')}>
                     {loading ? (
                         <div className="dvr-loading">
                             <div className="dvr-spinner" />
@@ -564,13 +590,15 @@ function ScheduledTab({
             <div className="dvr-filter-bar">
                 <button
                     className={`dvr-filter-btn ${filter === 'all' ? 'active' : ''}`}
+                    aria-pressed={filter === 'all'}
                     data-key="all"
                     onClick={() => setFilter('all')}
                 >
-                    All ({scheduled.length})
+                    {i18n.t('common:all')} ({scheduled.length})
                 </button>
                 <button
                     className={`dvr-filter-btn ${filter === 'single' ? 'active' : ''}`}
+                    aria-pressed={filter === 'single'}
                     data-key="single"
                     onClick={() => setFilter('single')}
                 >
@@ -578,6 +606,7 @@ function ScheduledTab({
                 </button>
                 <button
                     className={`dvr-filter-btn ${filter === 'recurring' ? 'active' : ''}`}
+                    aria-pressed={filter === 'recurring'}
                     data-key="recurring"
                     onClick={() => setFilter('recurring')}
                 >
@@ -587,8 +616,9 @@ function ScheduledTab({
 
             {hasNoItems ? (
                 <div className="dvr-empty-state" style={{ padding: '40px 20px' }}>
-                    <h3>No {filter === 'recurring' ? 'Recurring' : 'One-time'} Recordings Scheduled</h3>
+                    <h3>{i18n.t('dvr:noScheduled')}</h3>
                     <p>{i18n.t('dvr:noScheduledFilterHint')}</p>
+                    <button className="dvr-btn-clear" onClick={() => setFilter('all')}>{i18n.t('common:showAll')}</button>
                 </div>
             ) : (
                 <>
@@ -714,10 +744,79 @@ interface RecordedTabProps {
     formatDateTime: (timestamp: number) => string;
 }
 
+function DvrSearch({ query, onChange, label }: {
+    query: string;
+    onChange: (value: string) => void;
+    label: string;
+}) {
+    const input = useRef<HTMLInputElement>(null);
+    return (
+        <div className="dvr-downloads-search-container">
+            <input ref={input} type="text" className="dvr-downloads-search-input"
+                placeholder={label} aria-label={label} value={query} onChange={e => onChange(e.target.value)}
+                onKeyDown={e => {
+                    if (e.key === 'Escape' && query && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onChange('');
+                    }
+                }} />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+            {query && (
+                <button title={i18n.t('common:clearSearch')} onClick={() => {
+                    onChange('');
+                    input.current?.focus();
+                }}>×</button>
+            )}
+        </div>
+    );
+}
+
+// A card owns its object URL. Loading only cards near the viewport avoids
+// serializing the entire recording library through Tauri on each visit.
+function RecordingThumbnail({ item }: { item: DvrRecording }) {
+    const [src, setSrc] = useState('');
+    const placeholder = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const id = item.id;
+        if (!id || !item.thumbnail_path || !placeholder.current) return;
+        let disposed = false;
+        let url: string | undefined;
+        const observer = new IntersectionObserver(([entry]) => {
+            if (disposed || !entry.isIntersecting) return;
+            observer.disconnect();
+            getRecordingThumbnail(id).then(data => {
+                if (disposed || !data) return;
+                url = URL.createObjectURL(new Blob([data.buffer as ArrayBuffer], { type: 'image/jpeg' }));
+                setSrc(url);
+            });
+        }, { rootMargin: '250px' });
+        observer.observe(placeholder.current);
+        return () => {
+            disposed = true;
+            observer.disconnect();
+            if (url) URL.revokeObjectURL(url);
+        };
+    }, [item.id, item.thumbnail_path]);
+
+    return src ? <img src={src} alt={item.program_title} className="dvr-media-thumbnail-img" /> : (
+        <div className="dvr-media-icon" ref={placeholder}>
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <polygon points="5 3 19 12 5 21 5 3" />
+            </svg>
+        </div>
+    );
+}
+
 function RecordedTab({ recorded, onPlay, onDelete, onRename, formatDateTime }: RecordedTabProps) {
     useTranslation();
-    // Store thumbnail URLs by recording ID
-    const [thumbnails, setThumbnails] = useState<Record<number, string>>({});
+    const [query, setQuery] = useState('');
+    const filtered = useMemo(() => query.trim()
+        ? recorded.filter(item => matchesSearch(item.program_title, query) || matchesSearch(item.channel_name, query))
+        : recorded, [recorded, query]);
     const [convertingIds, setConvertingIds] = useState<Record<number, boolean>>({});
     const [activeMenuId, setActiveMenuId] = useState<number | null>(null);
 
@@ -736,52 +835,6 @@ function RecordedTab({ recorded, onPlay, onDelete, onRename, formatDateTime }: R
         }
     };
 
-    // Fetch thumbnails when recordings change
-    useEffect(() => {
-        const loadThumbnails = async () => {
-            const newThumbnails: Record<number, string> = {};
-            const prevThumbnails = { ...thumbnails };
-
-            for (const item of recorded) {
-                if (item.id && item.thumbnail_path) {
-                    // Skip if we already have this thumbnail loaded
-                    if (thumbnails[item.id]) {
-                        newThumbnails[item.id] = thumbnails[item.id];
-                        continue;
-                    }
-
-                    try {
-                        const { getRecordingThumbnail } = await import('../db');
-                        const data = await getRecordingThumbnail(item.id);
-                        if (data) {
-                            // Convert Uint8Array to Blob URL
-                            const blob = new Blob([data.buffer as ArrayBuffer], { type: 'image/jpeg' });
-                            newThumbnails[item.id] = URL.createObjectURL(blob);
-                        }
-                    } catch (error) {
-                        console.error(`Failed to load thumbnail for recording ${item.id}:`, error);
-                    }
-                }
-            }
-
-            // Revoke URLs for recordings that are no longer present
-            Object.entries(prevThumbnails).forEach(([id, url]) => {
-                if (!newThumbnails[Number(id)]) {
-                    URL.revokeObjectURL(url);
-                }
-            });
-
-            setThumbnails(newThumbnails);
-        };
-
-        loadThumbnails();
-
-        // Only cleanup on component unmount
-        return () => {
-            Object.values(thumbnails).forEach(url => URL.revokeObjectURL(url));
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [recorded]);
 
     if (recorded.length === 0) {
         return (
@@ -799,23 +852,21 @@ function RecordedTab({ recorded, onPlay, onDelete, onRename, formatDateTime }: R
     }
 
     return (
-        <div className="dvr-recorded-grid">
-            {recorded.map(item => (
+        <>
+            <div className="dvr-recorded-toolbar">
+                <DvrSearch query={query} onChange={setQuery} label={i18n.t('dvr:searchRecordings')} />
+            </div>
+            {filtered.length === 0 && (
+                <div className="dvr-empty-state" role="status">
+                    <h3>{i18n.t('common:noResultsFound')}</h3>
+                    <p>{i18n.t('common:tryDifferentTerm')}</p>
+                </div>
+            )}
+            <div className="dvr-recorded-grid">
+            {filtered.map(item => (
                 <div key={item.id} className={`dvr-media-card ${item.status}`}>
                     <div className="dvr-media-thumbnail">
-                        {item.id && thumbnails[item.id] ? (
-                            <img
-                                src={thumbnails[item.id]}
-                                alt={item.program_title}
-                                className="dvr-media-thumbnail-img"
-                            />
-                        ) : (
-                            <div className="dvr-media-icon">
-                                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                                    <polygon points="5 3 19 12 5 21 5 3" />
-                                </svg>
-                            </div>
-                        )}
+                        <RecordingThumbnail key={item.thumbnail_path} item={item} />
                         {/* Watch progress bar */}
                         {item.progress_seconds && item.duration_sec ? (
                             <div style={{
@@ -975,7 +1026,8 @@ function RecordedTab({ recorded, onPlay, onDelete, onRename, formatDateTime }: R
                     )}
                 </div>
             ))}
-        </div>
+            </div>
+        </>
     );
 }
 
@@ -1268,11 +1320,11 @@ function EditModal({
     formatDateTime,
 }: EditModalProps) {
     return createPortal(
-        <div className="dvr-modal-overlay" onClick={onCancel}>
-            <div className="dvr-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="dvr-modal-overlay" onClick={e => { if (!saving && e.target === e.currentTarget) onCancel(); }}>
+            <DialogSurface className="dvr-modal" label={i18n.t('dvr:editRecording')} onDismiss={() => { if (!saving) onCancel(); }}>
                 <div className="dvr-modal-header">
                     <h3>{i18n.t('dvr:editRecording')}</h3>
-                    <button className="dvr-modal-close" onClick={onCancel}>
+                    <button className="dvr-modal-close" aria-label={i18n.t('common:close')} onClick={onCancel} disabled={saving}>
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <line x1="18" y1="6" x2="6" y2="18" />
                             <line x1="6" y1="6" x2="18" y2="18" />
@@ -1288,9 +1340,10 @@ function EditModal({
                     </div>
 
                     <div className="dvr-form-group">
-                        <label>{i18n.t('dvr:startPadding')}</label>
+                        <label htmlFor="dvr-edit-start">{i18n.t('dvr:startPadding')}</label>
                         <div className="dvr-form-control">
                             <input
+                                id="dvr-edit-start"
                                 type="range"
                                 min="0"
                                 max="300"
@@ -1304,9 +1357,10 @@ function EditModal({
                     </div>
 
                     <div className="dvr-form-group">
-                        <label>{i18n.t('dvr:endPadding')}</label>
+                        <label htmlFor="dvr-edit-end">{i18n.t('dvr:endPadding')}</label>
                         <div className="dvr-form-control">
                             <input
+                                id="dvr-edit-end"
                                 type="range"
                                 min="0"
                                 max="600"
@@ -1320,8 +1374,9 @@ function EditModal({
                     </div>
 
                     <div className="dvr-form-group">
-                        <label>{i18n.t('dvr:recurrence')}</label>
+                        <label htmlFor="dvr-edit-recurrence">{i18n.t('dvr:recurrence')}</label>
                         <select
+                            id="dvr-edit-recurrence"
                             value={recurrence}
                             onChange={(e) => onRecurrenceChange(e.target.value)}
                             className="dvr-form-input"
@@ -1335,8 +1390,9 @@ function EditModal({
 
                     {recurrence === 'every' && (
                         <div className="dvr-form-group">
-                            <label>{i18n.t('dvr:days')}</label>
+                            <label htmlFor="dvr-edit-days">{i18n.t('dvr:days')}</label>
                             <input
+                                id="dvr-edit-days"
                                 type="number"
                                 min="1"
                                 value={recurrenceDays}
@@ -1348,12 +1404,12 @@ function EditModal({
                 </div>
 
                 <div className="dvr-modal-footer">
-                    <button className="dvr-btn secondary" onClick={onCancel}>{i18n.t('common:cancel')}</button>
+                    <button className="dvr-btn secondary" onClick={onCancel} disabled={saving}>{i18n.t('common:cancel')}</button>
                     <button className="dvr-btn primary" onClick={onSave} disabled={saving}>
-                        {saving ? 'Saving...' : 'Save Changes'}
+                        {saving ? i18n.t('common:saving') : i18n.t('common:saveChanges')}
                     </button>
                 </div>
-            </div>
+            </DialogSurface>
         </div>,
         document.body
     );
@@ -1393,8 +1449,8 @@ function DownloadsTab({ onPlay }: DownloadsTabProps) {
 
     return (
         <div className="dvr-downloads">
-            <div className="dvr-downloads-header" style={{ gap: '16px', flexWrap: 'wrap' }}>
-                <div style={{ flex: '1 0 150px', display: 'flex', alignItems: 'center' }}>
+            {downloads.length > 0 && <div className="dvr-downloads-header">
+                <div className="dvr-downloads-summary">
                     <div className="dvr-downloads-stats-chips">
                         {activeDownloads.length > 0 && (
                             <span className="dvr-downloads-stats-chip downloading" title={i18n.t('dvr:downloading')}>
@@ -1426,73 +1482,12 @@ function DownloadsTab({ onPlay }: DownloadsTabProps) {
                                 {otherDownloads.length} canceled/failed
                             </span>
                         )}
-                        {downloads.length === 0 && (
-                            <span className="dvr-downloads-stats-chip empty">
-                                0 downloads
-                            </span>
-                        )}
                     </div>
                 </div>
 
-                <div className="dvr-downloads-search-container" style={{ position: 'relative', flex: '0 1 300px', width: '100%', minWidth: '200px', margin: '0 auto' }}>
-                    <input
-                        type="text"
-                        placeholder={i18n.t('dvr:searchDownloads')}
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        style={{
-                            width: '100%',
-                            padding: '8px 12px 8px 34px',
-                            background: 'rgba(255,255,255,0.05)',
-                            border: '1px solid rgba(255,255,255,0.1)',
-                            borderRadius: '8px',
-                            color: '#fff',
-                            fontSize: '0.85rem',
-                            outline: 'none',
-                            transition: 'all 0.15s ease',
-                        }}
-                        className="dvr-downloads-search-input"
-                    />
-                    <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        style={{
-                            position: 'absolute',
-                            left: '10px',
-                            top: '50%',
-                            transform: 'translateY(-50%)',
-                            width: '16px',
-                            height: '16px',
-                            color: 'rgba(255,255,255,0.4)',
-                        }}
-                    >
-                        <circle cx="11" cy="11" r="8" />
-                        <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                    </svg>
-                    {searchQuery && (
-                        <button
-                            onClick={() => setSearchQuery('')}
-                            style={{
-                                position: 'absolute',
-                                right: '10px',
-                                top: '50%',
-                                transform: 'translateY(-50%)',
-                                background: 'none',
-                                border: 'none',
-                                color: 'rgba(255,255,255,0.4)',
-                                cursor: 'pointer',
-                                padding: '4px',
-                                fontSize: '0.8rem',
-                            }}
-                        >
-                            ✕
-                        </button>
-                    )}
-                </div>
+                <DvrSearch query={searchQuery} onChange={setSearchQuery} label={i18n.t('dvr:searchDownloads')} />
 
-                <div style={{ flex: '1 0 150px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px' }}>
+                <div className="dvr-downloads-tools">
                     <label className="dvr-downloads-toggle-posters" title={i18n.t('dvr:togglePosters')}>
                         <input
                             type="checkbox"
@@ -1509,13 +1504,13 @@ function DownloadsTab({ onPlay }: DownloadsTabProps) {
                         Show Posters
                     </label>
 
-                    {downloads.some((d) => d.status !== 'downloading' && d.status !== 'queued') && (
+                    {(completedDownloads.length > 0 || otherDownloads.length > 0) && (
                         <button className="dvr-btn-clear" onClick={clearCompleted}>
                             Clear Completed/Failed
                         </button>
                     )}
                 </div>
-            </div>
+            </div>}
 
             {downloads.length === 0 ? (
                 <div className="dvr-empty-state">

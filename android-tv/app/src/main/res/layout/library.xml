@@ -1,0 +1,37 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/library" android:layout_width="match_parent" android:layout_height="0dp" android:baselineAligned="false"
+    android:layout_weight="1" android:layout_marginTop="20dp" android:visibility="gone">
+    <LinearLayout style="@style/Column" android:layout_width="0dp" android:layout_weight="22">
+        <TextView style="@style/Label.Kicker" android:text="@string/library"/>
+        <ListView android:id="@+id/groups" style="@style/Rows"
+            android:nextFocusRight="@id/channels" android:nextFocusUp="@id/search"/>
+    </LinearLayout>
+    <LinearLayout style="@style/Column" android:layout_width="0dp" android:layout_weight="42"
+        android:layout_marginStart="15dp" android:layout_marginEnd="19dp">
+        <TextView android:id="@+id/heading" style="@style/Label.Kicker"/>
+        <ListView android:id="@+id/channels" style="@style/Rows" android:nextFocusLeft="@id/groups"
+            android:nextFocusUp="@id/search" android:nextFocusRight="@id/watch"/>
+        <TextView android:id="@+id/empty" style="@style/Label.Caption" android:layout_marginTop="30dp"
+            android:visibility="gone" android:maxLines="4" android:lineSpacingExtra="4dp"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/detail" style="@style/Column" android:layout_width="0dp" android:orientation="vertical"
+        android:layout_weight="36" android:background="@drawable/detail" android:padding="19dp">
+        <TextView android:id="@+id/category" style="@style/Label.Kicker"/>
+        <TextView android:id="@+id/name" style="@style/Label" android:layout_marginTop="5dp"
+            android:letterSpacing="-0.02" android:textStyle="bold" android:textSize="25sp" android:maxLines="2"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center_vertical">
+            <TextView android:id="@+id/slot" style="@style/Label.Kicker"/>
+            <TextView android:id="@+id/program" style="@style/Label" android:maxLines="2"
+                android:textSize="18sp" android:layout_marginTop="4dp"/>
+            <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
+                android:max="1000" android:layout_width="match_parent" android:layout_height="8dp" android:layout_marginTop="7dp"/>
+            <TextView android:id="@+id/next" style="@style/Label.Caption" android:maxLines="2"
+                android:layout_marginTop="8dp"/>
+        </LinearLayout>
+        <Button android:id="@+id/watch" style="@style/Action" android:layout_width="match_parent"
+            android:nextFocusLeft="@id/channels" android:nextFocusUp="@id/manage" android:text="@string/watch"/>
+        <Button android:id="@+id/favorite" style="@style/Action" android:layout_width="match_parent"
+            android:nextFocusLeft="@id/channels" android:layout_marginTop="7dp"/>
+    </LinearLayout>
+</LinearLayout>

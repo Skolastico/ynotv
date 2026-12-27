@@ -571,14 +571,20 @@ export function VerticalSidebar({
 
     // Handle search key down
     const handleSearchKeyDown = useCallback((e: React.KeyboardEvent) => {
+        if (e.nativeEvent.isComposing) return;
         if (e.key === 'Enter') {
             onSearchSubmit?.();
+        } else if (e.key === 'Escape' && searchQuery) {
+            e.stopPropagation();
+            onSearchChange?.('');
         }
-    }, [onSearchSubmit]);
+    }, [onSearchSubmit, onSearchChange, searchQuery]);
 
     return (
         <>
-        <div className={`vertical-sidebar ${visible ? '' : 'hidden'}`}>
+        <div className={`vertical-sidebar ${visible ? '' : 'hidden'}`} inert={!visible}
+             id={`vod-categories-${type}`} role="navigation"
+             aria-label={type === 'series' ? i18n.t('vod:series') : i18n.t('vod:movies')}>
             {/* Collapse strip (V3 layout has no header row) */}
             {isV3 && onClose && (
                 <div className="vertical-sidebar__collapse-strip">
@@ -653,7 +659,8 @@ export function VerticalSidebar({
                 </div>
             )}
 
-            {/* Fixed Top Section: Home, All, Recent */}
+            <div className="vertical-sidebar__navigation">
+            {/* Home, All and Recent stay pinned when there is room. */}
             <div className="vertical-sidebar__top">
                 {isV3 ? (
                     <>
@@ -947,6 +954,7 @@ export function VerticalSidebar({
                 ))}
             </div>
 
+            </div>
             {/* One-time drag-reorder hint */}
             {showDragHint && (
                 <div className="vertical-sidebar__drag-hint">
@@ -976,6 +984,8 @@ export function VerticalSidebar({
         {!visible && onShow && (
             <button
                 className={`vod-show-sidebar-btn ${isInMiddleLeftZone ? 'visible' : ''}`}
+                aria-controls={`vod-categories-${type}`}
+                aria-expanded={false}
                 onClick={onShow}
                 onMouseEnter={() => {
                     setMouseX(25);

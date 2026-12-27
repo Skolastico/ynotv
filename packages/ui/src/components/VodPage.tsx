@@ -2,9 +2,11 @@ import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import i18n from '../i18n';
 import { isMouseBackButtonActive } from '../constants/shortcuts';
 import { useSettingsStore } from '../stores/settingsStore';
+import { useCompactWindow } from '../hooks/useCompactWindow';
 import { HeroSection } from './vod/HeroSection';
 import { HorizontalCarousel } from './vod/HorizontalCarousel';
 import { VerticalSidebar } from './vod/VerticalSidebar';
+import { SidebarBackdrop } from './common/SidebarBackdrop';
 import { VodBrowse } from './vod/VodBrowse';
 import { RecentView } from './vod/RecentView';
 import { FavoritesView } from './vod/FavoritesView';
@@ -177,7 +179,11 @@ export function VodPage({ type, onPlay, onClose, vodPlayerMode, onSelectVodPlaye
     }
   });
 
-  // Persist the sidebar state on change
+  const compactWindow = useCompactWindow();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  useEffect(() => { setDrawerOpen(false); }, [compactWindow, type]);
+
+  // Persist only the desktop preference, never a transient drawer state.
   useEffect(() => {
     try {
       localStorage.setItem(`ynotv:vodSidebarVisible:${type}`, String(sidebarVisible));
@@ -926,6 +932,7 @@ export function VodPage({ type, onPlay, onClose, vodPlayerMode, onSelectVodPlaye
 
   // Handle category selection - also close detail view, clear search and streaming service view
   const handleCategorySelect = useCallback((id: string | null) => {
+    setDrawerOpen(false);
     setSelectedCategoryId(id);
     setSelectedItem(null);
     setSearchQuery('');
@@ -1017,7 +1024,7 @@ export function VodPage({ type, onPlay, onClose, vodPlayerMode, onSelectVodPlaye
   ]);
 
   // Labels
-  const typeLabel = type === 'movie' ? i18n.t('vod:movies') : i18n.t('vod:series');
+  const allItemsLabel = type === 'movie' ? i18n.t('vod:allMovies') : i18n.t('vod:allSeries');
   const browseType = type === 'movie' ? 'movies' : 'series';
 
   const sidebarCategories = useMemo(
@@ -1026,7 +1033,10 @@ export function VodPage({ type, onPlay, onClose, vodPlayerMode, onSelectVodPlaye
   );
 
   return (
-    <div className="vod-page">
+    <div className={compactWindow ? 'vod-page compact-sidebar' : 'vod-page'}>
+      {compactWindow && drawerOpen && (
+        <SidebarBackdrop controls={`vod-categories-${type}`} onDismiss={() => setDrawerOpen(false)} />
+      )}
       {/* Sidebar: Categories + Search + Back */}
       <VerticalSidebar
         categories={sidebarCategories}
@@ -1045,6 +1055,7 @@ export function VodPage({ type, onPlay, onClose, vodPlayerMode, onSelectVodPlaye
           }
         }}
         onSearchSubmit={() => {
+          setDrawerOpen(false);
           if (searchQuery.trim() && selectedCategoryId === null) {
             setSelectedCategoryId('all');
           }
@@ -1052,12 +1063,12 @@ export function VodPage({ type, onPlay, onClose, vodPlayerMode, onSelectVodPlaye
         onContextMenu={(e, sourceId, sourceName) => {
           setContextMenu({ sourceId, sourceName, x: e.clientX, y: e.clientY });
         }}
-        visible={sidebarVisible}
-        onClose={() => setSidebarVisible(false)}
-        onShow={() => setSidebarVisible(true)}
+        visible={compactWindow ? drawerOpen : sidebarVisible}
+        onClose={() => compactWindow ? setDrawerOpen(false) : setSidebarVisible(false)}
+        onShow={() => compactWindow ? setDrawerOpen(true) : setSidebarVisible(true)}
         showServerSearch={showServerSearch}
-      />        {/* Main content */}
-        <main className="vod-page__content">
+      />
+      <main className="vod-page__content" inert={compactWindow && drawerOpen}>
         {selectedService ? (
           <StremioHoverProvider>
             <StreamingServiceView
@@ -1077,7 +1088,7 @@ export function VodPage({ type, onPlay, onClose, vodPlayerMode, onSelectVodPlaye
           <VodBrowse
             type={browseType}
             categoryId={null}
-            categoryName={`All ${typeLabel}`}
+            categoryName={allItemsLabel}
             search={searchQuery || undefined}
             onItemClick={handleItemClick}
           />
@@ -1120,6 +1131,12 @@ export function VodPage({ type, onPlay, onClose, vodPlayerMode, onSelectVodPlaye
         ) : (
           // Home view: Hero + carousels
           <div className="vod-page__home">
+            {!heroLoading && !featuredItems.length && !carouselRows.length && (
+              <div className="vod-home-empty">
+                <p role="status">{i18n.t('vod:noContent')}</p>
+                <button type="button" onClick={() => handleCategorySelect('all')}>{allItemsLabel}</button>
+              </div>
+            )}
             {featuredItems.length > 0 && (
               <HeroSection
                 items={featuredItems}
@@ -1131,13 +1148,13 @@ export function VodPage({ type, onPlay, onClose, vodPlayerMode, onSelectVodPlaye
                 onSelectVodPlayerMode={onSelectVodPlayerMode}
               />
             )}
-            <div className="vod-page__carousels pb-8">
+            {carouselRows.length > 0 && <div className="vod-page__carousels pb-8">
               {carouselRows.map((row, index) => (
                 <div key={row.key} className="vod-page__carousel-slot">
                   {CarouselRowContent(index, row, homeVirtuosoContext)}
                 </div>
               ))}
-            </div>
+            </div>}
           </div>
         )}
       </main>

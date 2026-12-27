@@ -1,9 +1,12 @@
 .stremio-calendar {
   padding: 32px 24px;
   min-height: 100%;
+  box-sizing: border-box;
 }
 
 .stremio-calendar-header {
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 24px;
   display: flex;
   align-items: center;
@@ -30,11 +33,11 @@
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-muted, rgba(255, 255, 255, 0.5));
+  color: var(--text-secondary);
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color 0.15s, color 0.15s;
 }
 
 .stremio-cal-view-btn:hover {
@@ -48,8 +51,8 @@
 
 .stremio-calendar-empty {
   text-align: center;
-  color: var(--text-muted, rgba(255, 255, 255, 0.4));
-  padding: 80px 0;
+  color: var(--text-secondary);
+  padding: clamp(16px, 6vh, 80px) 0;
   font-size: 1rem;
 }
 
@@ -82,7 +85,7 @@
   padding: 0 8px;
   font-size: 0.75rem;
   font-weight: 600;
-  color: var(--text-muted, rgba(255, 255, 255, 0.6));
+  color: var(--text-secondary);
   line-height: 20px;
 }
 
@@ -100,16 +103,16 @@
   border-radius: 8px;
   background: var(--surface-color, rgba(255, 255, 255, 0.04));
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color 0.15s, color 0.15s;
 }
 
 .stremio-cal-ep-card:hover {
   background: var(--surface-hover, rgba(255, 255, 255, 0.08));
-  transform: translateX(2px);
+  outline: 1px solid var(--surface-border);
 }
 
 .stremio-cal-ep-watched {
-  opacity: 0.5;
+  border-inline-start: 3px solid var(--text-secondary);
 }
 
 .stremio-cal-ep-poster {
@@ -118,6 +121,10 @@
   border-radius: 4px;
   object-fit: cover;
   flex-shrink: 0;
+}
+
+.stremio-cal-ep-info > span {
+  display: block;
 }
 
 .stremio-cal-ep-info {
@@ -136,22 +143,22 @@
 
 .stremio-cal-ep-title {
   font-size: 0.75rem;
-  color: var(--text-muted, rgba(255, 255, 255, 0.5));
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .stremio-cal-ep-watched-label {
-  font-size: 0.65rem;
-  color: var(--status-new, #2ecc71);
+  font-size: 0.75rem;
+  color: var(--text-secondary);
   font-weight: 600;
   margin-top: 2px;
 }
 
 .stremio-cal-ep-date {
   font-size: 0.75rem;
-  color: var(--text-muted, rgba(255, 255, 255, 0.4));
+  color: var(--text-secondary);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -175,10 +182,10 @@
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
-  color: #fff;
+  color: var(--text-primary);
   font-size: 1rem;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s, color 0.2s;
   line-height: 1;
 }
 
@@ -187,7 +194,8 @@
 }
 
 .stremio-cal-grid-month {
-  min-width: 160px;
+  min-width: 0;
+  flex: 0 1 160px;
   text-align: center;
   font-weight: 600;
   font-size: 1rem;
@@ -196,7 +204,7 @@
 
 .stremio-cal-weekdays {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 8px;
 }
@@ -213,7 +221,7 @@
 
 .stremio-cal-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -223,7 +231,7 @@
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 10px;
   padding: 10px;
-  transition: all 0.15s;
+  transition: background-color 0.15s, color 0.15s;
 }
 
 .stremio-cal-day:hover {
@@ -232,7 +240,8 @@
 }
 
 .stremio-cal-day.other-month {
-  opacity: 0.4;
+  border-style: dashed;
+  background: transparent;
 }
 
 .stremio-cal-day.today {
@@ -241,7 +250,7 @@
 }
 
 .stremio-cal-day.today .stremio-cal-daynum {
-  color: #a5b4fc;
+  color: var(--text-primary);
   font-weight: 700;
 }
 
@@ -262,9 +271,9 @@
   padding: 6px 8px;
   background: rgba(255, 255, 255, 0.05);
   border-radius: 6px;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   cursor: pointer;
-  transition: all 0.1s;
+  transition: background-color 0.1s, color 0.1s;
   line-height: 1.3;
 }
 
@@ -273,27 +282,197 @@
 }
 
 .stremio-cal-grid-ep.watched {
-  opacity: 0.45;
+  border-inline-start: 2px solid var(--text-secondary);
 }
 
 .stremio-cal-grid-ep-se {
   display: block;
-  color: #00d4ff;
+  color: var(--text-primary);
   font-weight: 600;
-  font-size: 0.6rem;
+  font-size: 0.75rem;
 }
 
 .stremio-cal-grid-ep-name {
   display: block;
-  color: #fff;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.stremio-cal-ep-card, .stremio-cal-grid-ep, .stremio-cal-grid-more {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  color: var(--text-primary);
+  text-align: start;
+  border: 0;
+  font-family: inherit;
+}
+
 .stremio-cal-grid-more {
+  background: transparent;
+  min-height: 28px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
   text-align: center;
   padding: 4px;
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   color: var(--text-secondary, rgba(255, 255, 255, 0.5));
+}
+
+.stremio-cal-grid-more:hover, .stremio-cal-dialog-header button:hover {
+  background: var(--surface-hover);
+}
+
+.stremio-cal-day-open {
+  display: none;
+}
+
+.stremio-cal-dialog {
+  width: 460px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--surface-border);
+  border-radius: 16px;
+  box-shadow: var(--glass-shadow);
+}
+
+.stremio-cal-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--surface-border);
+}
+
+.stremio-cal-dialog-header h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.stremio-cal-dialog-header button {
+  background: transparent;
+  color: var(--text-primary);
+  border: 0;
+  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.stremio-cal-dialog .stremio-cal-ep-list {
+  padding: 14px;
+}
+
+@container catalog (width < 900px) {
+  .stremio-cal-day {
+    padding: 5px;
+  }
+
+  .stremio-cal-grid, .stremio-cal-weekdays {
+    gap: 4px;
+  }
+
+  .stremio-cal-grid-ep {
+    padding: 6px 4px;
+  }
+}
+
+@container catalog (width < 620px) {
+  .stremio-cal-day {
+    min-height: 44px;
+    padding: 0;
+    border-radius: 6px;
+  }
+
+  .stremio-cal-weekday {
+    padding: 4px 0;
+    font-size: 0.7rem;
+    overflow: hidden;
+  }
+
+  .stremio-cal-grid-header {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .stremio-cal-grid-nav {
+    padding: 8px 12px;
+  }
+
+  .stremio-cal-daynum {
+    text-align: center;
+    margin: 4px 0;
+  }
+
+  .stremio-cal-daycontent, .stremio-cal-day-open + .stremio-cal-daynum {
+    display: none;
+  }
+
+  .stremio-cal-day-open {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+    height: 100%;
+    padding: 4px 0;
+    border-radius: inherit;
+    border: 0;
+    color: var(--text-primary);
+    background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .stremio-cal-day-open:hover {
+    background: var(--surface-active);
+  }
+
+  .stremio-cal-day-open span {
+    font-size: 0.75rem;
+    line-height: 1.3;
+    background: var(--accent-primary);
+    color: var(--bg-secondary);
+    border-radius: 6px;
+    padding: 0 5px;
+  }
+
+  .stremio-calendar {
+    padding: 12px 14px;
+  }
+
+  .stremio-calendar-header {
+    margin-bottom: 14px;
+  }
+
+  .stremio-calendar-title {
+    font-size: 1.25rem;
+  }
+
+  .stremio-cal-view-btn {
+    padding-inline: 10px;
+  }
+}
+
+@container catalog (width < 500px) {
+  .stremio-cal-ep-card {
+    flex-wrap: wrap;
+  }
+
+  .stremio-cal-ep-date {
+    width: 100%;
+  }
+}
+
+@container catalog-dialog (width < 450px) {
+  .stremio-cal-ep-card {
+    flex-wrap: wrap;
+  }
+
+  .stremio-cal-ep-date {
+    width: 100%;
+  }
 }

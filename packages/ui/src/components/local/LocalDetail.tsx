@@ -6,6 +6,7 @@ import {
   memo,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from '../common/DialogSurface';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import type { LocalEntry, LocalGroup } from '../../services/local-library/types';
 import {
@@ -144,7 +145,6 @@ function LocalEpisodeCard({
         {episode.unavailable && (
           <span
             className="local-unavailable-badge"
-            style={{ position: 'absolute', top: '8px', right: '8px', zIndex: 3 }}
             title={t('fileNotFound', 'File/folder not found')}
           >
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -185,13 +185,14 @@ function LocalEpisodeCard({
         )}
 
         {/* Hover Play Circle Overlay */}
-        <div className="local-detail__ep-play-overlay">
-          <div className="local-detail__ep-play-circle">
+        <button type="button" className="local-detail__ep-play-overlay"
+          aria-label={t('play', 'Play') + ' · ' + displayTitle}>
+          <span className="local-detail__ep-play-circle">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
               <polygon points="5 3 19 12 5 21 5 3" />
             </svg>
-          </div>
-        </div>
+          </span>
+        </button>
 
         {/* Watch Progress Bar */}
         {watchStatus.progressPercent > 0 && (
@@ -312,19 +313,7 @@ export const LocalDetail = memo(function LocalDetail({
     }
   }, [seasonsList, seasonsMap, selectedSeason]);
 
-  // Escape key handler — close the context menu / edit modal before the page
   const handleCloseContextMenu = useCallback(() => setCtxMenu(null), []);
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (ctxMenu) setCtxMenu(null);
-        else if (editTarget) setEditTarget(null);
-        else onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [ctxMenu, editTarget, onClose]);
 
   const handleEpisodeContextMenu = useCallback((e: React.MouseEvent, entry: LocalEntry) => {
     e.preventDefault();
@@ -456,7 +445,8 @@ export const LocalDetail = memo(function LocalDetail({
   const currentSeasonEpisodes = seasonsMap.get(selectedSeason) || [];
 
   return (
-    <div className="local-detail" onMouseLeave={() => setConfirmDelete(false)}>
+    <DialogSurface className="local-detail" label={head.title || head.filename}
+      onDismiss={() => confirmDelete ? setConfirmDelete(false) : onClose()}>
       {/* Hero Section with Backdrop */}
       <div className="local-detail__hero">
         {backdropSrc && (
@@ -469,7 +459,7 @@ export const LocalDetail = memo(function LocalDetail({
 
         {/* Top bar */}
         <div className="local-detail__top-bar">
-          <button type="button" className="local-detail__back-btn" onClick={onClose}>
+          <button type="button" className="local-detail__back-btn" data-dialog-initial-focus onClick={onClose}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M19 12H5M12 19l-7-7 7-7" />
             </svg>
@@ -650,6 +640,8 @@ export const LocalDetail = memo(function LocalDetail({
               <button
                 type="button"
                 className={`local-detail__action-btn ${confirmDelete ? 'danger' : ''}`}
+                onBlur={() => setConfirmDelete(false)}
+                onMouseLeave={() => setConfirmDelete(false)}
                 onClick={handleDelete}
               >
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -683,6 +675,7 @@ export const LocalDetail = memo(function LocalDetail({
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <select
                   className="local-detail__season-dropdown"
+                  aria-label={t('selectSeason')}
                   value={selectedSeason}
                   onChange={(e) => setSelectedSeason(Number(e.target.value))}
                 >
@@ -761,6 +754,6 @@ export const LocalDetail = memo(function LocalDetail({
           onSave={handleEditSave}
         />
       )}
-    </div>
+    </DialogSurface>
   );
 });

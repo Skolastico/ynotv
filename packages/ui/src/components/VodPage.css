@@ -83,6 +83,7 @@
 /* Main content */
 .vod-page__content {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   height: 100%;
   /* Virtualized sub-views (VodBrowse, Home, Favorites, Local) manage their own internal scrolling */
@@ -143,6 +144,37 @@
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
   scrollbar-color: var(--surface-hover, rgba(255, 255, 255, 0.15)) transparent;
+}
+
+.vod-home-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 100%;
+  box-sizing: border-box;
+  gap: 14px;
+  padding: 18px 24px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.vod-home-empty p {
+  margin: 0;
+  font-size: 15px;
+}
+
+.vod-home-empty button {
+  padding: 9px 16px;
+  background: color-mix(in srgb, var(--accent-primary) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 40%, transparent);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vod-home-empty button:hover {
+  background: color-mix(in srgb, var(--accent-primary) 22%, transparent);
 }
 
 .vod-page__home::-webkit-scrollbar {

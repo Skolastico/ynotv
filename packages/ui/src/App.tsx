@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react';
 
 // Auto-sync check interval: 10 minutes
 const AUTO_SYNC_CHECK_INTERVAL_MS = 10 * 60 * 1000;
@@ -20,9 +20,11 @@ import { checkForUpdates, checkForUpdatesSilent } from './services/updater';
 import { getCachedSettings } from './services/settings-cache';
 import { startAutoBackupScheduler, stopAutoBackupScheduler } from './services/autoBackup';
 import { pruneLogoCache } from './services/logoCache';
-import { Settings } from './components/Settings';
+import { TitleBarNav } from './components/TitleBarNav';
+import { useCompactWindow, isCompactWindow } from './hooks/useCompactWindow';
 import type { SettingsTabId } from './components/settings/SettingsSidebar';
 import { useModal } from './components/Modal';
+import { confirmNuvioLayoutChange } from './components/nuvio/confirmNuvioLayoutChange';
 
 import { NowPlayingBar } from './components/NowPlayingBar';
 import { PiPMediaBar } from './components/PiPMediaBar';
@@ -35,12 +37,8 @@ import { StalkerSubtitleModal } from './components/StalkerSubtitleModal';
 import { ControllerSearchModal } from './components/ControllerSearchModal';
 import { getTextField } from './services/controllerTextInput';
 import { CategoryStrip } from './components/CategoryStrip';
+import { SidebarBackdrop } from './components/common/SidebarBackdrop';
 import { ChannelPanel } from './components/ChannelPanel';
-import { MoviesPage } from './components/MoviesPage';
-import { SeriesPage } from './components/SeriesPage';
-import { DvrDashboard } from './components/DvrDashboard';
-import { SportsHub, SportsMultiviewOverlay } from './components/sports/SportsHub';
-import { TVCalendarPage } from './components/TVCalendarPage';
 import { LiveSportsOverlay } from './components/LiveSportsOverlay';
 import { SportsLiveGameSidebar } from './components/sports/SportsLiveGameSidebar';
 import { LiveGamesModal } from './components/sports/LiveGamesModal';
@@ -117,10 +115,9 @@ import { currentMonitor, getCurrentWindow, LogicalSize } from '@tauri-apps/api/w
 import { addToRecentChannels } from './utils/recentChannels';
 import { reportVodSyncFailures } from './utils/vodSyncFailures';
 import { WatchlistNotificationContainer } from './components/WatchlistNotification';
+import { MatchAlertLayer } from './components/sports/MatchAlerts';
 import { ToastContainer } from './components/Toast';
-import { SyncStatusToast } from './components/SyncStatusToast';
 import { useToastStore } from './stores/toastStore';
-import { MultiviewLayout } from './components/MultiviewLayout/MultiviewLayout';
 import { LayoutPicker } from './components/LayoutPicker/LayoutPicker';
 import './styles/themes.css';
 import './styles/ModernThemeBase.css'; // Modern UI shared base (fonts, keyframes, unscoped rules)
@@ -141,8 +138,6 @@ import { useLayoutPersistence, type LayoutMode } from './hooks/useLayoutPersiste
 import { useMpvListeners } from './hooks/useMpvListeners';
 import { AdvancedSearchModal, type AdvancedSearchConfig } from './components/AdvancedSearchModal';
 import { ChannelProbeModal } from './components/ChannelProbeModal';
-import { StremioPage } from './components/stremio/StremioPage';import { NuvioPage } from './components/nuvio/NuvioPage';
-import { JellyfinPage } from './components/JellyfinPage';
 import { useStremioAddonStore } from './stores/stremioAddonStore';
 import { useStremioWatchStore } from './stores/stremioWatchStore';
 import { useStremioAuthStore } from './stores/stremioAuthStore';
@@ -350,6 +345,20 @@ async function resolveChannelNavList(
 // TransitionView Component
 // ============================================================================
 
+// Keep optional views out of the initial player bundle. Each boundary only
+// suspends its own panel, so the player and controls stay mounted.
+const Settings = lazy(() => import('./components/Settings').then(m => ({ default: m.Settings })));
+const MoviesPage = lazy(() => import('./components/MoviesPage').then(m => ({ default: m.MoviesPage })));
+const SeriesPage = lazy(() => import('./components/SeriesPage').then(m => ({ default: m.SeriesPage })));
+const DvrDashboard = lazy(() => import('./components/DvrDashboard').then(m => ({ default: m.DvrDashboard })));
+const TVCalendarPage = lazy(() => import('./components/TVCalendarPage').then(m => ({ default: m.TVCalendarPage })));
+const JellyfinPage = lazy(() => import('./components/JellyfinPage').then(m => ({ default: m.JellyfinPage })));
+const StremioPage = lazy(() => import('./components/stremio/StremioPage').then(m => ({ default: m.StremioPage })));
+const NuvioPage = lazy(() => import('./components/nuvio/NuvioPage').then(m => ({ default: m.NuvioPage })));
+const SportsHub = lazy(() => import('./components/sports/SportsHub').then(m => ({ default: m.SportsHub })));
+const SportsMultiviewOverlay = lazy(() => import('./components/sports/SportsHub').then(m => ({ default: m.SportsMultiviewOverlay })));
+const MultiviewLayout = lazy(() => import('./components/MultiviewLayout/MultiviewLayout').then(m => ({ default: m.MultiviewLayout })));
+
 interface TransitionViewProps {
   visible: boolean;
   children: React.ReactNode;
@@ -381,7 +390,7 @@ function TransitionView({ visible, children, keepMounted = false }: TransitionVi
 
   return (
     <div className={`view-transition-container ${animationClass}`}>
-      {children}
+      <Suspense fallback={null}>{children}</Suspense>
     </div>
   );
 }
@@ -458,6 +467,7 @@ function App() {
   const overlayAutohideTimer = useSettingsStore((s) => s.overlayAutohideTimer);
   const setOverlayAutohideTimer = useSettingsStore((s) => s.setOverlayAutohideTimer);
   const categorySidebarAutohide = useSettingsStore((s) => s.categorySidebarAutohide);
+  const compactWindow = useCompactWindow();
   const overlayOnClickOnly = useSettingsStore((s) => s.overlayOnClickOnly);
   const setOverlayOnClickOnly = useSettingsStore((s) => s.setOverlayOnClickOnly);
   const popoutStopMain = useSettingsStore((s) => s.popoutStopMain);
@@ -1853,38 +1863,17 @@ function useTmdbPresencePoster(
     }
   }, [handleMouseMove, pipMode, showPipControls, popoutIsOpen]);
 
-  const { showConfirm, ModalComponent, isOpen: isConfirmModalOpen } = useModal();
-  const nuvioHasUnsavedHomeLayout = useUIStore((s) => s.nuvioHasUnsavedHomeLayout);
-  const nuvioTabSaveFn = useUIStore((s) => s.nuvioTabSaveFn);
-
+  const { showConfirmThree, ModalComponent, isOpen: isConfirmModalOpen } = useModal();
   const setActiveView = useCallback((newView: any) => {
     const nextView = typeof newView === 'function' ? newView(activeView) : newView;
     const isCurrentlyNuvioSettings = (activeView === 'nuvio' && useUIStore.getState().nuvioView === 'settings') || (showSettingsPopup && settingsTab === 'nuvio');
 
-    if (isCurrentlyNuvioSettings && nuvioHasUnsavedHomeLayout) {
-      showConfirm(
-        'Unsaved Changes',
-        "Changes aren't saved, would you like to save homepage layout?",
-        async () => {
-          try {
-            await nuvioTabSaveFn?.();
-            useUIStore.setState({ nuvioHasUnsavedHomeLayout: false });
-            rawSetActiveView(nextView);
-          } catch (err) {
-            // Error was already alerted inside child component
-          }
-        },
-        () => {
-          useUIStore.setState({ nuvioHasUnsavedHomeLayout: false });
-          rawSetActiveView(nextView);
-        },
-        'Save',
-        'Discard Changes'
-      );
+    if (isCurrentlyNuvioSettings) {
+      confirmNuvioLayoutChange(showConfirmThree, () => rawSetActiveView(nextView));
     } else {
       rawSetActiveView(nextView);
     }
-  }, [activeView, showSettingsPopup, settingsTab, nuvioHasUnsavedHomeLayout, nuvioTabSaveFn, rawSetActiveView, showConfirm]);
+  }, [activeView, showSettingsPopup, settingsTab, rawSetActiveView, showConfirmThree]);
 
   const switchLayout = useCallback(async (newLayout: LayoutMode) => {
     await rawSwitchLayout(newLayout);
@@ -1896,32 +1885,18 @@ function useTmdbPresencePoster(
   const setShowSettingsPopup = useCallback((val: boolean | ((prev: boolean) => boolean)) => {
     const nextVal = typeof val === 'function' ? val(showSettingsPopup) : val;
     const isCurrentlyNuvioSettings = showSettingsPopup && settingsTab === 'nuvio';
-    if (isCurrentlyNuvioSettings && !nextVal && nuvioHasUnsavedHomeLayout) {
-      showConfirm(
-        'Unsaved Changes',
-        "Changes aren't saved, would you like to save homepage layout?",
-        async () => {
-          try {
-            await nuvioTabSaveFn?.();
-            useUIStore.setState({ nuvioHasUnsavedHomeLayout: false });
-            rawSetShowSettingsPopup(nextVal);
-          } catch (err) {
-            // Error was already alerted inside child component
-          }
-        },
-        () => {
-          useUIStore.setState({ nuvioHasUnsavedHomeLayout: false });
-          rawSetShowSettingsPopup(nextVal);
-        },
-        'Save',
-        'Discard Changes'
-      );
+    if (isCurrentlyNuvioSettings && !nextVal) {
+      confirmNuvioLayoutChange(showConfirmThree, () => rawSetShowSettingsPopup(nextVal));
     } else {
       rawSetShowSettingsPopup(nextVal);
     }
-  }, [showSettingsPopup, settingsTab, nuvioHasUnsavedHomeLayout, nuvioTabSaveFn, rawSetShowSettingsPopup, showConfirm]);
+  }, [showSettingsPopup, settingsTab, rawSetShowSettingsPopup, showConfirmThree]);
 
   const [showShortcutsOverlay, setShowShortcutsOverlay] = useState(false);
+  const [startAddingSource, setStartAddingSource] = useState(false);
+  useEffect(() => {
+    if (!showSettingsPopup) setStartAddingSource(false);
+  }, [showSettingsPopup]);
   const [showConnectionInfo, setShowConnectionInfo] = useState(false);
   const handleToggleConnectionInfo = useCallback(() => {
     setShowConnectionInfo((prev) => !prev);
@@ -2812,8 +2787,9 @@ function useTmdbPresencePoster(
         setIsWatchlistMode(false);
       }
       handleSelectCategory(catId);
+      if (compactWindow) setCategoriesOpen(false);
     },
-    [isSearchMode, setSearchQuery, setIsWatchlistMode, handleSelectCategory]
+    [isSearchMode, setSearchQuery, setIsWatchlistMode, handleSelectCategory, compactWindow, setCategoriesOpen]
   );
   const handleCategoryEditSource = useCallback((sourceId: string) => {
     setSettingsTab('sources');
@@ -2838,15 +2814,19 @@ function useTmdbPresencePoster(
     }
   }, [setCategoriesOpen, guideTransparent, setCategoriesHiddenTransparent, setCategoriesHidden]);
 
-  // Auto-hide category sidebar: entering LiveTV starts with the sidebar closed
-  // (it pops open on left-edge hover). The effect only fires on view/setting
-  // changes — never while the user is already in the guide with it open, so a
-  // hover-pop-open is never yanked shut.
+  // A narrow window borrows the sidebar as a drawer. Opening/closing that
+  // drawer must not rewrite either of the user's docked layout preferences.
+  const wasCompact = useRef(compactWindow);
   useEffect(() => {
-    if (categorySidebarAutohide && activeView === 'guide') {
+    const restored = wasCompact.current && !compactWindow;
+    wasCompact.current = compactWindow;
+    if (activeView !== 'guide') return;
+    if (categorySidebarAutohide || compactWindow) {
       setCategoriesOpen(false);
+    } else if (restored) {
+      setCategoriesOpen(!useSettingsStore.getState()[guideTransparent ? 'categoriesHiddenTransparent' : 'categoriesHidden']);
     }
-  }, [categorySidebarAutohide, activeView, setCategoriesOpen]);
+  }, [categorySidebarAutohide, activeView, compactWindow, guideTransparent, setCategoriesOpen]);
 
   // Starting a search used to force the category sidebar open so the filtered category
   // list was on screen. With auto-hide on that sidebar is supposed to stay out of the way
@@ -2856,7 +2836,7 @@ function useTmdbPresencePoster(
   // Reads the setting imperatively so the listener-style call site (the phone remote's
   // search input) can't capture a stale value from its empty-dep effect.
   const revealCategoriesForSearch = useCallback(() => {
-    if (!useSettingsStore.getState().categorySidebarAutohide) setCategoriesOpen(true);
+    if (!useSettingsStore.getState().categorySidebarAutohide) setCategoriesOpen(!isCompactWindow());
   }, [setCategoriesOpen]);
   const [isTransparentGuideZapActive, setIsTransparentGuideZapActive] = useState(false);
   const [liveTvDesign, setLiveTvDesign] = useState<'v1' | 'v2' | 'v3'>('v3');
@@ -3280,7 +3260,16 @@ function useTmdbPresencePoster(
   // ==========================================================================
   // TimeShift State
   // ==========================================================================
-  const timeshiftState = useTimeshift(timeshiftEnabled);
+  // The guide's live scrubber uses the cache window. Only recordings, catch-up
+  // and VOD need the per-frame media clock in that view.
+  const hideLiveClock = !!currentChannel && multiviewLayout === 'main'
+    && (activeView === 'guide' || (activeView === 'none' && !showControls))
+    && !pipMode && !vodInfo && !catchupInfo && playing && !error
+    && !mpv.coreIdle && !mpv.pausedForCache && loadingState === 'idle' && position > 0
+    && currentChannel.stream_id !== 'vod' && !currentChannel.stream_id?.startsWith('recording_');
+  const { setLiveClockHidden } = mpv;
+  useLayoutEffect(() => { setLiveClockHidden(hideLiveClock); }, [hideLiveClock, setLiveClockHidden]);
+  const timeshiftState = useTimeshift(timeshiftEnabled, hideLiveClock && activeView === 'none');
 
   // ==========================================================================
   // DVR Events & URL Resolver
@@ -3348,7 +3337,6 @@ function useTmdbPresencePoster(
   // Search history for titlebar
   const titlebarSearchHistory = useSearchHistory('titlebar');
   const [showTitlebarHistory, setShowTitlebarHistory] = useState(false);
-  const titlebarHistoryRef = useRef<HTMLDivElement | null>(null);
 
   // Phone remote search input → live search in the guide (mirrors typing in the
   // titlebar search box). commit = Enter / Go on the remote also records the
@@ -3406,7 +3394,7 @@ function useTmdbPresencePoster(
   // Search Results
   // ==========================================================================
   const searchChannels = useChannelSearch(
-    debouncedSearchQuery,
+    advancedSearchConfig.scope === 'epg' ? '' : debouncedSearchQuery,
     maxSearchResults,
     includeSourceInSearch,
     searchResultsOrder,
@@ -3414,25 +3402,12 @@ function useTmdbPresencePoster(
     activeSearchCategoryIds
   );
   const searchPrograms = useProgramSearch(
-    debouncedSearchQuery,
+    advancedSearchConfig.scope === 'channels' ? '' : debouncedSearchQuery,
     maxSearchResults,
     searchResultsOrder,
     activeSearchSourceIds,
     activeSearchCategoryIds
   );
-
-  // Click outside to close titlebar search history
-  useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (titlebarHistoryRef.current && !titlebarHistoryRef.current.contains(e.target as Node)) {
-        setShowTitlebarHistory(false);
-      }
-    };
-    if (showTitlebarHistory) {
-      document.addEventListener('mousedown', handleClick);
-    }
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, [showTitlebarHistory]);
 
   // ==========================================================================
   // Track Selection Modal State
@@ -5948,7 +5923,7 @@ function useTmdbPresencePoster(
   }, [vodShowSourceBadge, isStremioOrNuvio, vodInfo, sourceNameMap, playbackSourceView]);
 
   return (
-    <div className={`app${showControls ? '' : ' controls-hidden'}${pipMode ? ' pip-mode' : ''}${!pipMode && sportsOverlayWidget === 'autohide' ? ' has-live-sports-autohide' : ''}${!pipMode && sportsOverlayWidget === 'persistent' ? ' has-live-sports-persistent' : ''}${!pipMode && recentOverlayWidget !== null ? ' has-recent-widget' : ''}${!pipMode && favoritesOverlayWidget ? ' has-favorites-widget' : ''} active-view-${activeView}${guideTransparent ? ' guide-transparent' : ''}`} onMouseMove={handleMouseMovePip}>
+    <div className={`app${showControls ? '' : ' controls-hidden'}${pipMode ? ' pip-mode' : ''}${!pipMode && sportsOverlayWidget === 'autohide' ? ' has-live-sports-autohide' : ''}${!pipMode && sportsOverlayWidget === 'persistent' ? ' has-live-sports-persistent' : ''}${!pipMode && recentOverlayWidget !== null ? ' has-recent-widget' : ''}${!pipMode && favoritesOverlayWidget ? ' has-favorites-widget' : ''}${compactWindow ? ' compact-window' : ''} active-view-${activeView}${guideTransparent ? ' guide-transparent' : ''}`} onMouseMove={handleMouseMovePip}>
       <BackButtonOverlay
         visible={showControls && activeView === 'none' && !pipMode}
         sourceView={playbackSourceView}
@@ -6135,17 +6110,13 @@ function useTmdbPresencePoster(
       )}
       {/* Custom title bar for frameless window */}
       <div className={`title-bar${showControls ? ' visible' : ''}${pipMode ? ' pip-mode' : ''}${(currentChannel && activeView === 'none') ? ' video-active' : ''} active-view-${activeView}`} data-tauri-drag-region>
-        <div className="title-bar-left-group" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        </div>
-
-        <div className="title-bar-spacer"></div>
-
         {/* Center Section: Unified Navigation Bar */}
-        <div className="title-bar-content">
+        <div className="title-bar-content" data-tauri-drag-region>
           <div className="title-bar-unified">
             {/* Segmented Control for View Switching */}
-            <div className="title-bar-segmented">
+            <TitleBarNav>
               <button
+                aria-pressed={activeView === 'guide'}
                 className={`segmented-btn ${activeView === 'guide' ? 'active' : ''}`}
                 onClick={() => {
                   if (activeView === 'guide') {
@@ -6180,6 +6151,7 @@ function useTmdbPresencePoster(
 
               {!navHiddenTabs.includes('movies') && (
                 <button
+                  aria-pressed={activeView === 'movies'}
                   className={`segmented-btn ${activeView === 'movies' ? 'active' : ''}`}
                   onClick={() => {
                     setCategoriesOpen(false);
@@ -6203,6 +6175,7 @@ function useTmdbPresencePoster(
 
               {!navHiddenTabs.includes('series') && (
                 <button
+                  aria-pressed={activeView === 'series'}
                   className={`segmented-btn ${activeView === 'series' ? 'active' : ''}`}
                   onClick={() => {
                     setCategoriesOpen(false);
@@ -6220,6 +6193,7 @@ function useTmdbPresencePoster(
 
               {!navHiddenTabs.includes('dvr') && (
                 <button
+                  aria-pressed={activeView === 'dvr'}
                   className={`segmented-btn ${activeView === 'dvr' ? 'active' : ''}`}
                   onClick={() => {
                     setCategoriesOpen(false);
@@ -6236,6 +6210,7 @@ function useTmdbPresencePoster(
 
               {!navHiddenTabs.includes('sports') && (
                 <button
+                  aria-pressed={activeView === 'sports'}
                   className={`segmented-btn ${activeView === 'sports' ? 'active' : ''}`}
                   onClick={() => {
                     setCategoriesOpen(false);
@@ -6257,6 +6232,7 @@ function useTmdbPresencePoster(
 
               {!navHiddenTabs.includes('stremio') && (
                 <button
+                  aria-pressed={activeView === 'stremio'}
                   className={`segmented-btn ${activeView === 'stremio' ? 'active' : ''}`}
                   onClick={() => {
                     setCategoriesOpen(false);
@@ -6276,6 +6252,7 @@ function useTmdbPresencePoster(
 
               {!navHiddenTabs.includes('nuvio') && (
                 <button
+                  aria-pressed={activeView === 'nuvio'}
                   className={`segmented-btn ${activeView === 'nuvio' ? 'active' : ''}`}
                   onClick={() => {
                     setCategoriesOpen(false);
@@ -6292,6 +6269,7 @@ function useTmdbPresencePoster(
 
               {jellyfinEnabled && !navHiddenTabs.includes('jellyfin') && (
                 <button
+                  aria-pressed={activeView === 'jellyfin'}
                   className={`segmented-btn ${activeView === 'jellyfin' ? 'active' : ''}`}
                   onClick={() => {
                     setCategoriesOpen(false);
@@ -6309,12 +6287,36 @@ function useTmdbPresencePoster(
                   <span>{i18n.t('nav:items.jellyfin')}</span>
                 </button>
               )}
-            </div>
+            </TitleBarNav>
 
             <div className="unified-divider"></div>
 
             {/* Integrated Search */}
-            <div className="title-bar-search-integrated">
+            <div className="title-bar-search-integrated"
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setShowTitlebarHistory(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'Escape') {
+                  event.stopPropagation();
+                  if (showTitlebarHistory && titlebarSearchHistory.history.length) {
+                    titleBarSearchRef.current?.focus();
+                  } else {
+                    (event.target as HTMLElement).blur();
+                  }
+                  setShowTitlebarHistory(false);
+                } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.title-bar-search-history-select'));
+                  const index = items.indexOf(event.target as HTMLButtonElement);
+                  if (!items.length || (index === -1 && event.target !== titleBarSearchRef.current)) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (event.key === 'ArrowUp' && index <= 0) titleBarSearchRef.current?.focus();
+                  else items[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+                }
+              }}
+            >
               <svg className="title-bar-search-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="11" cy="11" r="8"></circle>
                 <path d="m21 21-4.3-4.3"></path>
@@ -6323,6 +6325,7 @@ function useTmdbPresencePoster(
                 ref={titleBarSearchRef}
                 type="text"
                 className="title-bar-search-input"
+                aria-label={i18n.t('common:searchPlaceholder')}
                 placeholder={i18n.t('common:searchPlaceholder')}
                 value={searchQuery}
                 onChange={(e) => {
@@ -6339,18 +6342,17 @@ function useTmdbPresencePoster(
                     }
                   }
                 }}
-                onFocus={() => {
-                  setShowTitlebarHistory(true);
-                  if (!isSearchMode && activeView !== 'guide') {
-                    revealCategoriesForSearch();
-                    setActiveView('guide');
-                  }
-                }}
+                onFocus={() => setShowTitlebarHistory(true)}
+                onClick={() => setShowTitlebarHistory(true)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                     const val = searchQuery.trim();
                     if (val) {
                       titlebarSearchHistory.addToHistory(val);
+                      if (activeView !== 'guide') {
+                        revealCategoriesForSearch();
+                        setActiveView('guide');
+                      }
                     }
                     setShowTitlebarHistory(false);
                   }
@@ -6359,9 +6361,11 @@ function useTmdbPresencePoster(
               {searchQuery && (
                 <button
                   className="title-bar-search-clear"
+                  aria-label={i18n.t('common:clearSearch')}
                   onClick={() => {
                     setSearchQuery('');
                     setForceAdvancedFilters(false);
+                    titleBarSearchRef.current?.focus();
                   }}
                   title={i18n.t('common:clearSearch')}
                 >
@@ -6370,6 +6374,8 @@ function useTmdbPresencePoster(
               )}
               <button
                 className="title-bar-advanced-search-btn"
+                aria-label={i18n.t('epg:advancedSearch')}
+                aria-haspopup="dialog"
                 onClick={() => setShowAdvancedSearch(true)}
                 title={i18n.t('epg:advancedSearch')}
               >
@@ -6381,29 +6387,30 @@ function useTmdbPresencePoster(
                 </svg>
               </button>
               {showTitlebarHistory && titlebarSearchHistory.history.length > 0 && (
-                <div className="title-bar-search-history" ref={titlebarHistoryRef}>
+                <div className="title-bar-search-history">
                   {titlebarSearchHistory.history.map((item) => (
-                    <div
-                      key={item}
-                      className="title-bar-search-history-item"
-                      onMouseDown={() => {
+                    <div key={item} className="title-bar-search-history-item">
+                      <button type="button" className="title-bar-search-history-select" onClick={() => {
                         setSearchQuery(item);
+                        titleBarSearchRef.current?.focus();
                         setShowTitlebarHistory(false);
                         revealCategoriesForSearch();
                         if (activeView !== 'guide') {
                           setActiveView('guide');
                         }
                       }}
-                    >
-                      <svg className="title-bar-search-history-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <circle cx="12" cy="12" r="10" />
-                        <polyline points="12 6 12 12 16 14" />
-                      </svg>
-                      <span className="title-bar-search-history-text">{item}</span>
+                      >
+                        <svg className="title-bar-search-history-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                          <circle cx="12" cy="12" r="10" />
+                          <polyline points="12 6 12 12 16 14" />
+                        </svg>
+                        <span className="title-bar-search-history-text">{item}</span>
+                      </button>
                       <button
                         className="title-bar-search-history-remove"
-                        onMouseDown={(e) => {
-                          e.stopPropagation();
+                        aria-label={`${i18n.t('common:remove')} ${item}`}
+                        onClick={() => {
+                          titleBarSearchRef.current?.focus();
                           titlebarSearchHistory.removeFromHistory(item);
                         }}
                         title={i18n.t('common:remove')}
@@ -6412,22 +6419,23 @@ function useTmdbPresencePoster(
                       </button>
                     </div>
                   ))}
-                  <div
+                  <button type="button"
                     className="title-bar-search-history-clear-all"
-                    onMouseDown={() => {
+                    onClick={() => {
+                      titleBarSearchRef.current?.focus();
                       titlebarSearchHistory.clearHistory();
                       setShowTitlebarHistory(false);
                     }}
                   >
-                    Clear search history
-                  </div>
+                    {i18n.t('stremio:clearSearchHistory')}
+                  </button>
                 </div>
               )}
             </div>
           </div>
         </div>
 
-        <div className="title-bar-right-indicators" style={{ display: 'flex', gap: '8px', alignItems: 'center', justifyContent: 'flex-end' }}>
+        <div className="title-bar-right-indicators">
           {hasActiveRecording && (
             <div className="title-bar-recording-indicator">
               <RecordingIndicator size="small" variant="recording" />
@@ -6452,6 +6460,7 @@ function useTmdbPresencePoster(
         {!navHiddenTabs.includes('calendar') && (
           <button
             className={`title-bar-calendar-btn ${activeView === 'calendar' ? 'active' : ''}`}
+            aria-pressed={activeView === 'calendar'}
             onClick={() => {
               setCategoriesOpen(false);
               setActiveView(activeView === 'calendar' ? 'none' : 'calendar');
@@ -6475,6 +6484,8 @@ function useTmdbPresencePoster(
         {/* Settings Button */}
         <button
           className={`title-bar-settings-btn ${showSettingsPopup ? 'active' : ''}`}
+          aria-expanded={showSettingsPopup}
+          aria-haspopup="dialog"
           onClick={() => {
             setShowSettingsPopup(!showSettingsPopup);
             setSettingsTab('sources');
@@ -6546,6 +6557,21 @@ function useTmdbPresencePoster(
                         : i18n.t('common:matchingTmdb'))}
                 </span>
               </div>
+            ) : sourceNameMap?.size === 1 && sourceNameMap.has('local') ? (
+              <button
+                type="button"
+                className="placeholder__add-source"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setSettingsTab('sources');
+                  setPendingSettingsSubTab(null);
+                  setEditSourceId(null);
+                  setStartAddingSource(true);
+                  setShowSettingsPopup(true);
+                }}
+              >
+                {i18n.t(compactWindow ? 'settings:sources.addSource' : 'settings:sources.addPlaylist')}
+              </button>
             ) : (
               <div className="placeholder__spacer" />
             )}
@@ -6996,6 +7022,7 @@ function useTmdbPresencePoster(
       {/* Multiview slot layout over the Sports preview pane (root-level so the
           cells render above its cutout shadow, below the hub's controls) */}
       {activeView === 'sports' && multiviewLayout !== 'main' && previewVideoRect && (
+        <Suspense fallback={null}>
         <SportsMultiviewOverlay
           rect={previewVideoRect}
           layout={multiviewLayout}
@@ -7011,10 +7038,12 @@ function useTmdbPresencePoster(
           onMainReload={currentChannel ? () => handlePlayChannelWrapper(currentChannel) : () => {}}
           onMainStop={handleStop}
         />
+        </Suspense>
       )}
 
       {/* Multiview Layout */}
       {multiviewLayout !== 'main' && (
+        <Suspense fallback={null}>
         <MultiviewLayout
           // The layout grids hide themselves whenever activeView !== 'none', so
           // this gate only controls whether the slot CELLS keep streaming. Sports
@@ -7043,6 +7072,7 @@ function useTmdbPresencePoster(
           activeView={activeView}
           syncMpvGeometry={syncMpvGeometry}
         />
+        </Suspense>
       )}
 
       {/* Track Selection Modals */}
@@ -7208,7 +7238,7 @@ function useTmdbPresencePoster(
         // that surrounding area is transparent and the desktop bleeds through.
         // Render the same opaque solid cover (with the preview clip-path hole)
         // as for multiview grids so the pane gets a background + video cutout.
-        const isThreeColumnLayout = epgThreeColumn || epgView === 'alternate';
+        const isThreeColumnLayout = !compactWindow && (epgThreeColumn || epgView === 'alternate');
         const shouldRenderSolidCover = liveTvDesign !== 'v3' &&
           activeView === 'guide' && !guideTransparent &&
           (isGridMultiview || isThreeColumnLayout);
@@ -7277,21 +7307,25 @@ function useTmdbPresencePoster(
       })()}
 
       {/* Category Strip */}
+      {compactWindow && categoriesOpen && activeView === 'guide' && !categorySidebarAutohide && (
+        <SidebarBackdrop controls="live-categories" onDismiss={() => setCategoriesOpen(false)} />
+      )}
       <CategoryStrip
         selectedCategoryId={categoryId}
         onSelectCategory={handleCategorySelect}
         visible={categoriesOpen && activeView === 'guide'}
         onEditSource={handleCategoryEditSource}
-        onClose={categorySidebarAutohide ? () => setCategoriesOpen(false) : handleCategoryClose}
-        onShow={categorySidebarAutohide ? () => setCategoriesOpen(true) : handleCategoryShow}
+        onClose={categorySidebarAutohide || compactWindow ? () => setCategoriesOpen(false) : handleCategoryClose}
+        onShow={categorySidebarAutohide || compactWindow ? () => setCategoriesOpen(true) : handleCategoryShow}
         isLiveTV={activeView === 'guide'}
       />
 
       {/* Channel Panel */}
       <ChannelPanel
+        activeRecordings={activeRecordings}
         categoryId={isSearchMode || isWatchlistMode ? null : categoryId}
         visible={activeView === 'guide'}
-        categoryStripOpen={categoriesOpen && !categorySidebarAutohide}
+        categoryStripOpen={categoriesOpen && !categorySidebarAutohide && !compactWindow}
         onPlayChannel={handlePlayChannelWrapper}
         popoutMode={popoutMode}
         onTogglePopoutMode={cyclePopoutMode}
@@ -7386,6 +7420,7 @@ function useTmdbPresencePoster(
 
       {/* Settings Panel - as popup overlay */}
       {showSettingsPopup && (
+        <Suspense fallback={null}>
         <Settings
           language={language}
           onLanguageChange={setLanguage}
@@ -7457,6 +7492,7 @@ function useTmdbPresencePoster(
           pendingSubTabFromParent={pendingSettingsSubTab}
           onConsumePendingSubTab={() => setPendingSettingsSubTab(null)}
           editSourceId={editSourceId}
+          startAddingSource={startAddingSource}
           onClose={() => {
             setShowSettingsPopup(false);
             setEditSourceId(null);
@@ -7530,6 +7566,7 @@ function useTmdbPresencePoster(
           epgMetadataBadgeAudioBitrateSports={epgMetadataBadgeAudioBitrateSports}
           onEpgMetadataBadgeAudioBitrateSportsChange={setEpgMetadataBadgeAudioBitrateSports}
         />
+        </Suspense>
       )}
 
       {/* Movies Page */}
@@ -7733,10 +7770,8 @@ function useTmdbPresencePoster(
       />
 
       {/* Sync Toast Notifications */}
-      <ToastContainer />
-
-      {/* Active sync status toast (mirrors the hero screen sync indicator) */}
-      <SyncStatusToast />
+      <MatchAlertLayer />
+      <ToastContainer deferred={whatsNewModalOpen} />
 
       {/* Popout Player Control Bar */}
       {popoutIsOpen && (
@@ -7942,6 +7977,7 @@ function useTmdbPresencePoster(
         isOpen={showShortcutsOverlay}
         onClose={() => setShowShortcutsOverlay(false)}
         shortcuts={shortcuts}
+        jellyfinEnabled={jellyfinEnabled}
       />
       {/* Source Selector Modal when episode selected from PlaybackDetailsModal */}
       {sourcePickerParams && (

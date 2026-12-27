@@ -268,6 +268,7 @@ export function LogosTab({
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '10px' }}>
               <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>20px</span>
               <input
+                aria-label={i18n.t('settings:livetv.logos.logoSize')}
                 type="range"
                 min="20"
                 max="64"
@@ -300,6 +301,7 @@ export function LogosTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:livetv.logos.roundLogoEdges')}
                 type="checkbox"
                 checked={channelLogoRoundEdges}
                 onChange={(e) => onChannelLogoRoundEdgesChange(e.target.checked)}
@@ -316,6 +318,7 @@ export function LogosTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:livetv.logos.lightBgDetection')}
                 type="checkbox"
                 checked={logoLightBackgroundDetection}
                 onChange={(e) => onLogoLightBackgroundDetectionChange(e.target.checked)}
@@ -384,6 +387,7 @@ export function LogosTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:livetv.logos.smartTrim')}
                 type="checkbox"
                 checked={logoSmartTrim}
                 onChange={(e) => onLogoSmartTrimChange(e.target.checked)}
@@ -480,6 +484,7 @@ export function LogosTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:livetv.logos.preferEpgLogos')}
                 type="checkbox"
                 checked={epgPreferEpgLogos}
                 onChange={(e) => onEpgPreferEpgLogosChange(e.target.checked)}
@@ -494,8 +499,9 @@ export function LogosTab({
               <span className="timeshift-toggle-label">{i18n.t('settings:livetv.logos.displayIcons')}</span>
               <span className="timeshift-toggle-sub">{i18n.t('settings:livetv.logos.displayIconsSub')}</span>
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <select
+                aria-label={i18n.t('settings:livetv.logos.displayIcons')}
                 value={epgLogoDisplay}
                 onChange={(e) => onEpgLogoDisplayChange(e.target.value as 'square' | 'rectangle')}
                 style={{ padding: '6px 12px', borderRadius: '6px', background: 'var(--bg-tertiary)', color: 'var(--text-primary)', border: '1px solid var(--surface-border)' }}
@@ -649,6 +655,7 @@ export function LogosTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:livetv.logos.enableCaching')}
                 type="checkbox"
                 checked={logoCacheEnabled}
                 onChange={(e) => onLogoCacheEnabledChange(e.target.checked)}

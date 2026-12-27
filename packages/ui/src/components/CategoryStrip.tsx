@@ -66,7 +66,7 @@ function SortableSidebarItem({ id, children, disabled, className = '', stickySty
     transition,
     opacity: isDragging ? 0.4 : 1,
     zIndex: isDragging ? 99 : undefined,
-    touchAction: 'none',
+    touchAction: disabled ? 'pan-y' : 'none',
     // Merge sticky positioning when provided (pinned categories)
     ...stickyStyle,
   };
@@ -74,7 +74,8 @@ function SortableSidebarItem({ id, children, disabled, className = '', stickySty
     <div
       ref={setNodeRef}
       style={style}
-      {...attributes}
+      {...(disabled ? {} : attributes)}
+      role={disabled ? undefined : 'group'}
       {...listeners}
       className={`sortable-sidebar-item ${className} ${isDragging ? 'dragging' : ''}${dropIndicator ? ` drop-${dropIndicator}` : ''}`}
       onClick={(e) => {
@@ -114,13 +115,13 @@ function SortableSourceHeader({
     transition,
     opacity: isDragging ? 0.4 : 1,
     zIndex: isDragging ? 99 : undefined,
-    touchAction: 'none',
+    touchAction: disabled ? 'pan-y' : 'none',
   };
   return (
     <button
       ref={setNodeRef}
       style={style}
-      {...attributes}
+      {...(disabled ? {} : attributes)}
       {...listeners}
       className={`sortable-sidebar-item ${className} ${isDragging ? 'dragging' : ''}${dropIndicator ? ` drop-${dropIndicator}` : ''}`}
       onClick={onClick}
@@ -990,7 +991,9 @@ function VirtualSortableRow({
   activeOwnerId: string | null;
   children: React.ReactNode;
 }) {
-  const { setNodeRef, attributes, listeners, isDragging } = useSortable({
+  // Only the child is a button. This list uses pointer dragging, so don't
+  // expose dnd-kit's keyboard activator or its disabled state on the wrapper.
+  const { setNodeRef, listeners, isDragging } = useSortable({
     id: rowKey,
     disabled: !dragActive,
   });
@@ -1006,10 +1009,9 @@ function VirtualSortableRow({
   return (
     <div
       ref={setNodeRef}
-      {...attributes}
       {...listeners}
       className={`virtual-sortable-row${dropIndicator ? ` drop-${dropIndicator}` : ''}`}
-      style={{ opacity: isDragging ? 0.35 : 1, touchAction: 'none', height: '100%' }}
+      style={{ opacity: isDragging ? 0.35 : 1, touchAction: dragActive ? 'none' : 'pan-y', height: '100%' }}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           e.currentTarget.querySelector<HTMLButtonElement>('button')?.click();
@@ -2799,6 +2801,10 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
     <>
       <div
         className={`category-strip ${visible ? 'visible' : 'hidden'} ${isDragActive ? 'drag-hotkey-active' : ''}${autohide ? ' autohide' : ''}`}
+        role="navigation"
+        id="live-categories"
+        aria-label={t('categories')}
+        inert={!visible}
         onMouseEnter={clearAutohideClose}
         onMouseLeave={scheduleAutohideClose}
       >
@@ -2846,13 +2852,20 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
               type="text"
               className="category-search-input"
               placeholder={t('searchCategoriesPlaceholder')}
+              aria-label={t('searchCategoriesPlaceholder')}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && searchQuery && !event.nativeEvent.isComposing) {
+                  event.stopPropagation();
+                  setSearchQuery('');
+                }
+              }}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onFocus={() => setSearchFocused(true)}
               onBlur={() => setSearchFocused(false)}
             />
             {searchQuery && (
-              <button className="search-clear-btn" onClick={() => setSearchQuery('')}>
+              <button className="search-clear-btn" aria-label={i18n.t('common:clearSearch')} onClick={() => setSearchQuery('')}>
                 ✕
               </button>
             )}
@@ -3529,7 +3542,8 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
           the guide (overlay — the guide never reflows in this mode) on hover.
           Replaces the small chevron button / hint in autohide mode. */}
       {autohide && isLiveTV && (
-        <div
+        <button type="button" aria-controls="live-categories" aria-expanded={visible}
+          aria-label={t('showSidebar')} tabIndex={visible ? -1 : 0}
           className={`category-strip-autohide-handle${visible ? ' hidden' : ''}`}
           onMouseEnter={() => onShow?.()}
           onClick={() => onShow?.()}
@@ -3560,6 +3574,9 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
       {!autohide && !visible && onShow && isLiveTV && (
         <button
           className={`show-sidebar-btn ${isInMiddleLeftZone ? 'visible' : ''}`}
+          aria-controls="live-categories"
+          aria-expanded={false}
+          aria-label={t('showSidebar')}
           onClick={onShow}
           onMouseEnter={() => {
             // Ensure button stays visible when hovering over it

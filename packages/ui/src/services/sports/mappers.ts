@@ -393,6 +393,9 @@ function mapStandardEvent(event: ESPNEvent, sportKey: string, config: SportConfi
   if (state === 'in') status = 'live';
   else if (state === 'post') status = 'finished';
 
+  const phase = event.status?.type?.name || '';
+  if (/CANCEL|ABANDON/.test(phase)) status = 'cancelled';
+  else if (/POSTPON/.test(phase)) status = 'postponed';
   const homeTeam = getTeamInfo(homeCompetitor, sportKey);
   const awayTeam = getTeamInfo(awayCompetitor, sportKey);
 
@@ -406,6 +409,7 @@ function mapStandardEvent(event: ESPNEvent, sportKey: string, config: SportConfi
     status,
     homeScore: getScore(homeCompetitor),
     awayScore: getScore(awayCompetitor),
+    alertPhase: /HALFTIME|INTERMISSION|END_PERIOD|END_OF_PERIOD/.test(phase) ? 'break' : 'play',
     period: event.status?.period?.toString(),
     timeElapsed: event.status?.displayClock,
     channels: extractChannels(event, competition),

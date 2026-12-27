@@ -4095,19 +4095,16 @@ html.modern-ui-v3[data-theme="light"] .poster-size-slider__mark.active {
 /* Nuvio Catalog Names / Row Titles in Light Theme */
 [data-theme="light"] .nuvio-row-title,
 [data-theme="light"] .nuvio-row-header h3,
-[data-theme="light"] .nuvio-card-title,
 [data-theme="light"] .nuvio-card-name,
 [data-theme="light"] .nuvio-item-title,
 [data-theme="light"] .nuvio-section-title,
 html[data-theme="light"] .nuvio-row-title,
 html[data-theme="light"] .nuvio-row-header h3,
-html[data-theme="light"] .nuvio-card-title,
 html[data-theme="light"] .nuvio-card-name,
 html[data-theme="light"] .nuvio-item-title,
 html[data-theme="light"] .nuvio-section-title,
 html.modern-ui-v3[data-theme="light"] .nuvio-row-title,
 html.modern-ui-v3[data-theme="light"] .nuvio-row-header h3,
-html.modern-ui-v3[data-theme="light"] .nuvio-card-title,
 html.modern-ui-v3[data-theme="light"] .nuvio-card-name,
 html.modern-ui-v3[data-theme="light"] .nuvio-item-title,
 html.modern-ui-v3[data-theme="light"] .nuvio-section-title {
@@ -5454,7 +5451,7 @@ html.modern-ui-v3[data-theme="light"] .title-bar-search-integrated .title-bar-se
 [data-theme="light"] .title-bar-search-integrated:focus-within,
 html[data-theme="light"] .title-bar-search-integrated:focus-within,
 html.modern-ui-v3[data-theme="light"] .title-bar-search-integrated:focus-within {
-  background: var(--lt-bg-black-04, rgba(0, 0, 0, 0.04)) !important;
+  background: var(--title-search-popup-bg, var(--lt-bg-black-04, rgba(0, 0, 0, 0.04))) !important;
 }
 
 [data-theme="light"] .title-bar-search-clear,
@@ -6584,6 +6581,145 @@ html[data-theme="light"] .epg-editor-tab.active .epg-tab-badge-warning {
   background: rgba(146, 64, 14, 0.12) !important;
   color: var(--status-warning, #92400e) !important;
   border-color: rgba(146, 64, 14, 0.35) !important;
+}
+
+/* The same dialog is used in all three layouts, including the classic one. */
+[data-theme="light"] .advanced-search-modal {
+  --sm-as-modal-bg: var(--lt-bg-surface);
+  --sm-as-modal-border: var(--lt-bd-soft);
+  --sm-as-modal-shadow: var(--lt-shadow-modal);
+  --sm-as-modal-color: var(--lt-text-primary);
+  --sm-a-col-title-color: var(--lt-text-secondary);
+  --sm-a-hdr-border-bottom: var(--lt-bd-soft);
+  --sm-a-footer-border-top: var(--lt-bd-soft);
+  --sm-as-divider-color: var(--lt-bd-color);
+  --sm-search-input-bg: var(--lt-bg-hover);
+  --sm-search-input-focus-bg: var(--lt-bg-surface);
+  --sm-search-input-border: var(--lt-bd);
+  --sm-search-input-color: var(--lt-text-primary);
+  --sm-as-input-placeholder: var(--lt-text-secondary);
+  --sm-close-color: var(--lt-text-secondary);
+  --sm-close-bg: var(--lt-bg-hover);
+  --sm-close-hover-bg: var(--lt-bg-active);
+  --sm-close-hover-color: var(--lt-text-primary);
+  --sm-as-clear-bg: var(--lt-bg-hover);
+  --sm-as-clear-color: var(--lt-text-secondary);
+  --sm-as-clear-hover-bg: var(--lt-bg-active);
+  --sm-as-clear-hover-color: var(--lt-text-primary);
+  --sm-as-scope-bg: var(--lt-bg-hover);
+  --sm-as-scope-border: var(--lt-bd-soft);
+  --sm-as-scope-color: var(--lt-text-body);
+  --sm-as-scope-hover-bg: var(--lt-bg-active);
+  --sm-as-scope-hover-border: var(--lt-bd-color);
+  --sm-as-scope-hover-color: var(--lt-text-primary);
+  --sm-ep-filter-active-bg: var(--lt-bg-accent-tint);
+  --sm-ep-filter-active-color: var(--accent-secondary);
+  --sm-ep-filter-active-border: var(--accent-primary);
+  --sm-as-filters-bg: var(--lt-bg-hover);
+  --sm-as-filters-border: var(--lt-bd-soft);
+  --sm-as-filter-hover-bg: var(--lt-bg-active);
+  --sm-as-src-name-color: var(--lt-text-heading);
+  --sm-as-cat-name-color: var(--lt-text-body);
+  --sm-as-cat-name-sel-color: var(--lt-text-primary);
+  --sm-as-checkbox-border: var(--lt-text-muted);
+  --sm-as-checkbox-indet-bg: var(--accent-primary);
+  --sm-as-checkbox-indet-border: var(--accent-primary);
+  --sm-as-loading-color: var(--lt-text-secondary);
+  --sm-as-empty-color: var(--lt-text-secondary);
+  --sm-as-toggle-bg: var(--lt-bg-faint);
+  --sm-as-toggle-label-color: var(--lt-text-body);
+  --sm-as-secondary-bg: var(--lt-bg-hover);
+  --sm-as-secondary-border: var(--lt-bd);
+  --sm-as-secondary-color: var(--lt-text-body);
+  --sm-as-secondary-hover-bg: var(--lt-bg-active);
+  --sm-as-secondary-hover-border: var(--lt-bd-color-strong);
+  --sm-as-secondary-hover-color: var(--lt-text-primary);
+  --sm-as-count-color: var(--lt-text-secondary);
+  --sm-save-color: var(--lt-text-inverse);
+}
+
+/* Title bar popovers keep the viewer and casting accents in the light theme. */
+[data-theme="light"] .layout-picker-dropdown,
+[data-theme="light"] .cast-dropdown,
+[data-theme="light"] .cast-enable-dialog {
+  background: var(--lt-bg-surface);
+  border-color: var(--lt-bd-color);
+  box-shadow: var(--lt-shadow-lg-strong);
+  color: var(--lt-text-body);
+}
+
+[data-theme="light"] .layout-picker-header,
+[data-theme="light"] .cast-dropdown-header {
+  border-color: var(--lt-bd-color-soft);
+}
+
+[data-theme="light"] .layout-picker-header,
+[data-theme="light"] .layout-picker-option-desc,
+[data-theme="light"] .lp-engine-label,
+[data-theme="light"] .cast-enable-dialog p,
+[data-theme="light"] .cast-no-devices,
+[data-theme="light"] .cast-device-icon {
+  color: var(--lt-text-secondary);
+}
+
+[data-theme="light"] .layout-picker-option,
+[data-theme="light"] .lp-engine-pill,
+[data-theme="light"] .cast-enable-dialog h3,
+[data-theme="light"] .cast-enable-dialog-cancel,
+[data-theme="light"] .cast-dropdown-header h4,
+[data-theme="light"] .cast-device-item,
+[data-theme="light"] .cast-device-name-active,
+[data-theme="light"] .cast-control-btn,
+[data-theme="light"] .cast-device-item:hover:not(:disabled) {
+  color: var(--lt-text-heading);
+}
+
+[data-theme="light"] .layout-picker-divider,
+[data-theme="light"] .cast-volume-slider {
+  background: var(--lt-bd-color);
+}
+
+[data-theme="light"] .lp-engine-pills,
+[data-theme="light"] .cast-enable-dialog-cancel,
+[data-theme="light"] .cast-controls-row {
+  background: var(--lt-bg-hover);
+  border-color: var(--lt-bd-color);
+}
+
+[data-theme="light"] .lp-engine-pill:hover,
+[data-theme="light"] .layout-picker-option:hover,
+[data-theme="light"] .cast-enable-dialog-cancel:hover {
+  background: var(--lt-bg-active);
+}
+
+[data-theme="light"] .layout-picker-option-active,
+[data-theme="light"] .layout-picker-btn-active,
+[data-theme="light"] .lp-engine-pill-active,
+[data-theme="light"] .lp-engine-pill-canvas-active {
+  background: var(--lt-bg-accent-tint) !important;
+  color: var(--accent-secondary) !important;
+}
+
+[data-theme="light"] .layout-picker-check {
+  color: var(--accent-primary);
+}
+
+[data-theme="light"] .lp-engine-pill-hls-active,
+[data-theme="light"] .cast-device-status-label,
+[data-theme="light"] .cast-enable-dialog-icon,
+[data-theme="light"] .cast-device-item:hover .cast-device-icon {
+  color: var(--status-info) !important;
+}
+
+[data-theme="light"] .cast-enable-dialog-warning,
+[data-theme="light"] .cast-enable-dialog-warning svg {
+  color: var(--status-warning);
+}
+
+[data-theme="light"] .cast-dropdown-error,
+[data-theme="light"] .cast-dropdown-disconnect-btn,
+[data-theme="light"] .cast-dropdown-disconnect-btn:hover {
+  color: var(--status-danger);
 }
 
 

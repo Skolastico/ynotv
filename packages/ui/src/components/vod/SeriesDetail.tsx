@@ -364,13 +364,15 @@ export function SeriesDetail({ series: seriesProp, onClose, onPlayEpisode, apiKe
   // Handle escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && !document.querySelector('[aria-modal="true"]')) {
+        e.preventDefault();
+        e.stopPropagation();
         onClose();
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
   // Lazy-load backdrop, plot, genre, rating, and credits from TMDB/TVMaze if available
@@ -796,6 +798,7 @@ export function SeriesDetail({ series: seriesProp, onClose, onPlayEpisode, apiKe
                 <button
                   key={num}
                   className={`series-detail__season-btn ${selectedSeason === num ? 'active' : ''}`}
+                  aria-pressed={selectedSeason === num}
                   onClick={() => setSelectedSeason(num)}
                 >
                   {i18n.t('vod:seasonNum', { num })}
@@ -844,13 +847,13 @@ export function SeriesDetail({ series: seriesProp, onClose, onPlayEpisode, apiKe
 
           {/* Episode list */}
           <div className="series-detail__episodes">
-            {loading ? (
-              <div className="series-detail__loading">
+            {loading && currentEpisodes.length === 0 ? (
+              <div className="series-detail__loading" role="status">
                 <div className="series-detail__spinner" />
                 <span>{i18n.t('vod:loadingEpisodes')}</span>
               </div>
-            ) : error ? (
-              <div className="series-detail__error">
+            ) : error && currentEpisodes.length === 0 ? (
+              <div className="series-detail__error" role="alert">
                 <p>{error}</p>
                 <button onClick={refetch}>{i18n.t('common:retry')}</button>
               </div>
@@ -860,6 +863,12 @@ export function SeriesDetail({ series: seriesProp, onClose, onPlayEpisode, apiKe
               </div>
             ) : (
               <div className="series-detail__episode-grid">
+                {error && (
+                  <div className="series-detail__error series-detail__sync-error" role="status">
+                    <span>{error}</span>
+                    <button disabled={loading} onClick={refetch}>{i18n.t('common:retry')}</button>
+                  </div>
+                )}
                 {currentEpisodes.map((episode) => {
                   const progress = episodeProgress.get(episode.id);
                   const hasProgress = progress && progress.progressPercent > 0 && !progress.completed;
@@ -888,11 +897,12 @@ export function SeriesDetail({ series: seriesProp, onClose, onPlayEpisode, apiKe
                           </div>
                         )}
                         {/* Play overlay */}
-                        <div className="series-detail__episode-play-overlay">
+                        <button type="button" className="series-detail__episode-play-overlay"
+                          aria-label={i18n.t('vod:play') + ' · ' + (episode.title || i18n.t('vod:episodeNum', { num: episode.episode_num }))}>
                           <svg viewBox="0 0 24 24" fill="currentColor">
                             <path d="M8 5v14l11-7z" />
                           </svg>
-                        </div>
+                        </button>
                         {/* Progress bar */}
                         {hasProgress && (
                           <div className="series-detail__episode-progress-bar">
@@ -905,6 +915,7 @@ export function SeriesDetail({ series: seriesProp, onClose, onPlayEpisode, apiKe
                         {/* Watched toggle badge */}
                         <button
                           className={`series-detail__episode-completed-badge ${isCompleted ? 'completed' : ''}`}
+                          aria-pressed={isCompleted}
                           onClick={(e) => handleToggleWatched(episode, e)}
                           title={isCompleted ? i18n.t('vod:markUnwatched') : i18n.t('vod:markWatched')}
                         >

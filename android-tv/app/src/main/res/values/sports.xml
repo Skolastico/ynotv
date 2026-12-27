@@ -1,0 +1,44 @@
+<resources>
+    <string name="back">‹  Back</string>
+    <string name="my_leagues">My leagues</string>
+    <string name="choose_leagues">Choose leagues</string>
+    <string name="need_league">Select at least one league.</string>
+    <string name="leagues">LEAGUES</string>
+    <string name="edit_leagues">Edit</string>
+    <string name="refresh_sports">Refresh</string>
+    <string name="previous">‹</string>
+    <string name="forward">›</string>
+    <string name="previous_day">Previous day</string>
+    <string name="next_day">Next day</string>
+    <string name="previous_month">Previous month</string>
+    <string name="next_month">Next month</string>
+    <string name="day_picker">Choose date</string>
+    <string name="day_today">Today</string>
+    <string name="day_yesterday">Yesterday</string>
+    <string name="day_tomorrow">Tomorrow</string>
+    <string name="show_calendar">Choose date, %1$s</string>
+    <string name="event_live">LIVE</string>
+    <string name="event_final">Final</string>
+    <string name="event_find">Find channel</string>
+    <string name="event_watch">Look for this event in your TV guide and channels.</string>
+    <string name="event_source">Add your own TV source to look for channels.</string>
+    <string name="event_station">Broadcasters may vary by region.</string>
+    <string name="sports_loading">Loading events…</string>
+    <string name="sports_empty">No events for this date. Try another day or league.</string>
+    <string name="sports_failed">Schedule unavailable. Check your connection and select Refresh.</string>
+    <string name="sports_partial">Some scores may be missing or out of date. Select Refresh to retry.</string>
+    <string name="sports_help">"OK  Event details     ·     Select the date to open the month"</string>
+    <string name="sports_credit">Data from ESPN</string>
+    <string name="time_zone">Local time · %1$s</string>
+    <plurals name="event_count">
+        <item quantity="one">%d EVENT</item>
+        <item quantity="other">%d EVENTS</item>
+    </plurals>
+    <style name="Action.Arrow">
+        <item name="android:layout_width">45dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:paddingLeft">0dp</item>
+        <item name="android:paddingRight">0dp</item>
+        <item name="android:textSize">27sp</item>
+    </style>
+</resources>

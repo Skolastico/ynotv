@@ -272,6 +272,7 @@ export interface SportsEvent {
   status: 'scheduled' | 'live' | 'finished' | 'postponed' | 'cancelled';
   homeScore?: number;
   awayScore?: number;
+  alertPhase?: 'play' | 'break';
   period?: string;
   timeElapsed?: string;
   channels: SportsBroadcastChannel[];

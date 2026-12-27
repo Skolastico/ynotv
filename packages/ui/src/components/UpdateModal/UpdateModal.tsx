@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { check, Update, DownloadEvent } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { getVersion } from '@tauri-apps/api/app';
+import { DialogSurface } from '../common/DialogSurface';
 import './UpdateModal.css';
 
 function parseInlineMarkdown(text: string): React.ReactNode[] {
@@ -173,24 +174,26 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
 
   if (!isOpen) return null;
 
+  const title = {
+    checking: t('statusChecking'),
+    available: t('statusAvailable'),
+    downloading: t('statusDownloading'),
+    installing: t('statusInstalling'),
+    uptodate: t('statusUpToDate'),
+    error: t('statusError'),
+  }[status];
+
   return (
-    <div className="update-modal-overlay" onClick={handleClose}>
-      <div className="update-modal-panel" onClick={e => e.stopPropagation()}>
+    <div className="update-modal-overlay" onClick={e => { if (e.target === e.currentTarget) handleClose(); }}>
+      <DialogSurface className="update-modal-panel" label={title} onDismiss={handleClose}>
         <div className="update-modal-header">
-          <h2>
-            {status === 'checking' && t('statusChecking')}
-            {status === 'available' && t('statusAvailable')}
-            {status === 'downloading' && t('statusDownloading')}
-            {status === 'installing' && t('statusInstalling')}
-            {status === 'uptodate' && t('statusUpToDate')}
-            {status === 'error' && t('statusError')}
-          </h2>
+          <h2 aria-live="polite">{title}</h2>
           {status !== 'downloading' && status !== 'installing' && (
-            <button className="update-modal-close" onClick={handleClose}>✕</button>
+            <button className="update-modal-close" aria-label={t('close')} onClick={handleClose}>✕</button>
           )}
         </div>
 
-        <div className="update-modal-content">
+        <div className="update-modal-content" tabIndex={0}>
           {status === 'checking' && (
             <div className="update-modal-checking">
               <div className="update-modal-spinner" />
@@ -222,26 +225,19 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
                   </div>
                 </div>
               )}
-              <div className="update-modal-actions">
-                <button className="update-modal-btn secondary" onClick={handleClose}>
-                  {t('later')}
-                </button>
-                <button className="update-modal-btn primary" onClick={handleUpdate}>
-                  {t('updateNow')}
-                </button>
-              </div>
             </div>
           )}
 
           {status === 'downloading' && (
             <div className="update-modal-downloading">
-              <div className="update-modal-progress-bar">
+              <div className="update-modal-progress-bar" role="progressbar"
+                aria-label={title} aria-valuenow={Math.min(progress, 100)}>
                 <div
                   className="update-modal-progress-fill"
-                  style={{ width: `${progress}%` }}
+                  style={{ width: `${Math.min(progress, 100)}%` }}
                 />
               </div>
-              <p className="update-modal-progress-text">{t('percentDownloaded', { percent: progress })}</p>
+              <p className="update-modal-progress-text">{t('percentDownloaded', { percent: Math.min(progress, 100) })}</p>
               <p className="update-modal-hint">{t('dontCloseApp')}</p>
             </div>
           )}
@@ -260,14 +256,11 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
               <p className="update-modal-message">
                 {t('runningLatest')}
               </p>
-              <p className="update-modal-version-text">
-                {t('currentVersionText', { version: update?.currentVersion || currentVersion || t('unknown') })}
-              </p>
-              <div className="update-modal-actions">
-                <button className="update-modal-btn primary" onClick={handleClose}>
-                  {t('ok')}
-                </button>
-              </div>
+              {(update?.currentVersion || currentVersion) && (
+                <p className="update-modal-version-text">
+                  {t('currentVersionText', { version: update?.currentVersion || currentVersion })}
+                </p>
+              )}
             </div>
           )}
 
@@ -277,18 +270,27 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
               <p className="update-modal-message">
                 {error || t('somethingWentWrong')}
               </p>
-              <div className="update-modal-actions">
-                <button className="update-modal-btn secondary" onClick={handleClose}>
-                  {t('cancel')}
-                </button>
-                <button className="update-modal-btn primary" onClick={checkForUpdate}>
-                  {t('tryAgain')}
-                </button>
-              </div>
             </div>
           )}
         </div>
-      </div>
+        {status === 'available' && update && (
+          <div className="update-modal-actions">
+            <button className="update-modal-btn secondary" onClick={handleClose}>{t('later')}</button>
+            <button className="update-modal-btn primary" onClick={handleUpdate}>{t('updateNow')}</button>
+          </div>
+        )}
+        {status === 'uptodate' && (
+          <div className="update-modal-actions">
+            <button className="update-modal-btn primary" onClick={handleClose}>{t('ok')}</button>
+          </div>
+        )}
+        {status === 'error' && (
+          <div className="update-modal-actions">
+            <button className="update-modal-btn secondary" onClick={handleClose}>{t('cancel')}</button>
+            <button className="update-modal-btn primary" onClick={checkForUpdate}>{t('tryAgain')}</button>
+          </div>
+        )}
+      </DialogSurface>
     </div>
   );
 }

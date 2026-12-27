@@ -3,6 +3,7 @@
    modal (z 10000) so it wins z-aware modal detection when both are open. */
 
 .mvtp-overlay {
+  box-sizing: border-box;
   position: fixed;
   inset: 0;
   background: rgba(4, 6, 12, 0.72);
@@ -23,6 +24,8 @@
 
 .mvtp-modal {
   width: min(420px, 92vw);
+  max-height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   background: rgba(12, 14, 22, 0.97);
@@ -62,6 +65,7 @@
 }
 
 .mvtp-channel {
+  flex-shrink: 0;
   padding: 10px 16px 4px;
   font-size: 0.9rem;
   font-weight: 600;
@@ -73,6 +77,9 @@
 
 .mvtp-targets {
   display: flex;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   flex-direction: column;
   gap: 8px;
   padding: 12px 16px 18px;
@@ -80,6 +87,8 @@
 
 .mvtp-target {
   display: flex;
+  flex-shrink: 0;
+  box-sizing: border-box;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -98,6 +107,34 @@
 .mvtp-target:hover {
   background: rgba(255, 255, 255, 0.11);
   border-color: rgba(255, 255, 255, 0.22);
+}
+
+.mvtp-modal button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+
+[data-theme="light"] .mvtp-modal :is(.mvtp-channel, .mvtp-target-slot) {
+  color: color-mix(in srgb, var(--accent-primary, #0067bc) 40%, white);
+}
+
+@media (max-height: 430px) {
+  .mvtp-overlay {
+    padding: 38px 12px 8px;
+  }
+  .mvtp-modal .mvtp-header {
+    padding: 5px 12px;
+  }
+  .mvtp-modal .mvtp-channel {
+    padding: 6px 12px;
+  }
+  .mvtp-modal .mvtp-targets {
+    padding: 4px 10px 10px;
+    gap: 5px;
+  }
+  .mvtp-modal .mvtp-target {
+    padding: 5px 10px;
+  }
 }
 
 /* D-pad highlight (spatial nav) */

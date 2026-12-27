@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import { SettingsSubTabs } from './SettingsSubTabs';
+import { SettingsHint } from './SettingsHint';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke } from '@tauri-apps/api/core';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -117,6 +119,7 @@ function WindowSizeSettings({ width, height, onChange }: { width: number; height
         <div style={{ flex: 1 }}>
           <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:ui.widthPx')}</label>
           <input
+            aria-label={i18n.t('settings:ui.widthPx')}
             type="number"
             min="400"
             max="7680"
@@ -129,6 +132,7 @@ function WindowSizeSettings({ width, height, onChange }: { width: number; height
         <div style={{ flex: 1 }}>
           <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:ui.heightPx')}</label>
           <input
+            aria-label={i18n.t('settings:ui.heightPx')}
             type="number"
             min="300"
             max="4320"
@@ -209,22 +213,11 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
 
   return (
     <div className="playback-tab-content" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div className="settings-tabs" style={{ padding: '0 20px', flexShrink: 0 }}>
-        <button
-          className={`settings-tab ${activeSubTab === 'general' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('general')}
-        >
-          {i18n.t('settings:ui.general')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'player' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('player')}
-        >
-          {i18n.t('settings:ui.player')}
-        </button>
-      </div>
-
-      <div className="settings-tab-content">
+      <SettingsSubTabs label={i18n.t('settings:tabs.ui')}
+        active={activeSubTab} onChange={setActiveSubTab} items={[
+          { id: 'general', label: i18n.t('settings:ui.general') },
+          { id: 'player', label: i18n.t('settings:ui.player') },
+        ]}>
         {activeSubTab === 'general' && (
         <>
           {/* Modern UI Section */}
@@ -234,15 +227,11 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 <div className="timeshift-toggle-info">
                   <span className="timeshift-toggle-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {i18n.t('settings:ui.uiDesign')}
-                    <div className="epg-tooltip">
-                      <span className="epg-tooltip-icon">?</span>
-                      <div className="epg-tooltip-content">
-                        {i18n.t('settings:ui.uiDesignTooltip')}
-                      </div>
-                    </div>
+                    <SettingsHint text={i18n.t('settings:ui.uiDesignTooltip')} />
                   </span>
                 </div>
                 <select
+                  aria-label={i18n.t('settings:ui.uiDesign')}
                   value={
                     settings.modernUiEnabled === false || settings.modernUiEnabled === 'v1'
                       ? 'v1'
@@ -274,16 +263,12 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 <div className="timeshift-toggle-info">
                   <span className="timeshift-toggle-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {i18n.t('settings:ui.collapseCategories')}
-                    <div className="epg-tooltip">
-                      <span className="epg-tooltip-icon">?</span>
-                      <div className="epg-tooltip-content">
-                        {i18n.t('settings:ui.collapseCategoriesTooltip')}
-                      </div>
-                    </div>
+                    <SettingsHint text={i18n.t('settings:ui.collapseCategoriesTooltip')} />
                   </span>
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:ui.collapseCategories')}
                     type="checkbox"
                     checked={settings.collapseSourceCategoriesOnStartup ?? false}
                     onChange={(e) => onSettingsChange({ ...settings, collapseSourceCategoriesOnStartup: e.target.checked })}
@@ -297,16 +282,12 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 <div className="timeshift-toggle-info">
                   <span className="timeshift-toggle-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {i18n.t('settings:ui.minimizeTray')}
-                    <div className="epg-tooltip">
-                      <span className="epg-tooltip-icon">?</span>
-                      <div className="epg-tooltip-content">
-                        {i18n.t('settings:ui.minimizeTrayTooltip')}
-                      </div>
-                    </div>
+                    <SettingsHint text={i18n.t('settings:ui.minimizeTrayTooltip')} />
                   </span>
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:ui.minimizeTray')}
                     type="checkbox"
                     checked={settings.minimizeToTray ?? false}
                     onChange={(e) => {
@@ -326,16 +307,12 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 <div className="timeshift-toggle-info">
                   <span className="timeshift-toggle-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {i18n.t('settings:ui.launchOnStartup')}
-                    <div className="epg-tooltip">
-                      <span className="epg-tooltip-icon">?</span>
-                      <div className="epg-tooltip-content">
-                        {i18n.t('settings:ui.launchOnStartupTooltip')}
-                      </div>
-                    </div>
+                    <SettingsHint text={i18n.t('settings:ui.launchOnStartupTooltip')} />
                   </span>
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:ui.launchOnStartup')}
                     type="checkbox"
                     checked={settings.launchOnStartup ?? false}
                     onChange={(e) => {
@@ -362,16 +339,12 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 <div className="timeshift-toggle-info">
                   <span className="timeshift-toggle-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {i18n.t('settings:ui.launchToTrayOnStartup')}
-                    <div className="epg-tooltip">
-                      <span className="epg-tooltip-icon">?</span>
-                      <div className="epg-tooltip-content">
-                        {i18n.t('settings:ui.launchToTrayOnStartupTooltip')}
-                      </div>
-                    </div>
+                    <SettingsHint text={i18n.t('settings:ui.launchToTrayOnStartupTooltip')} />
                   </span>
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:ui.launchToTrayOnStartup')}
                     type="checkbox"
                     disabled={!settings.launchOnStartup}
                     checked={(settings.launchToTrayOnStartup ?? false) && !!settings.launchOnStartup}
@@ -395,16 +368,12 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 <div className="timeshift-toggle-info">
                   <span className="timeshift-toggle-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {i18n.t('settings:ui.scrollbarWidth')}
-                    <div className="epg-tooltip">
-                      <span className="epg-tooltip-icon">?</span>
-                      <div className="epg-tooltip-content">
-                        {i18n.t('settings:ui.scrollbarWidthTooltip')}
-                      </div>
-                    </div>
+                    <SettingsHint text={i18n.t('settings:ui.scrollbarWidthTooltip')} />
                   </span>
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:ui.scrollbarWidth')}
                     type="checkbox"
                     checked={enableCustomScrollbarWidth}
                     onChange={(e) => setEnableCustomScrollbarWidth(e.target.checked)}
@@ -422,6 +391,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     <input
+                      aria-label={i18n.t('settings:ui.customScrollbarWidthLabel', { px: customScrollbarWidth })}
                       type="range"
                       min="6"
                       max="20"
@@ -442,15 +412,11 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 <div className="timeshift-toggle-info">
                   <span className="timeshift-toggle-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {i18n.t('settings:ui.autohideTimer')}
-                    <div className="epg-tooltip">
-                      <span className="epg-tooltip-icon">?</span>
-                      <div className="epg-tooltip-content">
-                        {i18n.t('settings:ui.autohideTimerTooltip')}
-                      </div>
-                    </div>
+                    <SettingsHint text={i18n.t('settings:ui.autohideTimerTooltip')} />
                   </span>
                 </div>
                 <input
+                  aria-label={i18n.t('settings:ui.autohideTimer')}
                   type="number"
                   min="1"
                   max="60"
@@ -466,16 +432,12 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 <div className="timeshift-toggle-info">
                   <span className="timeshift-toggle-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {i18n.t('settings:ui.overlayClickOnly')}
-                    <div className="epg-tooltip">
-                      <span className="epg-tooltip-icon">?</span>
-                      <div className="epg-tooltip-content">
-                        {i18n.t('settings:ui.overlayClickOnlyTooltip')}
-                      </div>
-                    </div>
+                    <SettingsHint text={i18n.t('settings:ui.overlayClickOnlyTooltip')} />
                   </span>
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:ui.overlayClickOnly')}
                     type="checkbox"
                     checked={settings.overlayOnClickOnly ?? false}
                     onChange={(e) => onSettingsChange({ ...settings, overlayOnClickOnly: e.target.checked })}
@@ -489,17 +451,13 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 <div className="timeshift-toggle-info" style={{ flex: 1 }}>
                   <span className="timeshift-toggle-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {i18n.t('settings:ui.uiScale')}
-                    <div className="epg-tooltip">
-                      <span className="epg-tooltip-icon">?</span>
-                      <div className="epg-tooltip-content">
-                        {i18n.t('settings:ui.uiScaleTooltip')}
-                      </div>
-                    </div>
+                    <SettingsHint text={i18n.t('settings:ui.uiScaleTooltip')} />
                   </span>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', width: '220px', alignItems: 'stretch' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                     <input
+                      aria-label={i18n.t('settings:ui.uiScale')}
                       type="range"
                       min="70"
                       max="150"
@@ -570,6 +528,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                   </div>
                 </div>
                 <input
+                  aria-label={i18n.t('settings:ui.doNotSaveSize')}
                   type="checkbox"
                   checked={settings.dontSaveWindowSizeOnClose ?? false}
                   onChange={(e) => onSettingsChange({ ...settings, dontSaveWindowSizeOnClose: e.target.checked })}
@@ -595,6 +554,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                   {i18n.t('settings:ui.appFontFamily')}
                 </label>
                 <select
+                  aria-label={i18n.t('settings:ui.appFontFamily')}
                   value={appFontFamily}
                   onChange={(e) => updateAppFont(e.target.value, appCustomFontBase64, appCustomFontFormat, appCustomFontName)}
                   style={{
@@ -715,6 +675,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                   </span>
                 </div>
                 <select
+                  aria-label={i18n.t('settings:ui.controlDesign')}
                   value={settings.playerControlDesign ?? 'clean'}
                   onChange={(e) => handleDesignChange(e.target.value as 'default' | 'clean')}
                   style={{
@@ -745,6 +706,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:ui.showVolumePercent')}
                     type="checkbox"
                     checked={settings.showVolumePercent ?? true}
                     onChange={(e) => onSettingsChange({ ...settings, showVolumePercent: e.target.checked })}
@@ -775,6 +737,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:ui.enableChannelInfoOverlay')}
                     type="checkbox"
                     checked={settings.channelInfoOverlayEnabled ?? false}
                     onChange={(e) => onSettingsChange({ ...settings, channelInfoOverlayEnabled: e.target.checked })}
@@ -793,6 +756,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:overlay.hideProgramSummary')}
                     type="checkbox"
                     checked={settings.channelInfoOverlayHideDescription ?? false}
                     onChange={(e) => onSettingsChange({ ...settings, channelInfoOverlayHideDescription: e.target.checked })}
@@ -811,6 +775,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:overlay.hideMetadataBadge')}
                     type="checkbox"
                     checked={settings.channelInfoOverlayHideMetaBadge ?? false}
                     onChange={(e) => onSettingsChange({ ...settings, channelInfoOverlayHideMetaBadge: e.target.checked })}
@@ -829,6 +794,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:overlay.hideChannelLogo')}
                     type="checkbox"
                     checked={settings.channelInfoOverlayHideLogo ?? false}
                     onChange={(e) => onSettingsChange({ ...settings, channelInfoOverlayHideLogo: e.target.checked })}
@@ -847,6 +813,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:overlay.hideTimer')}
                     type="checkbox"
                     checked={settings.channelInfoOverlayHideTimer ?? false}
                     onChange={(e) => onSettingsChange({ ...settings, channelInfoOverlayHideTimer: e.target.checked })}
@@ -865,6 +832,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:overlay.showFullPath')}
                     type="checkbox"
                     checked={settings.channelInfoOverlayShowFullPath ?? false}
                     onChange={(e) => onSettingsChange({ ...settings, channelInfoOverlayShowFullPath: e.target.checked })}
@@ -882,6 +850,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                   </span>
                 </div>
                 <select
+                  aria-label={i18n.t('settings:overlay.overlayPosition')}
                   value={settings.channelInfoOverlayPosition ?? 'left'}
                   onChange={(e) => onSettingsChange({ ...settings, channelInfoOverlayPosition: e.target.value as 'left' | 'right' })}
                   style={{
@@ -910,6 +879,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                   <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:overlay.textSize')}</label>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                     <input
+                      aria-label={i18n.t('settings:overlay.textSize')}
                       type="range"
                       min="10"
                       max="80"
@@ -928,6 +898,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                   <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:overlay.logoSize')}</label>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                     <input
+                      aria-label={i18n.t('settings:overlay.logoSize')}
                       type="range"
                       min="24"
                       max="200"
@@ -987,6 +958,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                   <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:overlay.boxWidth')}</label>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                     <input
+                      aria-label={i18n.t('settings:overlay.boxWidth')}
                       type="range"
                       min="200"
                       max="1200"
@@ -1006,6 +978,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
                   <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:overlay.bgOpacity')}</label>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                     <input
+                      aria-label={i18n.t('settings:overlay.bgOpacity')}
                       type="range"
                       min="20"
                       max="90"
@@ -1023,7 +996,7 @@ export function UITab({ settings, onSettingsChange }: UITabProps) {
           </div>
         </>
       )}
-      </div>
+      </SettingsSubTabs>
     </div>
   );
 }

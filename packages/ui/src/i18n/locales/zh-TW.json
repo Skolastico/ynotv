@@ -1504,6 +1504,7 @@
       "disclaimer": "免責聲明：ynoTV 是獨立的開源桌面客戶端，與 Nuvio 無關聯或未經其認可。您的登入憑據僅用於直接連接 Nuvio 的伺服器進行同步——ynoTV 絕不存儲或傳輸它們。",
       "syncedAt": "已同步：{{time}}",
       "profileNamePlaceholder": "個人資料名稱",
+      "profileColor": "個人資料顏色",
       "deleteProfileConfirm": "確定要刪除個人資料\"{{name}}\"嗎？這將刪除此個人資料的所有同步數據。",
       "deleteProfileTooltip": "刪除個人資料數據",
       "tmdbTokenPlaceholder": "eyJhbGciOiJIUzI1Ni...",
@@ -2921,6 +2922,21 @@
     "matches": "比賽",
     "searchEpgForTeam": "搜尋 {{home}} 對 {{away}} 的 EPG",
     "searchEpgForQuery": "搜尋 {{query}} 的 EPG",
+    "alerts": {
+      "follow": "追蹤比賽",
+      "unfollow": "取消追蹤",
+      "following": "追蹤的比賽",
+      "started": "比賽開始",
+      "goal": "進球",
+      "points": "比分更新",
+      "correction": "比分更正",
+      "period": "第 {{period}} 節",
+      "break": "休息",
+      "resumed": "比賽繼續",
+      "finished": "比賽結束",
+      "postponed": "已延期",
+      "cancelled": "已取消"
+    },
     "gameCardAria": "{{away}} 對 {{home}}，{{status}}",
     "statusScheduled": "已安排",
     "league": "聯賽",
@@ -3914,6 +3930,7 @@
     "logoLockedHint": "徽標已鎖定 — 變更 EPG 配對、來源或自動配對將保留此徽標。"
   },
   "live": {
+    "groupPickerDescription": "選擇一個群組，在其他小工具旁顯示該群組的頻道和正在播出的節目。",
     "active": "活躍",
     "clickPlusToSelect": "點擊 + 選擇頻道",
     "current": "當前",

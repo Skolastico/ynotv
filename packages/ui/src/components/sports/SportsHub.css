@@ -237,6 +237,7 @@
 }
 
 .sports-content-wrapper {
+  min-height: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -244,6 +245,8 @@
 }
 
 .sports-content {
+  container: sports-content / inline-size;
+  min-height: 0;
   flex: 1;
   overflow-y: auto;
   padding: 24px 32px;
@@ -263,6 +266,10 @@
 /* Top layer layout equivalent to EPG guide-top-section */
 .sports-top-section {
   display: flex;
+  /* Always leave space to browse events, including at 150% zoom. */
+  flex: none;
+  max-height: min(68%, max(32%, calc(100% - 190px)));
+  min-height: 0;
   width: 100%;
   flex-direction: column;
   background: transparent;
@@ -270,6 +277,8 @@
 }
 
 .sports-preview-pane {
+  min-height: 0;
+  box-sizing: border-box;
   width: 100%;
   background: var(--sports-preview-pane-bg, transparent);
   border: var(--sports-preview-pane-border, none);
@@ -1625,6 +1634,8 @@
 
 .sports-league-nav {
   display: flex;
+  flex-wrap: wrap;
+  margin-top: 20px;
   gap: 8px;
   margin-bottom: 24px;
   padding-bottom: 16px;
@@ -2463,11 +2474,12 @@
 
 .game-detail-modal {
   background: var(--bg-secondary, #1a1a1a);
+  overflow-wrap: anywhere;
   border-radius: 16px;
   width: 100%;
   max-width: 640px;
   max-height: 90vh;
-  overflow: hidden;
+  overflow: auto;
   display: flex;
   flex-direction: column;
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5);
@@ -2709,6 +2721,7 @@
 }
 
 .game-detail-content {
+  min-height: 84px;
   flex: 1;
   overflow-y: auto;
   padding: 24px;
@@ -4869,6 +4882,7 @@
 
 .sports-settings-header {
   display: flex;
+  gap: 12px;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 24px;
@@ -4923,6 +4937,7 @@
 
 .sports-settings-card-header {
   display: flex;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
@@ -4944,6 +4959,8 @@
 
 .sports-settings-league-item {
   display: flex;
+  gap: 8px;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: space-between;
   padding: 12px 20px;
@@ -4963,6 +4980,7 @@
 /* Modern Toggle Switch */
 .sports-settings-toggle {
   position: relative;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -4970,9 +4988,16 @@
 }
 
 .sports-settings-toggle input {
+  position: absolute;
+  margin: 0;
   opacity: 0;
-  width: 0;
-  height: 0;
+  width: 38px;
+  height: 20px;
+}
+
+.sports-settings-toggle input:focus-visible + .sports-settings-toggle-slider {
+  outline: 2px solid var(--accent-primary, #00d4ff);
+  outline-offset: 3px;
 }
 
 .sports-settings-toggle-slider {
@@ -5774,7 +5799,15 @@
 .live-category-btn.active {
   background: var(--accent-primary, #e50914);
   border-color: var(--accent-primary, #e50914);
-  color: white;
+  color: #030709;
+}
+
+[data-theme="light"] .live-category-btn.active {
+  color: #fff;
+}
+
+[data-theme="light"] .live-category-btn.active .live-category-count {
+  background: rgba(0, 0, 0, 0.12);
 }
 
 .live-category-count {
@@ -6494,10 +6527,7 @@
   font-size: 28px;
   font-weight: 700;
   margin: 0;
-  background: linear-gradient(135deg, var(--text-primary, #fff) 0%, var(--text-secondary, #888) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: var(--text-primary);
 }
 
 /* Enhanced Game Cards */
@@ -8943,6 +8973,7 @@
 
 /* Teams Grid & Search Bar V2 */
 .league-teams-top-bar {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -8951,6 +8982,9 @@
 }
 
 .league-teams-search-box {
+  box-sizing: border-box;
+  flex: 1 1 250px;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -8969,6 +9003,7 @@
 }
 
 .league-teams-search-input {
+  min-width: 0;
   background: transparent;
   border: none;
   outline: none;
@@ -9009,6 +9044,7 @@
 /* --- Teams Layout Toggles & Stacked List --- */
 .league-teams-layout-toggles {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   background: rgba(255, 255, 255, 0.04);
@@ -9340,6 +9376,8 @@
 
 .horizontal-date-rail {
   display: flex;
+  box-sizing: border-box;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -9463,6 +9501,9 @@
 }
 
 .date-rail-title-container {
+  background: transparent;
+  border: none;
+  font: inherit;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -9502,12 +9543,10 @@
 /* Custom Sports Calendar Modal */
 .sports-calendar-modal-overlay {
   position: fixed;
-  top: 0;
+  top: var(--page-top, 32px);
   left: 0;
   right: 0;
   bottom: 0;
-  width: 100vw;
-  height: 100vh;
   background: rgba(0, 0, 0, 0.75);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -9526,6 +9565,9 @@
 }
 
 .sports-calendar-modal-content {
+  box-sizing: border-box;
+  max-height: 100%;
+  overflow-y: auto;
   background: rgba(15, 23, 42, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 20px;
@@ -9547,6 +9589,7 @@
 }
 
 .sports-calendar-modal-header {
+  gap: 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -9555,6 +9598,8 @@
 }
 
 .sports-calendar-header-title {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -9580,6 +9625,7 @@
 }
 
 .sports-calendar-modal-close {
+  flex-shrink: 0;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: #94a3b8;
@@ -9602,6 +9648,7 @@
 
 .sports-calendar-shortcuts {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   justify-content: center;
@@ -9683,7 +9730,8 @@
 
 .sports-calendar-weekdays {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
   text-align: center;
   font-size: 0.725rem;
   font-weight: 700;
@@ -9694,11 +9742,13 @@
 
 .sports-calendar-days-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 5px;
 }
 
 .sports-calendar-day-cell {
+  min-width: 0;
+  padding: 0;
   aspect-ratio: 1;
   display: flex;
   flex-direction: column;
@@ -10079,6 +10129,7 @@
 
 /* Sport Hero Banner */
 .sports-hero-banner {
+  gap: 14px;
   position: relative;
   display: flex;
   align-items: center;
@@ -10130,6 +10181,7 @@
 }
 
 .sports-hero-badge {
+  flex-shrink: 0;
   align-self: flex-start;
   background: rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(8px);
@@ -10146,7 +10198,7 @@
 /* Full Width League Cards Grid */
 .sports-leagues-grid-hero {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: 20px;
   width: 100%;
 }
@@ -10178,6 +10230,7 @@
 
 .sports-league-card-hero-left {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 18px;
 }
@@ -10193,6 +10246,7 @@
 }
 
 .sports-league-card-hero-info {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -10231,6 +10285,194 @@
   border-color: rgba(56, 189, 248, 0.3);
   color: #60a5fa;
   transform: translateX(2px);
+}
+
+/* Keep the seven days and both week arrows reachable without horizontal scrolling. */
+@container sports-content (width < 790px) {
+  .horizontal-date-rail {
+    display: grid;
+    width: 100%;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .date-rail-pills {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .date-rail-pill {
+    min-width: 0;
+    padding: 6px 1px;
+    overflow: hidden;
+  }
+  .date-rail-calendar-btn {
+    grid-column: 1 / 3;
+    grid-row: 2;
+    justify-self: start;
+  }
+  .date-rail-today-btn {
+    grid-column: 2 / 4;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .sports-leagues-hero-picker, .sports-tab-content {
+    gap: 14px;
+  }
+  .sports-leagues-top-rail {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
+    padding: 0;
+    gap: 8px;
+  }
+  .sports-sport-rail-btn {
+    padding: 7px;
+    gap: 6px;
+    font-size: 13px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border-radius: 10px;
+  }
+  .sports-sport-rail-icon {
+    width: 24px;
+    height: 24px;
+  }
+  .sports-sport-rail-badge {
+    margin-left: auto;
+    padding: 2px 6px;
+  }
+  .sports-hero-banner {
+    padding: 16px;
+    border-radius: 12px;
+  }
+  .sports-hero-banner-content {
+    gap: 12px;
+    overflow-wrap: anywhere;
+  }
+  .sports-hero-title {
+    font-size: 21px;
+  }
+  .sports-hero-subtitle {
+    font-size: 13px;
+  }
+  .sports-hero-icon-wrapper {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+  }
+  .sports-league-nav {
+    margin-block: 12px;
+    padding-bottom: 12px;
+  }
+  .sports-league-nav-btn, .league-teams-layout-btn, .leaders-league-tab {
+    padding-inline: 8px;
+    justify-content: center;
+  }
+  .sports-settings-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+    gap: 12px;
+    padding: 0;
+  }
+  .sports-settings-header {
+    padding: 0;
+    margin: 0;
+  }
+  .leaders-container {
+    flex-direction: column;
+    min-height: 0;
+    gap: 12px;
+  }
+  .leaders-categories {
+    flex-direction: row;
+    flex-wrap: wrap;
+    width: auto;
+  }
+  .leaders-table-wrapper {
+    overflow-x: auto;
+  }
+  .sports-league-header, .sports-tab-content :is(.news-header, .upcoming-header, .live-header, .leaders-header) {
+    margin-bottom: 0;
+  }
+  .sports-tab-content :is(.news-header, .sports-filters, .leaders-league-tabs) {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .sports-tab-content :is(.sports-events-grid, .skeleton-grid, .news-grid) {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  }
+}
+
+@container sports-content (width < 500px) {
+  .horizontal-date-rail {
+    padding: 6px;
+    gap: 4px;
+  }
+  .date-rail-nav-btn {
+    width: 26px;
+  }
+  .date-rail-day-name {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  .sports-hero-icon-wrapper, .sports-hero-badge, .sports-hero-subtitle,
+  .sports-league-card-hero-btn span, .live-header-divider {
+    display: none;
+  }
+  .sports-hero-banner, .sports-league-card-hero {
+    padding: 12px;
+  }
+  .sports-league-card-hero-left, .sports-league-nav, .league-teams-top-bar {
+    gap: 6px;
+  }
+  .sports-league-card-hero-name {
+    font-size: 18px;
+  }
+  .league-teams-search-box {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .sports-settings-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .sports-tab-content :is(.news-header, .upcoming-header, .leaders-header, .live-header, .live-categories) {
+    gap: 8px;
+  }
+  .sports-tab-content :is(.news-header, .upcoming-header, .leaders-header, .live-header) h2 {
+    font-size: 19px;
+  }
+  .sports-tab-content .sports-filters {
+    padding: 10px;
+  }
+  .sports-tab-content select {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .sports-tab-content :is(.live-header-overlay-btn, .live-header-settings-reminder) {
+    margin-left: 0;
+    padding-inline: 8px;
+    white-space: normal;
+  }
+}
+
+@media (max-height: 580px) {
+  /* The selected tab already identifies the page in compact windows. */
+  .sports-hub .sports-main-header {
+    display: none;
+  }
+  .sports-calendar-modal-overlay {
+    padding: 10px;
+  }
+  .sports-calendar-modal-content {
+    padding: 12px;
+    gap: 10px;
+  }
+  .sports-calendar-modal-content > * {
+    flex-shrink: 0;
+  }
+  .sports-calendar-modal-content .sports-calendar-day-cell {
+    aspect-ratio: auto;
+    min-height: 30px;
+  }
 }
 
 /* Team Detail Schedule & Series Chunking Enhancements */
@@ -10547,4 +10789,29 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.game-detail-no-data {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 680px), (max-height: 520px) {
+  .game-detail-overlay { padding: 12px; }
+  .game-detail-modal { overflow: auto; }
+  .game-detail-modal > * { flex-shrink: 0; }
+  .game-detail-header, .game-detail-scoreboard { padding: 10px 14px; }
+  .game-detail-scoreboard, .game-detail-team { gap: 8px; }
+  .game-detail-status { padding: 2px 0; gap: 4px; flex-flow: row wrap; justify-content: center; }
+  .game-detail-team-info { min-width: 0; }
+  .game-detail-team-logo { width: 34px; height: 34px; }
+  .game-detail-team-name { font-size: 15px; }
+  .game-detail-score { font-size: 24px; }
+  .game-detail-tabs { padding: 0 8px; flex-wrap: wrap; }
+  .game-detail-tab { padding: 10px 8px; font-size: 13px; flex: 1 1 auto; }
+  .game-detail-modal .game-detail-content { flex: 1 0 auto; padding: 14px; }
 }

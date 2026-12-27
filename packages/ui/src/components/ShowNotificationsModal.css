@@ -7,7 +7,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 2000;
+  z-index: 10200;
   animation: show-notifications-fade-in 0.2s ease-out;
   padding: 20px;
 }
@@ -20,6 +20,7 @@
 .show-notifications-modal {
   width: 100%;
   max-width: 500px;
+  overflow-wrap: anywhere;
   max-height: 90vh;
   background: linear-gradient(145deg, #1a1a2e 0%, #16213e 100%);
   border-radius: 16px;
@@ -403,4 +404,11 @@
   .show-notifications-btn {
     width: 100%;
   }
+}
+
+@media (max-height: 520px) {
+  .show-notifications-header, .show-notifications-footer { padding: 8px 14px; }
+  .show-notifications-footer { gap: 6px; flex-direction: row; }
+  .show-notifications-body { padding: 10px 14px; }
+  .show-notifications-footer .show-notifications-btn { width: auto; padding: 8px 12px; }
 }

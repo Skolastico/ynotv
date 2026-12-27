@@ -57,6 +57,7 @@ export interface ResolvedUrl {
     userAgent?: string;
     /** Source name (for multiview display label) */
     sourceName?: string | null;
+    sourceType?: SourceData['type'];
 }
 
 // ---------------------------------------------------------------------------
@@ -149,7 +150,7 @@ export async function resolvePlayUrl(
                   }
                 : undefined;
             resolvedUrl = await client.resolveStreamUrl(rawUrl, stalkerCatchup);
-            return { url: resolvedUrl, userAgent, sourceName };
+            return { url: resolvedUrl, userAgent, sourceName, sourceType: sourceData.type };
         }
 
         // ── M3U Catchup (catchup-source template or catchup type) ────────────────
@@ -164,7 +165,7 @@ export async function resolvePlayUrl(
                 epgChannelId: catchup.epgChannelId,
             });
             console.log(`[stream-resolver] M3U Catchup resolved URL via catchup-source: ${resolvedUrl}`);
-            return { url: resolvedUrl, userAgent, sourceName };
+            return { url: resolvedUrl, userAgent, sourceName, sourceType: sourceData.type };
         }
 
         // ── Xtream catchup / timeshift ───────────────────────────────────────────
@@ -243,7 +244,7 @@ export async function resolvePlayUrl(
                     originalStartMs: new Date(startTimeMs).toISOString(),
                     offsetMs,
                 });
-                return { url: resolvedUrl, userAgent, sourceName };
+                return { url: resolvedUrl, userAgent, sourceName, sourceType: sourceData.type };
             }
 
             // Fallback for non-Xtream M3U sources with catchupType (e.g. append, shift, flussonic)
@@ -258,13 +259,13 @@ export async function resolvePlayUrl(
                     epgChannelId: catchup.epgChannelId,
                 });
                 console.log(`[stream-resolver] M3U Catchup resolved URL via catchupType fallback: ${resolvedUrl}`);
-                return { url: resolvedUrl, userAgent, sourceName };
+                return { url: resolvedUrl, userAgent, sourceName, sourceType: sourceData.type };
             }
         }
 
         // ── All other source types (M3U, plain Xtream live) ─────────────────────
         // No URL transformation needed; just return with the userAgent + name.
-        return { url: resolvedUrl, userAgent, sourceName };
+        return { url: resolvedUrl, userAgent, sourceName, sourceType: sourceData.type };
     } finally {
         (window as any).isPlaybackResolving = false;
     }

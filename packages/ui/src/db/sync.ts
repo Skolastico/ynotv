@@ -1349,7 +1349,13 @@ async function getStreamIdsWithUpcomingPrograms(sourceId: string): Promise<Set<s
   try {
     const dbInstance = await (db as any).dbPromise;
     const rows = await dbInstance.select(
-      `SELECT DISTINCT stream_id FROM programs WHERE source_id = ? AND end >= ?`,
+      // One range lookup per channel, even while the bulk sync has dropped
+      // idx_programs_source. Only current channels participate in gap filling.
+      `SELECT c.stream_id FROM channels c
+        WHERE c.source_id = ? AND EXISTS (
+          SELECT 1 FROM programs p
+           WHERE p.stream_id = c.stream_id AND p.source_id = c.source_id AND p.end >= ?
+        )`,
       [sourceId, new Date().toISOString()]
     );
     return new Set((rows || []).map((r: any) => r.stream_id as string));

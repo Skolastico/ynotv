@@ -368,12 +368,13 @@ export function ProxyTab({
 
             <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
               <select
+                aria-label={i18n.t('settings:proxy.savedProxies', { defaultValue: 'Saved Proxies' })}
                 value={selectedProfileId}
                 onChange={(e) => handleProfileSelect(e.target.value)}
                 disabled={!enabled}
                 style={{
                   flex: '1 1 240px',
-                  minWidth: '200px',
+                  minWidth: 'min(200px, 100%)',
                   height: '38px',
                 }}
               >
@@ -450,6 +451,7 @@ export function ProxyTab({
           <div className="form-group" style={{ marginBottom: '1.5rem', opacity: enabled ? 1 : 0.5, transition: 'opacity 0.2s' }}>
             <label>{i18n.t('settings:proxy.serverAddress')}</label>
             <input
+              aria-label={i18n.t('settings:proxy.serverAddress')}
               type="text"
               value={server}
               disabled={!enabled}
@@ -470,6 +472,7 @@ export function ProxyTab({
             <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
               <label>{i18n.t('settings:proxy.username')}</label>
               <input
+                aria-label={i18n.t('settings:proxy.username')}
                 type="text"
                 value={username}
                 disabled={!enabled}
@@ -485,6 +488,7 @@ export function ProxyTab({
             <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
               <label>{i18n.t('settings:proxy.password')}</label>
               <input
+                aria-label={i18n.t('settings:proxy.password')}
                 type="password"
                 value={password}
                 disabled={!enabled}

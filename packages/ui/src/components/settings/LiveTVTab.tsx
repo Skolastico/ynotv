@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { SettingsSubTabs } from './SettingsSubTabs';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import { ChannelsTab } from './ChannelsTab';
@@ -352,58 +353,17 @@ export function LiveTVTab({
 
   return (
     <div className="playback-tab-content" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div className="settings-tabs" style={{ padding: '0 20px', flexShrink: 0 }}>
-        <button
-          className={`settings-tab ${activeSubTab === 'epg' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('epg')}
-        >
-          {i18n.t('settings:livetv.tabs.epg')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'logos' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('logos')}
-        >
-          {i18n.t('settings:livetv.tabs.logos')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'font-size' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('font-size')}
-        >
-          {i18n.t('settings:livetv.tabs.fontSize')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'sort-order' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('sort-order')}
-        >
-          {i18n.t('settings:livetv.tabs.sortOrder')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'search' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('search')}
-        >
-          {i18n.t('settings:livetv.tabs.search')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'live-view' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('live-view')}
-        >
-          {i18n.t('settings:livetv.tabs.liveView')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'widgets' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('widgets')}
-        >
-          {i18n.t('settings:livetv.tabs.widgets')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'favorites' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('favorites')}
-        >
-          ⭐ {i18n.t('settings:livetv.favoritesTitle')}
-        </button>
-      </div>
-
-      <div className="settings-tab-content">
+      <SettingsSubTabs label={i18n.t('settings:tabs.livetv')}
+        active={activeSubTab} onChange={setActiveSubTab} items={[
+          { id: 'epg', label: i18n.t('settings:livetv.tabs.epg') },
+          { id: 'logos', label: i18n.t('settings:livetv.tabs.logos') },
+          { id: 'font-size', label: i18n.t('settings:livetv.tabs.fontSize') },
+          { id: 'sort-order', label: i18n.t('settings:livetv.tabs.sortOrder') },
+          { id: 'search', label: i18n.t('settings:livetv.tabs.search') },
+          { id: 'live-view', label: i18n.t('settings:livetv.tabs.liveView') },
+          { id: 'widgets', label: i18n.t('settings:livetv.tabs.widgets') },
+          { id: 'favorites', label: '⭐ ' + i18n.t('settings:livetv.favoritesTitle') },
+        ]}>
         {activeSubTab === 'epg' && (
           <>
             <div className="settings-section">
@@ -416,6 +376,7 @@ export function LiveTVTab({
                   </div>
                   <label className="switch">
                     <input
+                      aria-label={i18n.t('settings:livetv.threeColumnView')}
                       type="checkbox"
                       checked={epgThreeColumn}
                       onChange={(e) => onEpgThreeColumnChange(e.target.checked)}
@@ -439,6 +400,7 @@ export function LiveTVTab({
                   </div>
                   <label className="switch">
                     <input
+                      aria-label={i18n.t('settings:livetv.threeColumnRowLayout')}
                       type="checkbox"
                       checked={epgThreeColumn && epgThreeColumnRowLayout}
                       disabled={!epgThreeColumn}
@@ -456,6 +418,7 @@ export function LiveTVTab({
                   </div>
                   <label className="switch">
                     <input
+                      aria-label={i18n.t('settings:livetv.categorySidebarAutohide')}
                       type="checkbox"
                       checked={categorySidebarAutohide}
                       onChange={(e) => onCategorySidebarAutohideChange(e.target.checked)}
@@ -472,6 +435,7 @@ export function LiveTVTab({
                   </div>
                   <label className="switch">
                     <input
+                      aria-label={i18n.t('settings:livetv.epgShowFullChannelPath')}
                       type="checkbox"
                       checked={epgShowFullChannelPath}
                       onChange={(e) => onEpgShowFullChannelPathChange(e.target.checked)}
@@ -487,6 +451,7 @@ export function LiveTVTab({
                     <span className="timeshift-toggle-sub">{i18n.t('settings:livetv.epgVisibleHoursSub')}</span>
                   </div>
                   <select
+                    aria-label={i18n.t('settings:livetv.epgVisibleHours')}
                     value={epgVisibleHours}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -513,6 +478,7 @@ export function LiveTVTab({
                     <span className="timeshift-toggle-sub">{i18n.t('settings:livetv.epgClockFormatSub')}</span>
                   </div>
                   <select
+                    aria-label={i18n.t('settings:livetv.epgClockFormat')}
                     value={epgClockFormat}
                     onChange={(e) => onEpgClockFormatChange(e.target.value as '12h' | '24h')}
                   >
@@ -529,6 +495,7 @@ export function LiveTVTab({
                   </div>
                   <label className="toggle-switch">
                     <input
+                      aria-label={i18n.t('settings:livetv.epgResolutionFilter')}
                       type="checkbox"
                       checked={epgResolutionFilterEnabled}
                       onChange={(e) => onEpgResolutionFilterEnabledChange(e.target.checked)}
@@ -545,6 +512,7 @@ export function LiveTVTab({
                   </div>
                   <label className="toggle-switch">
                     <input
+                      aria-label={i18n.t('settings:livetv.epgShowDate')}
                       type="checkbox"
                       checked={epgShowDate}
                       onChange={(e) => onEpgShowDateChange?.(e.target.checked)}
@@ -562,6 +530,7 @@ export function LiveTVTab({
                     </div>
                     <label className="toggle-switch">
                       <input
+                        aria-label={i18n.t('settings:livetv.darkenCurrent')}
                         type="checkbox"
                         checked={epgDarkenCurrent}
                         onChange={(e) => onEpgDarkenCurrentChange(e.target.checked)}
@@ -579,6 +548,7 @@ export function LiveTVTab({
                   </div>
                   <label className="toggle-switch">
                     <input
+                      aria-label={i18n.t('settings:livetv.highlightCurrent')}
                       type="checkbox"
                       checked={epgHighlightBorderCurrent}
                       onChange={(e) => onEpgHighlightBorderCurrentChange(e.target.checked)}
@@ -654,6 +624,7 @@ export function LiveTVTab({
                       <td style={{ padding: '16px', textAlign: 'center', borderRight: '1px solid var(--surface-border)' }}>
                         <label className="toggle-switch" style={{ margin: '0 auto' }}>
                           <input
+                            aria-label={i18n.t('settings:livetv.resolution')}
                             type="checkbox"
                             checked={epgMetadataBadgeResolution}
                             onChange={(e) => onEpgMetadataBadgeResolutionChange(e.target.checked)}
@@ -664,6 +635,7 @@ export function LiveTVTab({
                       <td style={{ padding: '16px', textAlign: 'center', borderRight: '1px solid var(--surface-border)' }}>
                         <label className="toggle-switch" style={{ margin: '0 auto' }}>
                           <input
+                            aria-label={i18n.t('settings:livetv.fps')}
                             type="checkbox"
                             checked={epgMetadataBadgeFps}
                             onChange={(e) => onEpgMetadataBadgeFpsChange(e.target.checked)}
@@ -674,6 +646,7 @@ export function LiveTVTab({
                       <td style={{ padding: '16px', textAlign: 'center', borderRight: '1px solid var(--surface-border)' }}>
                         <label className="toggle-switch" style={{ margin: '0 auto' }}>
                           <input
+                            aria-label={i18n.t('settings:livetv.sound')}
                             type="checkbox"
                             checked={epgMetadataBadgeSound}
                             onChange={(e) => onEpgMetadataBadgeSoundChange(e.target.checked)}
@@ -693,6 +666,7 @@ export function LiveTVTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:livetv.fhdLabels')}
                     type="checkbox"
                     checked={epgMetadataBadgeFhdLabels}
                     onChange={(e) => onEpgMetadataBadgeFhdLabelsChange(e.target.checked)}
@@ -708,6 +682,7 @@ export function LiveTVTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:livetv.fpsSuffix')}
                     type="checkbox"
                     checked={epgMetadataBadgeFpsSuffix}
                     onChange={(e) => onEpgMetadataBadgeFpsSuffixChange(e.target.checked)}
@@ -749,6 +724,7 @@ export function LiveTVTab({
                           <td style={{ padding: '16px', textAlign: 'center', borderRight: '1px solid var(--surface-border)' }}>
                             <label className="toggle-switch" style={{ margin: '0 auto' }}>
                               <input
+                                aria-label={row.label + ' ' + i18n.t('settings:livetv.avgVideoBitrate', 'Avg Video Bitrate')}
                                 type="checkbox"
                                 checked={row.video}
                                 onChange={(e) => row.onVideo(e.target.checked)}
@@ -759,6 +735,7 @@ export function LiveTVTab({
                           <td style={{ padding: '16px', textAlign: 'center' }}>
                             <label className="toggle-switch" style={{ margin: '0 auto' }}>
                               <input
+                                aria-label={row.label + ' ' + i18n.t('settings:livetv.avgAudioBitrate', 'Avg Audio Bitrate')}
                                 type="checkbox"
                                 checked={row.audio}
                                 onChange={(e) => row.onAudio(e.target.checked)}
@@ -806,6 +783,7 @@ export function LiveTVTab({
                       <td style={{ padding: '16px', textAlign: 'center', borderRight: '1px solid var(--surface-border)' }}>
                         <label className="toggle-switch" style={{ margin: '0 auto' }}>
                           <input
+                            aria-label={i18n.t('settings:livetv.channelNames')}
                             type="checkbox"
                             checked={epgBoldChannelNames}
                             onChange={(e) => onEpgBoldChannelNamesChange(e.target.checked)}
@@ -816,6 +794,7 @@ export function LiveTVTab({
                       <td style={{ padding: '16px', textAlign: 'center', borderRight: '1px solid var(--surface-border)' }}>
                         <label className="toggle-switch" style={{ margin: '0 auto' }}>
                           <input
+                            aria-label={i18n.t('settings:livetv.topCategories')}
                             type="checkbox"
                             checked={epgBoldTopCategories}
                             onChange={(e) => onEpgBoldTopCategoriesChange(e.target.checked)}
@@ -826,6 +805,7 @@ export function LiveTVTab({
                       <td style={{ padding: '16px', textAlign: 'center' }}>
                         <label className="toggle-switch" style={{ margin: '0 auto' }}>
                           <input
+                            aria-label={i18n.t('settings:livetv.sourceCategories')}
                             type="checkbox"
                             checked={epgBoldSourceCategories}
                             onChange={(e) => onEpgBoldSourceCategoriesChange(e.target.checked)}
@@ -856,6 +836,7 @@ export function LiveTVTab({
                   <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:livetv.titleFontSize')}</label>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                     <input
+                      aria-label={i18n.t('settings:livetv.titleFontSize')}
                       type="range"
                       min="16"
                       max="64"
@@ -877,6 +858,7 @@ export function LiveTVTab({
                   <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:livetv.bodyTextFontSize')}</label>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                     <input
+                      aria-label={i18n.t('settings:livetv.bodyTextFontSize')}
                       type="range"
                       min="10"
                       max="32"
@@ -928,6 +910,7 @@ export function LiveTVTab({
                     <span className="timeshift-toggle-sub">{i18n.t('settings:livetv.epgViewLayoutSub')}</span>
                   </div>
                   <select
+                    aria-label={i18n.t('settings:livetv.epgViewLayout')}
                     value={epgView}
                     onChange={(e) => onEpgViewChange(e.target.value as 'traditional' | 'alternate')}
                   >
@@ -958,6 +941,7 @@ export function LiveTVTab({
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <input
+                      aria-label={i18n.t('settings:livetv.overlayHeight')}
                       type="number"
                       min="25"
                       max="100"
@@ -970,6 +954,7 @@ export function LiveTVTab({
                     />
                     <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>%</span>
                     <input
+                      aria-label={i18n.t('settings:livetv.overlayHeight')}
                       type="range"
                       min="25"
                       max="100"
@@ -987,6 +972,7 @@ export function LiveTVTab({
                   </div>
                   <label className="toggle-switch" style={{ position: 'relative', display: 'inline-block', width: '44px', height: '24px', flexShrink: 0 }}>
                     <input
+                      aria-label={i18n.t('settings:livetv.hideTopRow')}
                       type="checkbox"
                       checked={transparentGuideHideHeader}
                       onChange={(e) => onTransparentGuideHideHeaderChange(e.target.checked)}
@@ -1015,6 +1001,7 @@ export function LiveTVTab({
                   </div>
                   <label className="toggle-switch" style={{ position: 'relative', display: 'inline-block', width: '44px', height: '24px', flexShrink: 0 }}>
                     <input
+                      aria-label={i18n.t('settings:livetv.displayOnZap')}
                       type="checkbox"
                       checked={transparentGuideOnZap}
                       onChange={(e) => onTransparentGuideOnZapChange(e.target.checked)}
@@ -1043,6 +1030,7 @@ export function LiveTVTab({
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <input
+                      aria-label={i18n.t('settings:livetv.epgOverlayOpacity')}
                       type="number"
                       min="0"
                       max="100"
@@ -1055,6 +1043,7 @@ export function LiveTVTab({
                     />
                     <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>%</span>
                     <input
+                      aria-label={i18n.t('settings:livetv.epgOverlayOpacity')}
                       type="range"
                       min="0"
                       max="100"
@@ -1072,6 +1061,7 @@ export function LiveTVTab({
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <input
+                      aria-label={i18n.t('settings:livetv.sidebarOpacity')}
                       type="number"
                       min="0"
                       max="100"
@@ -1084,6 +1074,7 @@ export function LiveTVTab({
                     />
                     <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>%</span>
                     <input
+                      aria-label={i18n.t('settings:livetv.sidebarOpacity')}
                       type="range"
                       min="0"
                       max="100"
@@ -1113,6 +1104,7 @@ export function LiveTVTab({
               <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:livetv.channelFontSize')}</label>
               <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                 <input
+                  aria-label={i18n.t('settings:livetv.channelFontSize')}
                   type="range"
                   min="8"
                   max="24"
@@ -1134,6 +1126,7 @@ export function LiveTVTab({
               <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:livetv.categoryFontSize')}</label>
               <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                 <input
+                  aria-label={i18n.t('settings:livetv.categoryFontSize')}
                   type="range"
                   min="8"
                   max="24"
@@ -1156,6 +1149,7 @@ export function LiveTVTab({
                 <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:livetv.sourceFontSize')}</label>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                   <input
+                    aria-label={i18n.t('settings:livetv.sourceFontSize')}
                     type="range"
                     min="8"
                     max="24"
@@ -1178,6 +1172,7 @@ export function LiveTVTab({
               <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:livetv.programFontSize')}</label>
               <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                 <input
+                  aria-label={i18n.t('settings:livetv.programFontSize')}
                   type="range"
                   min="8"
                   max="24"
@@ -1328,6 +1323,7 @@ export function LiveTVTab({
                   <span className="timeshift-toggle-sub">{i18n.t('settings:livetv.favoritesModeSub')}</span>
                 </div>
                 <select
+                  aria-label={i18n.t('settings:livetv.favoritesMode')}
                   value={favoritesMode}
                   onChange={(e) => onFavoritesModeChange(e.target.value as 'global' | 'perSource' | 'both')}
                 >
@@ -1345,6 +1341,7 @@ export function LiveTVTab({
                 </div>
                 <label className="switch">
                   <input
+                    aria-label={i18n.t('settings:livetv.alwaysSortFavoritesAlphabetically')}
                     type="checkbox"
                     checked={alwaysSortFavoritesAlphabetically}
                     onChange={(e) => onAlwaysSortFavoritesAlphabeticallyChange(e.target.checked)}
@@ -1355,7 +1352,7 @@ export function LiveTVTab({
             </div>
           </div>
         )}
-      </div>
+      </SettingsSubTabs>
     </div>
   );
 }

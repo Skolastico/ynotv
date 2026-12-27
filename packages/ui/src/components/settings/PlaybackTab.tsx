@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { SettingsSubTabs } from './SettingsSubTabs';
 import { invoke } from '@tauri-apps/api/core';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { useTranslation } from 'react-i18next';
@@ -322,52 +323,16 @@ export function PlaybackTab({
 
   return (
     <div className="playback-tab-content" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div className="settings-tabs" style={{ padding: '0 20px', flexShrink: 0 }}>
-        <button
-          className={`settings-tab ${activeSubTab === 'mpv' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('mpv')}
-        >
-          {i18n.t('settings:playback.tabs.mpv')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'reconnect' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('reconnect')}
-        >
-          {i18n.t('settings:playback.tabs.reconnect')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'cast' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('cast')}
-        >
-          {i18n.t('settings:playback.tabs.cast')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'popout' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('popout')}
-        >
-          {i18n.t('settings:playback.tabs.popout')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'skipintro' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('skipintro')}
-        >
-          {i18n.t('settings:playback.tabs.skipintro')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'catchup' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('catchup')}
-        >
-          {i18n.t('settings:playback.tabs.catchup')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'vod' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('vod')}
-        >
-          {i18n.t('settings:playback.tabs.vod')}
-        </button>
-      </div>
-
-      <div className="settings-tab-content">
+      <SettingsSubTabs label={i18n.t('settings:tabs.playback')}
+        active={activeSubTab} onChange={setActiveSubTab} items={[
+          { id: 'mpv', label: i18n.t('settings:playback.tabs.mpv') },
+          { id: 'reconnect', label: i18n.t('settings:playback.tabs.reconnect') },
+          { id: 'cast', label: i18n.t('settings:playback.tabs.cast') },
+          { id: 'popout', label: i18n.t('settings:playback.tabs.popout') },
+          { id: 'skipintro', label: i18n.t('settings:playback.tabs.skipintro') },
+          { id: 'catchup', label: i18n.t('settings:playback.tabs.catchup') },
+          { id: 'vod', label: i18n.t('settings:playback.tabs.vod') },
+        ]}>
         {activeSubTab === 'mpv' && (
           <div className="settings-section">
               {/* Player Engine Selection (Dual Engine) */}
@@ -550,6 +515,7 @@ export function PlaybackTab({
               </div>
 
               <textarea
+                aria-label={i18n.t('settings:playback.mpvParamsLabel')}
                 className="mpv-params-input"
                 value={localParams}
                 onChange={(e) => handleChange(e.target.value)}
@@ -619,6 +585,7 @@ export function PlaybackTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:playback.loadingScreen')}
                     type="checkbox"
                     checked={showLoadingScreen}
                     onChange={(e) => onShowLoadingScreenChange(e.target.checked)}
@@ -637,6 +604,7 @@ export function PlaybackTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:playback.eventReconnect')}
                     type="checkbox"
                     checked={localUseEventBased}
                     onChange={(e) => {
@@ -660,6 +628,7 @@ export function PlaybackTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:playback.stallDetection')}
                     type="checkbox"
                     checked={localStallDetection}
                     onChange={(e) => {
@@ -683,6 +652,7 @@ export function PlaybackTab({
                 </div>
                 <div className="retry-input-wrapper">
                   <input
+                    aria-label={i18n.t('settings:playback.stallTimeout')}
                     id="stream-watchdog-seconds"
                     type="number"
                     min={3}
@@ -728,6 +698,7 @@ export function PlaybackTab({
                 </div>
                 <div className="retry-input-wrapper">
                   <input
+                    aria-label={i18n.t('settings:playback.maxRetries')}
                     id="stream-max-retries"
                     type="number"
                     min={1}
@@ -765,6 +736,7 @@ export function PlaybackTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:playback.castSupport')}
                     type="checkbox"
                     checked={castEnabled || false}
                     onChange={(e) => onCastEnabledChange?.(e.target.checked)}
@@ -782,6 +754,7 @@ export function PlaybackTab({
                 </div>
                 <label className="toggle-switch">
                   <input
+                    aria-label={i18n.t('settings:playback.rewriteTs')}
                     type="checkbox"
                     checked={castRewriteTs || false}
                     onChange={(e) => onCastRewriteTsChange?.(e.target.checked)}
@@ -858,7 +831,7 @@ export function PlaybackTab({
             onUseScrollwheelSeekInvertChange={onUseScrollwheelSeekInvertChange}
           />
         )}
-      </div>
+      </SettingsSubTabs>
 
       {showRestartModal && (
         <div className="modal-overlay" onClick={() => setShowRestartModal(false)}>

@@ -22,6 +22,7 @@
 
 /* Custom title bar for frameless window */
 .title-bar {
+  container: title-window / inline-size;
   position: absolute;
   top: 0;
   left: 0;
@@ -64,7 +65,8 @@ html[data-ui-version="v2"] .view-transition-container {
   user-select: auto;
 }
 
-.title-bar.visible {
+.title-bar.visible,
+.title-bar:has(:focus-visible, .title-bar-search-input:focus, button[aria-expanded="true"]) {
   opacity: 1;
 }
 
@@ -119,20 +121,16 @@ html[data-ui-version="v2"] .view-transition-container {
   shape-rendering: geometricPrecision;
 }
 
-/* Title Bar Layout - Using spacer pattern for centering */
-.title-bar-spacer {
-  flex: 1;
-  /* This spacer is draggable (inherits from .title-bar) */
-}
-
+/* Measure the space that remains after the window buttons and live indicators.
+   The free area on both sides of the toolbar still drags the Tauri window. */
 .title-bar-content {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  container: title-nav / inline-size;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
   display: flex;
   align-items: center;
-  -webkit-app-region: no-drag;
+  justify-content: center;
   z-index: 15;
 }
 
@@ -140,6 +138,11 @@ html[data-ui-version="v2"] .view-transition-container {
 .title-bar-unified {
   display: flex;
   align-items: center;
+  -webkit-app-region: no-drag;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  /* Center against the whole window when possible. Stop before the actions. */
+  transform: translateX(clamp(0px, calc(50vw / var(--app-zoom, 1) - 50cqi), calc(50cqi - 50% - 12px)));
   background: var(--titlebar-unified-bg, rgba(255, 255, 255, 0.08));
   border: 1px solid var(--titlebar-unified-border-color, rgba(255, 255, 255, 0.15));
   backdrop-filter: var(--titlebar-unified-blur-filter, none);
@@ -152,6 +155,14 @@ html[data-ui-version="v2"] .view-transition-container {
 }
 
 /* Segmented Control - embedded in unified bar */
+.title-bar-nav {
+  min-width: 0;
+}
+
+.title-nav-toggle {
+  display: none;
+}
+
 .title-bar-segmented {
   display: flex;
   align-items: center;
@@ -208,8 +219,17 @@ html[data-ui-version="v2"] .view-transition-container {
 /* Titlebar nav buttons — v3 dark glass text + drop-shadow (v1/v2 fall back to
    the shared tokens; the light sheet's !important rules still win in light). */
 .title-bar .segmented-btn {
+  flex: 1 1 auto;
+  min-width: 28px;
+  justify-content: center;
+  transition: background-color 150ms ease, color 150ms ease;
   color: var(--titlebar-seg-color, var(--seg-btn-color, rgba(255, 255, 255, 0.7)));
   filter: var(--titlebar-nav-filter, none);
+}
+
+.title-bar .segmented-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .title-bar .segmented-btn:hover {
@@ -223,6 +243,7 @@ html[data-ui-version="v2"] .view-transition-container {
 /* Divider between segmented buttons and search */
 .unified-divider {
   width: 1px;
+  flex-shrink: 0;
   height: 16px;
   background: rgba(255, 255, 255, 0.15);
   margin: 0 5px;
@@ -235,10 +256,12 @@ html[data-ui-version="v2"] .view-transition-container {
   gap: 6px;
   padding: 0 8px;
   height: 22px;
-  min-width: 120px;
+  flex: 0 1 210px;
+  min-width: 148px;
+  box-sizing: border-box;
   border-radius: 4px;
   background: transparent;
-  transition: all 0.2s ease;
+  transition: background-color 150ms ease;
   position: relative;
 }
 
@@ -261,11 +284,12 @@ html[data-ui-version="v2"] .view-transition-container {
   font-size: 12px;
   outline: none;
   width: 100%;
-  min-width: 60px;
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 
 .title-bar-search-integrated .title-bar-search-input::placeholder {
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.7);
 }
 
 .title-bar-search-integrated .title-bar-search-clear {
@@ -295,7 +319,7 @@ html[data-ui-version="v2"] .view-transition-container {
   background: transparent;
   border: none;
   border-radius: 3px;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.75);
   width: 18px;
   height: 18px;
   display: flex;
@@ -323,28 +347,44 @@ body.tv-nav-active .title-bar-search-history {
 .title-bar-search-history {
   position: absolute;
   top: 100%;
-  left: 0;
   right: 0;
-  min-width: 200px;
-  background: #1e1e2e;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  width: min(300px, calc(100vw / var(--app-zoom, 1) - 24px));
+  max-height: min(340px, calc(100vh / var(--app-zoom, 1) - 52px));
+  box-sizing: border-box;
+  background: var(--bg-secondary, #1e1e2e);
+  border: 1px solid var(--surface-border);
   border-radius: 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   z-index: 1000;
   padding: 4px 0;
   margin-top: 4px;
-  overflow: hidden;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
 }
 
 .title-bar-search-history-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  cursor: pointer;
-  color: rgba(255, 255, 255, 0.85);
+  padding: 0 6px;
+  color: var(--text-primary);
   font-size: 12px;
   transition: background 0.1s ease;
+}
+
+.title-bar-search-history-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  padding: 8px 4px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
 }
 
 .title-bar-search-history-item:hover {
@@ -355,7 +395,7 @@ body.tv-nav-active .title-bar-search-history {
   width: 12px;
   height: 12px;
   flex-shrink: 0;
-  color: rgba(255, 255, 255, 0.35);
+  color: var(--text-secondary);
 }
 
 .title-bar-search-history-text {
@@ -368,7 +408,9 @@ body.tv-nav-active .title-bar-search-history {
 .title-bar-search-history-remove {
   background: none;
   border: none;
-  color: rgba(255, 255, 255, 0.3);
+  color: var(--text-secondary);
+  min-width: 26px;
+  min-height: 26px;
   font-size: 9px;
   cursor: pointer;
   padding: 2px 4px;
@@ -383,9 +425,12 @@ body.tv-nav-active .title-bar-search-history {
 }
 
 .title-bar-search-history-clear-all {
+  width: 100%;
+  background: transparent;
+  border: 0;
   padding: 6px 10px;
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.4);
+  color: var(--text-secondary);
   cursor: pointer;
   text-align: center;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
@@ -393,7 +438,160 @@ body.tv-nav-active .title-bar-search-history {
 }
 
 .title-bar-search-history-clear-all:hover {
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+@container title-nav (max-width: 820px) {
+  .title-bar .segmented-btn {
+    padding-inline: 6px;
+  }
+  .title-bar-search-integrated {
+    flex-basis: 178px;
+  }
+}
+
+@container title-nav (min-width: 475px) and (max-width: 675px) {
+  .title-bar .segmented-btn {
+    width: 32px;
+    padding: 0;
+    gap: 0;
+  }
+  .title-bar .segmented-btn span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
+}
+
+@container title-nav (width < 475px) {
+  .title-bar-nav {
+    flex-shrink: 0;
+    position: relative;
+  }
+  .title-nav-toggle {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 22px;
+    background: transparent;
+    color: var(--text-primary);
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .title-nav-toggle:is(:hover, [aria-expanded="true"]) {
+    background: var(--surface-hover);
+  }
+  .title-bar-segmented {
+    display: none;
+    position: absolute;
+    left: 0;
+    top: calc(100% + 8px);
+    width: min(228px, calc(100vw / var(--app-zoom, 1) - 32px));
+    max-height: calc(100vh / var(--app-zoom, 1) - 48px);
+    box-sizing: border-box;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    padding: 5px;
+    background: var(--bg-secondary, #171922);
+    border: 1px solid var(--surface-border);
+    border-radius: 8px;
+    box-shadow: var(--glass-shadow, 0 10px 24px rgba(0,0,0,0.28));
+  }
+  .title-nav-toggle[aria-expanded="true"] + .title-bar-segmented {
+    display: grid;
+  }
+  .title-bar .segmented-btn {
+    justify-content: flex-start;
+    width: 100%;
+    height: 32px;
+    gap: 10px;
+    padding: 0 10px;
+    filter: none;
+  }
+  .title-bar-search-integrated {
+    min-width: 0;
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  .title-bar-search-history {
+    left: -38px;
+    right: auto;
+    width: min(252px, calc(100vw / var(--app-zoom, 1) - 34px));
+  }
+}
+
+@container title-window (width < 800px) {
+  .title-bar .window-controls button {
+    width: 34px;
+  }
+  .title-bar :is(button.title-bar-settings-btn, button.title-bar-calendar-btn, button.title-bar-cast-btn) {
+    margin-right: 1px;
+    width: 30px;
+    padding: 0;
+  }
+  .title-bar-right-indicators {
+    gap: 2px;
+  }
+}
+
+@container title-nav (width < 190px) {
+  .title-bar-unified {
+    position: relative;
+    width: 100%;
+    max-width: calc(100% - 8px);
+    transform: none;
+  }
+  .title-bar-search-integrated .title-bar-search-icon {
+    display: none;
+  }
+}
+
+@container title-window (width < 360px) {
+  .title-bar .window-controls button,
+  .title-bar :is(button.title-bar-settings-btn, button.title-bar-calendar-btn, button.title-bar-cast-btn) {
+    width: 26px;
+  }
+  .title-bar-right-indicators {
+    position: absolute;
+    top: 36px;
+    right: 4px;
+    pointer-events: none;
+  }
+}
+
+@container title-nav (width < 135px) {
+  .title-bar-search-integrated:not(:focus-within) :is(.title-bar-search-clear, .title-bar-advanced-search-btn) {
+    display: none;
+  }
+  .title-bar-search-integrated:not(:focus-within) .title-bar-search-icon {
+    display: block;
+    pointer-events: none;
+  }
+  .title-bar-search-integrated:not(:focus-within) .title-bar-search-input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: text;
+  }
+  .title-bar-search-integrated:focus-within {
+    --title-search-popup-bg: var(--lt-bg-surface, var(--bg-secondary));
+    position: absolute;
+    top: calc(100% + 6px);
+    height: 32px;
+    left: 0;
+    width: min(255px, calc(100vw / var(--app-zoom, 1) - 16px));
+    background: var(--bg-secondary, #171922);
+    padding-inline: 6px;
+    border-radius: 6px;
+    z-index: 1;
+  }
+  .title-bar-search-history {
+    left: 0;
+    max-height: calc(100vh / var(--app-zoom, 1) - 85px);
+  }
 }
 
 /* Title Bar Right Indicators Container */
@@ -533,6 +731,74 @@ body.tv-nav-active .title-bar-search-history {
   width: clamp(120px, 18vw, 220px);
   height: auto;
   opacity: 0.75;
+}
+
+.placeholder:has(.placeholder__add-source) {
+  opacity: 1;
+}
+
+.placeholder__add-source {
+  pointer-events: auto;
+  cursor: pointer;
+  margin-top: 16px;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 8px 16px;
+  border: 1px solid var(--accent-primary);
+  border-radius: 10px;
+  background: var(--surface-color);
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.9rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.placeholder__add-source:hover {
+  background: var(--surface-active);
+}
+
+.app.compact-window .placeholder__add-source {
+  margin-top: 10px;
+  padding: 6px;
+  font-size: 0.84rem;
+}
+
+.app.compact-window .placeholder:has(.placeholder__add-source) {
+  padding-block: 36px 56px;
+  max-height: 100%;
+  box-sizing: border-box;
+}
+
+@media (height <= 380px) {
+  .app.compact-window .placeholder:has(.placeholder__add-source) .placeholder__logo {
+    max-height: calc(20vh / var(--app-zoom, 1));
+  }
+}
+
+/* Leave the widget column and transport controls reachable at high zoom. */
+.app.compact-window:has(.hero-widgets-panel) .placeholder {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  margin-left: min(250px, 58%);
+  margin-right: 8px;
+  padding: 8px;
+  background: transparent;
+  pointer-events: none;
+}
+
+.app.compact-window .placeholder__logo {
+  max-width: 86%;
+  max-height: 25vh;
+}
+
+.app.compact-window .sync-status {
+  gap: 6px;
+  margin-top: 12px;
+  height: auto;
+  overflow-wrap: anywhere;
 }
 
 /* Sync status indicator - sits below logo with fixed height to prevent shifting */
@@ -1375,6 +1641,64 @@ html[data-custom-scrollbar="true"] .movie-detail__cast-row,
 html[data-custom-scrollbar="true"] .series-detail__cast-row,
 html[data-custom-scrollbar="true"] .streaming-service-view__items {
   scrollbar-width: none !important;
+}
+
+/* A dialog receives initial focus only to keep Tab inside the panel. */
+[role="dialog"][tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* A single focus ring around compound search fields instead of two nested
+   rings. Preserve the wider spatial-navigation outline used by TV remotes. */
+body:not(.tv-nav-active) :is(div.settings-search-input-wrapper, div.advanced-search-input-wrap,
+    div.title-bar-search-integrated, div.vertical-sidebar__search, div.category-search-input-wrapper,
+    div.channel-search-input-wrapper, div.stremio-topbar-search-input-wrap, div.nuvio-topbar-search):has(input:focus-visible) {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+body:not(.tv-nav-active) :is(div.settings-search-input-wrapper, div.advanced-search-input-wrap,
+    div.title-bar-search-integrated, div.vertical-sidebar__search, div.category-search-input-wrapper,
+    div.channel-search-input-wrapper, div.stremio-topbar-search-input-wrap, div.nuvio-topbar-search) input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .title-bar, .title-bar *, .app .hero-widgets-panel, .app .widgets-panel-item,
+  .app .category-strip, .app .vertical-sidebar, .app .guide-panel,
+  [role="dialog"] .source-form, [role="dialog"].settings-panel, [role="dialog"].advanced-search-modal {
+    transition: none;
+    animation: none;
+    scroll-behavior: auto;
+  }
+}
+
+/* Windows contrast themes remove shadows and replace background fills.
+   Keep the selection visible when keyboard focus moves to another control. */
+@media (forced-colors: active) {
+  html[data-theme] button:is([aria-pressed="true"], [aria-selected="true"], [aria-current="page"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -4px;
+  }
+
+  .app .page-tabs .page-tabs-center > button.active::after,
+  .app .catalog-toolbar .catalog-toolbar-center > button.active::after {
+    display: none;
+  }
+
+  [role="dialog"].settings-panel button[role="tab"] {
+    border-bottom-color: Canvas;
+  }
+
+  .app .nuvio-login-card .nuvio-login-submit {
+    border: 1px solid ButtonText;
+  }
+
+  html[data-theme] :is(button, [role="button"], select, textarea, input):focus-visible {
+    outline: 2px dashed ButtonText;
+    outline-offset: -3px;
+  }
 }
 
 

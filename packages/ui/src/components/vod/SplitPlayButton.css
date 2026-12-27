@@ -204,7 +204,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.68);
 }
 
 /* Dropdown Menu Item */
@@ -265,13 +265,13 @@
 
 .split-play-btn__option-desc {
   font-size: 0.74rem;
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.67);
   line-height: 1.2;
   margin-top: 2px;
 }
 
 .split-play-btn__option:hover .split-play-btn__option-desc {
-  color: rgba(255, 255, 255, 0.65);
+  color: rgba(255, 255, 255, 0.8);
 }
 
 .split-play-btn__check-icon {
@@ -458,4 +458,26 @@
 .trailer-split-btn__radio-btn.selected .trailer-split-btn__radio-icon,
 .trailer-split-btn__radio-btn:hover .trailer-split-btn__radio-icon {
   color: #60a5fa;
+}
+
+.split-play-btn__dropdown {
+  max-height: calc(100vh / var(--app-zoom, 1) - 106px);
+  scroll-margin-bottom: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+}
+
+.split-play-btn__option:focus-visible {
+  outline: 2px solid #78d9ff;
+  outline-offset: -2px;
+}
+
+@media (max-width: 520px) {
+  .split-play-btn-container .split-play-btn__dropdown {
+    min-width: 100%;
+    width: 100%;
+  }
+  .split-play-btn__option { gap: 6px; padding: 8px; }
+  .split-play-btn__option-text { min-width: 0; overflow-wrap: anywhere; }
 }

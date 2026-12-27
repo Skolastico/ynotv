@@ -47,6 +47,7 @@ export function WatchlistRow({
   // return below (hooks are unconditional).
   const sourceLogoDisplayOverrides = useSettingsStore((s) => s.sourceLogoDisplayOverrides);
   const sourceLogoBackgroundOverrides = useSettingsStore((s) => s.sourceLogoBackgroundOverrides);
+  const epgClockFormat = useEpgClockFormat();
 
   const now = new Date();
 
@@ -131,8 +132,6 @@ export function WatchlistRow({
     }
   };
 
-  const epgClockFormat = useEpgClockFormat();
-
   // Format time
   const formatEpgTime = (timestamp: number | Date) => {
     const date = timestamp instanceof Date ? timestamp : new Date(timestamp);
@@ -145,14 +144,19 @@ export function WatchlistRow({
 
   return (
     <>
-      <div className={`guide-channel-row search-result-row ${showPlaylistName ? 'has-playlist-name' : ''}`} ref={rowRef}>
+      <div className={`guide-channel-row watchlist-row ${showPlaylistName ? 'has-playlist-name' : ''}`} ref={rowRef}>
         {/* Channel info column */}
         <div
           className={`guide-channel-info ${showPlaylistName ? 'has-playlist-name' : ''}`}
-          style={{
-            width: 'var(--epg-channel-column-width, 264px)',
-            minWidth: 'var(--epg-channel-column-width, 264px)',
-            maxWidth: 'var(--epg-channel-column-width, 264px)',
+          role="button"
+          tabIndex={0}
+          aria-label={channel.alias || channel.name}
+          onKeyDown={(e) => {
+            if (e.target !== e.currentTarget) return;
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              if (!e.repeat) onPlay();
+            }
           }}
           onClick={onPlay}
         >
@@ -190,52 +194,50 @@ export function WatchlistRow({
         </div>
 
         {/* Program info */}
-        <div className="search-programs-container" style={{ display: 'flex', alignItems: 'center', padding: '0 16px' }}>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 500, color: 'white', marginBottom: 4 }}>
-              {item.program_title}
-            </div>
-            <div style={{ fontSize: '0.85em', color: 'rgba(255,255,255,0.6)' }}>
-              {formatDate(new Date(item.start_time))} {formatEpgTime(item.start_time)} - {formatEpgTime(item.end_time)}
-              {hasReminder && (
-                <span style={{ marginLeft: 8 }} title={i18n.t('common:reminderMinutesBefore', { minutes: item.reminder_minutes })}>🔔</span>
-              )}
-              {hasAutoswitch && (
-                <span style={{ marginLeft: 8 }} title={item.autoswitch_seconds_before ? i18n.t('common:autoSwitchSecondsBefore', { seconds: item.autoswitch_seconds_before }) : i18n.t('common:autoSwitch')}>🔄</span>
-              )}
-            </div>
+        <div className="watchlist-summary">
+          <div className="watchlist-title" title={item.program_title}>
+            {item.program_title}
           </div>
+          <div className="watchlist-time">
+            {formatDate(new Date(item.start_time))} {formatEpgTime(item.start_time)} - {formatEpgTime(item.end_time)}
+            {hasReminder && (
+              <span style={{ marginLeft: 8 }} title={i18n.t('common:reminderMinutesBefore', { minutes: item.reminder_minutes })}>🔔</span>
+            )}
+            {hasAutoswitch && (
+              <span style={{ marginLeft: 8 }} title={item.autoswitch_seconds_before ? i18n.t('common:autoSwitchSecondsBefore', { seconds: item.autoswitch_seconds_before }) : i18n.t('common:autoSwitch')}>🔄</span>
+            )}
+          </div>
+        </div>
 
-          {/* Action Buttons */}
-          <div className="watchlist-actions" style={{ display: 'flex', gap: 8 }}>
-            <button
-              className="watchlist-btn-edit"
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowEditModal(true);
-              }}
-              title={i18n.t('common:editWatchlistSettings')}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-              </svg>
-            </button>
-            <button
-              className="watchlist-btn-delete"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleDelete();
-              }}
-              disabled={isDeleting}
-              title={i18n.t('common:removeFromWatchlist')}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polyline points="3 6 5 6 21 6" />
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-              </svg>
-            </button>
-          </div>
+        {/* Action Buttons */}
+        <div className="watchlist-actions">
+          <button
+            className="watchlist-btn-edit"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowEditModal(true);
+            }}
+            title={i18n.t('common:editWatchlistSettings')}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+            </svg>
+          </button>
+          <button
+            className="watchlist-btn-delete"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleDelete();
+            }}
+            disabled={isDeleting}
+            title={i18n.t('common:removeFromWatchlist')}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <polyline points="3 6 5 6 21 6" />
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+            </svg>
+          </button>
         </div>
       </div>
 

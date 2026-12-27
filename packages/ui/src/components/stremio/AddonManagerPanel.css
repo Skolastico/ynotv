@@ -1,19 +1,5 @@
-.stremio-addon-overlay {
-  position: fixed;
-  inset: 0;
-  background: var(--glass-overlay-bg, var(--bg-overlay, rgba(0, 0, 0, 0.6)));
-  backdrop-filter: var(--glass-overlay-filter, none);
-  -webkit-backdrop-filter: var(--glass-overlay-filter, none);
-  z-index: 200;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .stremio-addon-modal {
   width: 560px;
-  max-width: 90vw;
-  max-height: 80vh;
   background: var(--glass-modal-bg, var(--surface-color, rgba(20, 20, 30, 0.98)));
   border: var(--glass-modal-border, var(--glass-border, 1px solid rgba(255, 255, 255, 0.1)));
   border-radius: 16px;
@@ -43,12 +29,12 @@
 .stremio-addon-close {
   background: none;
   border: none;
-  color: var(--text-muted, rgba(255, 255, 255, 0.4));
+  color: var(--text-secondary);
   font-size: 1.2rem;
   cursor: pointer;
   padding: 4px 8px;
   border-radius: 4px;
-  transition: all 0.15s;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 
 .stremio-addon-close:hover {
@@ -97,7 +83,7 @@
 .stremio-addon-section-desc {
   margin: 0 0 12px 0;
   font-size: 0.82rem;
-  color: var(--text-muted, rgba(255, 255, 255, 0.5));
+  color: var(--text-secondary);
 }
 
 .stremio-addon-input-row {
@@ -106,6 +92,7 @@
 }
 
 .stremio-addon-input {
+  min-width: 0;
   flex: 1;
   padding: 10px 14px;
   border-radius: 8px;
@@ -123,25 +110,24 @@
 }
 
 .stremio-addon-input::placeholder {
-  color: var(--text-muted, rgba(255, 255, 255, 0.3));
+  color: var(--text-secondary);
 }
 
 .stremio-addon-install-btn {
   padding: 10px 20px;
   border-radius: 8px;
   border: none;
-  background: linear-gradient(135deg, var(--accent-glow, rgba(0, 212, 255, 0.2)), var(--surface-color, rgba(0, 212, 255, 0.1)));
-  color: var(--accent-primary, #00d4ff);
+  background: color-mix(in srgb, var(--accent-primary) 20%, var(--surface-color));
+  color: var(--text-primary);
   font-size: 0.85rem;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
   white-space: nowrap;
 }
 
 .stremio-addon-install-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--accent-glow, rgba(0, 212, 255, 0.3)), var(--surface-hover, rgba(0, 212, 255, 0.15)));
-  box-shadow: 0 0 15px var(--accent-glow, rgba(0, 212, 255, 0.15));
+  background: color-mix(in srgb, var(--accent-primary) 32%, var(--surface-color));
 }
 
 .stremio-addon-install-btn:disabled {
@@ -155,7 +141,7 @@
   background: rgba(255, 80, 80, 0.1);
   border: 1px solid rgba(255, 80, 80, 0.2);
   border-radius: 6px;
-  color: rgba(255, 120, 120, 0.9);
+  color: color-mix(in srgb, var(--status-error, #ef4444) 60%, var(--text-primary));
   font-size: 0.8rem;
 }
 
@@ -186,6 +172,7 @@
 }
 
 .stremio-addon-item-name {
+  flex-wrap: wrap;
   font-size: 0.9rem;
   font-weight: 500;
   color: var(--text-primary, rgba(255, 255, 255, 0.9));
@@ -205,7 +192,7 @@
 
 .stremio-addon-item-desc {
   font-size: 0.78rem;
-  color: var(--text-muted, rgba(255, 255, 255, 0.5));
+  color: var(--text-secondary);
   margin-top: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -214,7 +201,7 @@
 
 .stremio-addon-item-url {
   font-size: 0.7rem;
-  color: var(--text-muted, rgba(255, 255, 255, 0.3));
+  color: var(--text-secondary);
   font-family: monospace;
   margin-top: 2px;
   overflow: hidden;
@@ -230,7 +217,7 @@
   color: rgba(255, 120, 120, 0.9);
   font-size: 0.8rem;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
   flex-shrink: 0;
 }
 
@@ -240,7 +227,7 @@
 
 .stremio-addon-empty {
   text-align: center;
-  color: var(--text-muted, rgba(255, 255, 255, 0.4));
+  color: var(--text-secondary);
   padding: 24px 0;
   font-size: 0.85rem;
 }
@@ -257,7 +244,7 @@
 .stremio-addon-reorder-btn {
   background: var(--surface-color, rgba(255, 255, 255, 0.04));
   border: 1px solid var(--surface-border, rgba(255, 255, 255, 0.06));
-  color: var(--text-muted, rgba(255, 255, 255, 0.5));
+  color: var(--text-secondary);
   border-radius: 4px;
   width: 24px;
   height: 24px;
@@ -266,7 +253,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 
 .stremio-addon-reorder-btn:hover:not(:disabled) {
@@ -292,7 +279,7 @@
   font-size: 1.1rem;
   text-decoration: none;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
   flex-shrink: 0;
 }
 
@@ -310,7 +297,7 @@
   color: var(--text-secondary, rgba(255, 255, 255, 0.8));
   font-size: 0.8rem;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
   flex-shrink: 0;
 }
 
@@ -396,7 +383,7 @@
 .stremio-addon-config-required-hint {
   margin-top: 4px;
   font-size: 0.75rem;
-  color: var(--text-muted, rgba(255, 255, 255, 0.5));
+  color: var(--text-secondary);
 }
 
 .stremio-addon-config-required-actions {
@@ -426,4 +413,40 @@
 .stremio-addon-install-anyway-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.stremio-addon-sort-hint {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  font-weight: normal;
+}
+
+.stremio-addon-header > div {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+@container catalog-dialog (width < 420px) {
+  .stremio-addon-input-row, .stremio-addon-config-required-actions {
+    flex-direction: column;
+  }
+
+  .stremio-addon-input {
+    flex: auto;
+  }
+
+  .stremio-addon-item {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .stremio-addon-item-info {
+    flex-basis: calc(100% - 48px);
+  }
+
+  .stremio-addon-body {
+    gap: 16px;
+  }
 }

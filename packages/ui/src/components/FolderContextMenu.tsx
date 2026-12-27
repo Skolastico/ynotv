@@ -1,8 +1,7 @@
-import { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
-import './ProgramContextMenu.css';
+import { ProgramMenuSurface } from './ProgramMenuSurface';
 
 interface FolderContextMenuProps {
     folderId: string;
@@ -32,85 +31,40 @@ export function FolderContextMenu({
     onManageFolder,
 }: FolderContextMenuProps) {
     useTranslation();
-    const menuRef = useRef<HTMLDivElement>(null);
-    const [adjustedPosition, setAdjustedPosition] = useState(position);
-
-    useLayoutEffect(() => {
-        if (menuRef.current) {
-            const menu = menuRef.current;
-            const menuWidth = menu.offsetWidth;
-            const menuHeight = menu.offsetHeight;
-            const viewportWidth = window.innerWidth;
-            const viewportHeight = window.innerHeight;
-
-            let x = position.x;
-            let y = position.y;
-
-            const isBottomHalf = position.y > viewportHeight / 2;
-            if (isBottomHalf) {
-                y = position.y - menuHeight;
-            }
-
-            if (x + menuWidth > viewportWidth) x = viewportWidth - menuWidth - 10;
-            if (x < 10) x = 10;
-            if (y + menuHeight > viewportHeight) y = viewportHeight - menuHeight - 10;
-            if (y < 10) y = 10;
-
-            setAdjustedPosition({ x, y });
-        }
-    }, [position]);
-
-    useEffect(() => {
-        function handleClickOutside(e: MouseEvent) {
-            if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-                onClose();
-            }
-        }
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [onClose]);
-
-    useEffect(() => {
-        function handleEscape(e: KeyboardEvent) {
-            if (e.key === 'Escape') onClose();
-        }
-        document.addEventListener('keydown', handleEscape);
-        return () => document.removeEventListener('keydown', handleEscape);
-    }, [onClose]);
 
     return createPortal(
-        <div
-            ref={menuRef}
-            className="program-context-menu"
-            style={{ left: `${adjustedPosition.x}px`, top: `${adjustedPosition.y}px` }}
-        >
-            <div className="context-menu-header" style={{ padding: '8px 12px 4px', fontSize: '11px', opacity: 0.6, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                📁 {folderName}
+        <ProgramMenuSurface position={position} label={folderName} onClose={onClose}>
+            <div className="context-menu-header" title={folderName} style={{
+                padding: '8px 12px 4px', fontSize: '11px', color: 'var(--text-secondary)',
+                textTransform: 'uppercase', letterSpacing: '0.5px',
+                maxWidth: 'min(320px, calc(100vw - 66px))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            }}>
+                <span aria-hidden="true">📁 </span>{folderName}
             </div>
             {isPinned ? (
                 onUnpin && (
-                    <div className="context-menu-item" onClick={() => { onUnpin(); onClose(); }}>
-                        📌 {i18n.t('contextMenu.unpinFolder')}
-                    </div>
+                    <button type="button" className="context-menu-item" onClick={() => { onUnpin(); onClose(); }}>
+                        <span aria-hidden="true">📌</span> {i18n.t('contextMenu.unpinFolder')}
+                    </button>
                 )
             ) : (
                 onPin && (
-                    <div className="context-menu-item" onClick={() => { onPin(); onClose(); }}>
-                        📌 {i18n.t('contextMenu.pinFolderTop')}
-                    </div>
+                    <button type="button" className="context-menu-item" onClick={() => { onPin(); onClose(); }}>
+                        <span aria-hidden="true">📌</span> {i18n.t('contextMenu.pinFolderTop')}
+                    </button>
                 )
             )}
             {onManageFolder && (
-                <div className="context-menu-item" onClick={() => { onManageFolder(folderId, folderName, sourceId, sourceName); onClose(); }}>
-                    📂 {i18n.t('contextMenu.manageFolder')}
-                </div>
+                <button type="button" className="context-menu-item" onClick={() => { onManageFolder(folderId, folderName, sourceId, sourceName); onClose(); }}>
+                    <span aria-hidden="true">📂</span> {i18n.t('contextMenu.manageFolder')}
+                </button>
             )}
             {onManageCategories && (
-                <div className="context-menu-item" onClick={() => { onManageCategories(sourceId, sourceName); onClose(); }}>
-                    ⚙️ {i18n.t('contextMenu.manageCategories')}
-                </div>
+                <button type="button" className="context-menu-item" onClick={() => { onManageCategories(sourceId, sourceName); onClose(); }}>
+                    <span aria-hidden="true">⚙️</span> {i18n.t('contextMenu.manageCategories')}
+                </button>
             )}
-        </div>,
+        </ProgramMenuSurface>,
         document.body
     );
 }

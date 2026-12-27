@@ -81,6 +81,7 @@ export function LiveViewTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:overlay.enableChannelInfo')}
                 type="checkbox"
                 checked={channelInfoOverlayEnabled}
                 onChange={(e) => onChannelInfoOverlayChange(e.target.checked)}
@@ -99,6 +100,7 @@ export function LiveViewTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:overlay.hideProgramSummary')}
                 type="checkbox"
                 checked={channelInfoOverlayHideDescription}
                 onChange={(e) => onChannelInfoOverlayHideDescriptionChange(e.target.checked)}
@@ -117,6 +119,7 @@ export function LiveViewTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:overlay.hideMetadataBadge')}
                 type="checkbox"
                 checked={channelInfoOverlayHideMetaBadge}
                 onChange={(e) => onChannelInfoOverlayHideMetaBadgeChange(e.target.checked)}
@@ -135,6 +138,7 @@ export function LiveViewTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:overlay.hideChannelLogo')}
                 type="checkbox"
                 checked={channelInfoOverlayHideLogo}
                 onChange={(e) => onChannelInfoOverlayHideLogoChange(e.target.checked)}
@@ -153,6 +157,7 @@ export function LiveViewTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:overlay.hideTimer')}
                 type="checkbox"
                 checked={channelInfoOverlayHideTimer}
                 onChange={(e) => onChannelInfoOverlayHideTimerChange(e.target.checked)}
@@ -171,6 +176,7 @@ export function LiveViewTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:overlay.showFullPath')}
                 type="checkbox"
                 checked={channelInfoOverlayShowFullPath}
                 onChange={(e) => onChannelInfoOverlayShowFullPathChange(e.target.checked)}
@@ -188,6 +194,7 @@ export function LiveViewTab({
               </span>
             </div>
             <select
+              aria-label={i18n.t('settings:overlay.overlayPosition')}
               value={channelInfoOverlayPosition}
               onChange={(e) => onChannelInfoOverlayPositionChange(e.target.value as 'left' | 'right')}
               style={{
@@ -217,6 +224,7 @@ export function LiveViewTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:overlay.showSourceFailover')}
                 type="checkbox"
                 checked={failoverGroupShowSource}
                 onChange={(e) => onFailoverGroupShowSourceChange(e.target.checked)}
@@ -244,6 +252,7 @@ export function LiveViewTab({
                 <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:overlay.textSize')}</label>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                   <input
+                    aria-label={i18n.t('settings:overlay.textSize')}
                     type="range"
                     min="10"
                     max="80"
@@ -265,6 +274,7 @@ export function LiveViewTab({
                 <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:overlay.logoSize')}</label>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                   <input
+                    aria-label={i18n.t('settings:overlay.logoSize')}
                     type="range"
                     min="24"
                     max="200"
@@ -328,6 +338,7 @@ export function LiveViewTab({
                 <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:overlay.boxWidth')}</label>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                   <input
+                    aria-label={i18n.t('settings:overlay.boxWidth')}
                     type="range"
                     min="200"
                     max="1200"
@@ -350,6 +361,7 @@ export function LiveViewTab({
                 <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{i18n.t('settings:overlay.bgOpacity')}</label>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                   <input
+                    aria-label={i18n.t('settings:overlay.bgOpacity')}
                     type="range"
                     min="20"
                     max="90"

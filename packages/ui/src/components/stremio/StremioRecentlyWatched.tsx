@@ -183,10 +183,10 @@ export function StremioRecentlyWatched({ addons, onItemClick }: StremioRecentlyW
           {i18n.t('stremio:continueWatching')}
         </h3>
         <div className="stremio-row-nav">
-          <button className="stremio-row-nav-btn" onClick={() => scroll('left')} disabled={!canScrollLeft}>
+          <button className="stremio-row-nav-btn" aria-label={i18n.t('vod:scrollLeft')} onClick={() => scroll('left')} disabled={!canScrollLeft}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 18l-6-6 6-6" /></svg>
           </button>
-          <button className="stremio-row-nav-btn" onClick={() => scroll('right')} disabled={!canScrollRight}>
+          <button className="stremio-row-nav-btn" aria-label={i18n.t('vod:scrollRight')} onClick={() => scroll('right')} disabled={!canScrollRight}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18l6-6-6-6" /></svg>
           </button>
         </div>
@@ -232,6 +232,7 @@ export function StremioRecentlyWatched({ addons, onItemClick }: StremioRecentlyW
                   {/* Remove button */}
                   <button
                     className="stremio-rw-remove-btn"
+                    aria-label={`${i18n.t('stremio:removeFromContinueWatching')} · ${entry.name}`}
                     title={i18n.t('stremio:removeFromContinueWatching')}
                     onClick={(e) => {
                       e.stopPropagation();

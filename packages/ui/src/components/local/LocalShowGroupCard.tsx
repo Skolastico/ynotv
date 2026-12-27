@@ -204,10 +204,10 @@ export const LocalShowGroupCard = memo(function LocalShowGroupCard({
           <>
             {/* Hover Overlay */}
             <div className="local-card__hover-overlay">
-              <div
+              <button
+                type="button"
                 className="local-card__play-btn"
                 onClick={handleEpisodesClick}
-                role="button"
                 title={t('episodes', 'Episodes')}
               >
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -218,7 +218,7 @@ export const LocalShowGroupCard = memo(function LocalShowGroupCard({
                   <line x1="3" y1="12" x2="3.01" y2="12" />
                   <line x1="3" y1="18" x2="3.01" y2="18" />
                 </svg>
-              </div>
+              </button>
             </div>
 
             {/* Action buttons on hover */}
@@ -282,6 +282,7 @@ export const LocalShowGroupCard = memo(function LocalShowGroupCard({
               <button
                 type="button"
                 className={`local-card__action-btn ${confirmDelete ? 'danger' : ''}`}
+                onBlur={() => setConfirmDelete(false)}
                 onClick={handleDelete}
                 title={confirmDelete ? t('confirmRemove', 'Click again to remove') : t('common:remove', 'Remove')}
               >
@@ -302,14 +303,15 @@ export const LocalShowGroupCard = memo(function LocalShowGroupCard({
         )}
       </div>
 
-      <div className="local-card__info" onClick={handleCardClick} style={{ cursor: 'pointer' }}>
-        <h4 className="local-card__title" title={head.title}>
+      <button type="button" className="local-card__info" onClick={handleCardClick}
+        aria-pressed={selectMode ? isSelected : undefined}>
+        <span className="local-card__title" title={head.title}>
           {head.title}
-        </h4>
-        <p className="local-card__subtitle">
+        </span>
+        <span className="local-card__subtitle">
           {episodes.length} {episodes.length === 1 ? t('episode', 'episode') : t('episodes', 'episodes')}
-        </p>
-      </div>
+        </span>
+      </button>
     </div>
   );
 });

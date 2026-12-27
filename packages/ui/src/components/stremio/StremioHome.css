@@ -1,4 +1,5 @@
 .stremio-home {
+  box-sizing: border-box;
   padding: 32px 24px;
   min-height: 100%;
 }
@@ -76,8 +77,25 @@
 
 .stremio-meta-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(var(--strem-poster-width, var(--nuvio-poster-width, 150px)) * 1.067), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(46%, calc(var(--strem-poster-width, var(--nuvio-poster-width, 150px)) * 1.067)), 1fr));
   gap: 16px;
+}
+
+.stremio-loading-text > .stremio-row-see-all-btn {
+  margin-top: 12px;
+  min-height: 32px;
+  height: auto;
+  padding-block: 4px;
+}
+
+button.stremio-meta-card,
+button.stremio-row-card {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  text-align: start;
+  color: inherit;
+  font: inherit;
 }
 
 .stremio-meta-card {
@@ -133,6 +151,10 @@
   text-align: center;
 }
 
+[data-theme="light"] .stremio-meta-card-rating {
+  color: #825800;
+}
+
 .stremio-meta-card-rating {
   font-size: 0.75rem;
   color: #ffd700;
@@ -144,9 +166,10 @@
 
 .stremio-loading-text {
   font-size: 0.9rem;
-  color: var(--text-muted, rgba(255, 255, 255, 0.4));
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
   text-align: center;
-  padding: 40px 0;
+  padding: clamp(16px, 5vh, 40px) 0;
 }
 
 .stremio-catalog-rows {
@@ -163,6 +186,8 @@
 }
 
 .stremio-row-header {
+  gap: 8px;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -171,6 +196,8 @@
 }
 
 .stremio-row-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: 1.1rem;
   font-weight: 600;
@@ -178,6 +205,8 @@
 }
 
 .stremio-row-nav {
+  flex-wrap: wrap;
+  max-width: 100%;
   display: flex;
   gap: 6px;
 }
@@ -390,6 +419,15 @@
 
 /* ─── Discover Filter Headers ─────────────────────────────── */
 
+.stremio-discover-content {
+  padding: clamp(0px, 4cqi - 20px, 24px);
+}
+
+.stremio-discover-header > :first-child {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
 .stremio-discover-header {
   display: flex;
   align-items: center;
@@ -400,12 +438,17 @@
 }
 
 .stremio-discover-filters {
+  flex-wrap: wrap;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
 .stremio-discover-select {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
   background: var(--surface-color, rgba(255, 255, 255, 0.06));
   border: 1px solid var(--surface-border, rgba(255, 255, 255, 0.1));
   color: var(--text-primary, white);
@@ -415,6 +458,11 @@
   outline: none;
   cursor: pointer;
   transition: all 0.15s;
+}
+
+.stremio-discover-select:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
 }
 
 .stremio-discover-select:hover {
@@ -552,8 +600,8 @@
   background: rgba(0, 0, 0, 0.65);
   border: none;
   color: var(--text-secondary, rgba(255, 255, 255, 0.7));
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   font-size: 0.65rem;
   cursor: pointer;
@@ -566,7 +614,7 @@
   line-height: 1;
 }
 
-.stremio-rw-card:hover .stremio-rw-remove-btn {
+.stremio-rw-card:is(:hover, :focus-within) .stremio-rw-remove-btn {
   opacity: 1;
 }
 
@@ -624,7 +672,7 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
-.stremio-rw-card:hover .stremio-rw-play-overlay-btn {
+.stremio-rw-card:is(:hover, :focus-within) .stremio-rw-play-overlay-btn {
   opacity: 1;
   pointer-events: auto;
   transform: translate(-50%, -50%) scale(1);
@@ -839,6 +887,40 @@
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 1.2;
+}
+
+@container catalog (width < 620px) {
+  .stremio-home {
+    padding: 12px 14px;
+  }
+  .stremio-catalog-filter {
+    width: calc(100% + 28px);
+    margin: -12px -14px 12px;
+    padding: 10px 14px;
+  }
+  .stremio-loading-text {
+    padding: 4px 0;
+  }
+  .stremio-meta-grid {
+    gap: 8px;
+  }
+  .stremio-row-title {
+    font-size: 1rem;
+  }
+  .stremio-row-header .stremio-row-nav {
+    margin-inline-start: auto;
+  }
+  .stremio-discover-header {
+    margin-bottom: 12px;
+    gap: 10px;
+  }
+  .stremio-discover-filters {
+    width: 100%;
+    gap: 8px;
+  }
+  .stremio-discover-select {
+    flex: 1 1 108px;
+  }
 }
 
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
 
 export interface TimeshiftState {
@@ -15,12 +15,20 @@ export interface TimeshiftState {
  *
  * Returns null when timeshift is disabled or no cache state is available yet.
  */
-export function useTimeshift(enabled: boolean): TimeshiftState | null {
+export function useTimeshift(enabled: boolean, hidden = false): TimeshiftState | null {
     const [state, setState] = useState<TimeshiftState | null>(null);
     const unlistenRef = useRef<(() => void) | null>(null);
+    const hiddenRef = useRef(hidden);
+    const latest = useRef<TimeshiftState | null>(null);
+
+    useLayoutEffect(() => {
+        hiddenRef.current = hidden;
+        if (enabled && !hidden) setState(latest.current);
+    }, [enabled, hidden]);
 
     useEffect(() => {
         if (!enabled) {
+            latest.current = null;
             setState(null);
             return;
         }
@@ -32,7 +40,8 @@ export function useTimeshift(enabled: boolean): TimeshiftState | null {
                 const payload = event.payload;
                 // Only update if we have meaningful cache data
                 if (payload.cachedDuration > 1) {
-                    setState(payload);
+                    latest.current = payload;
+                    if (!hiddenRef.current) setState(payload);
                 }
             }
         }).then((unlisten) => {

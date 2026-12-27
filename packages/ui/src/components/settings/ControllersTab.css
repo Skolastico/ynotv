@@ -11,6 +11,7 @@
 
 .controllers-tab .settings-section {
   padding: 16px 20px;
+  flex: none;
 }
 
 .controllers-tab .settings-section + .settings-section {
@@ -125,6 +126,29 @@
   display: flex;
   align-items: center;
   gap: 14px;
+  flex-wrap: wrap;
+}
+
+.controllers-tab :is(.visualizer-header, .device-status-header > div, .device-info-main > div) {
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 8px;
+}
+
+.controllers-tab .device-info-main {
+  min-width: min(100%, 150px);
+}
+
+@container settings-content (width < 490px) {
+  .controllers-tab .settings-section {
+    padding-inline: 12px;
+  }
+  .controllers-tab :is(.controller-visualizer-card, .device-status-card) {
+    padding: 10px;
+  }
+  .controllers-tab .remap-launch-btn {
+    white-space: normal;
+  }
 }
 
 .device-icon {
@@ -285,6 +309,7 @@
 /* One-time opt-in prompt for the Phone Remote */
 .phone-remote-prompt {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -299,14 +324,14 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  flex: 1;
+  flex: 1 1 180px;
   min-width: 0;
 }
 
 .phone-remote-prompt-title {
   font-size: 14px;
   font-weight: 700;
-  color: #f3f4f6;
+  color: var(--text-primary);
 }
 
 .phone-remote-prompt-text {
@@ -317,6 +342,8 @@
 
 .phone-remote-prompt-actions {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 8px;
   flex-shrink: 0;
 }
@@ -325,7 +352,7 @@
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 8px;
-  color: #f3f4f6;
+  color: var(--text-primary);
   font-size: 12.5px;
   font-weight: 600;
   padding: 8px 16px;
@@ -632,7 +659,7 @@
 
 .mapping-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: 10px;
 }
 

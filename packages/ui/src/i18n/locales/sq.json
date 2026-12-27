@@ -1504,6 +1504,7 @@
       "disclaimer": "Kujdes: ynoTV është një klient desktop i pavarur me burim të hapur dhe nuk është i lidhur me Nuvio as i sponsorizuar prej saj. Kredencialet e tua përdoren vetëm për t'u lidhur drejtpërdrejt me serverët Nuvio për sinkronizim — ynoTV nuk i ruan kurrë ato.",
       "syncedAt": "U sinkronizua: {{time}}",
       "profileNamePlaceholder": "Emri i profilit",
+      "profileColor": "Ngjyra e profilit",
       "deleteProfileConfirm": "A je i sigurt që dëshiron të fshish profilin „{{name}}\"? Kjo do të fshijë të gjitha të dhënat e sinkronizuara të këtij profili.",
       "deleteProfileTooltip": "Fshi të dhënat e profilit",
       "tmdbTokenPlaceholder": "eyJhbGciOiJIUzI1Ni...",
@@ -2921,6 +2922,21 @@
     "matches": "Ndeshjet",
     "searchEpgForTeam": "Kërko në EPG: {{home}} x {{away}}",
     "searchEpgForQuery": "Kërko në EPG: {{query}}",
+    "alerts": {
+      "follow": "Ndiq ndeshjen",
+      "unfollow": "Mos e ndiq më",
+      "following": "Ndeshjet e ndjekura",
+      "started": "Filloi ndeshja",
+      "goal": "Gol",
+      "points": "Ndryshim rezultati",
+      "correction": "Rezultati u korrigjua",
+      "period": "Periudha {{period}}",
+      "break": "Pushim",
+      "resumed": "Rifilloi loja",
+      "finished": "Rezultati final",
+      "postponed": "U shty",
+      "cancelled": "U anulua"
+    },
     "gameCardAria": "{{away}} x {{home}}, {{status}}",
     "statusScheduled": "I planifikuar",
     "league": "Liga",
@@ -3914,6 +3930,7 @@
     "logoLockedHint": "Logoja është e kyçur — ndryshimi i përputhjes, burimit ose përputhjes automatike EPG do ta ruajë këtë logo."
   },
   "live": {
+    "groupPickerDescription": "Zgjidhni një grup për të shfaqur kanalet dhe programet e tij në transmetim pranë miniaplikacioneve të tjera.",
     "active": "Aktiv",
     "clickPlusToSelect": "Kliko + për të zgjedhur një kanal",
     "current": "Aktual",

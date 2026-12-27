@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
+import i18n from '../../i18n';
 import { useTranslation } from 'react-i18next';
 import { useStremioLibraryStore, type LibraryItem } from '../../stores/stremioLibraryStore';
 import { useStremioWatchStore } from '../../stores/stremioWatchStore';
@@ -241,10 +242,8 @@ export function StremioLibrary({ onItemClick }: StremioLibraryProps) {
 
   const handleCardClick = async (item: LibraryItem) => {
     const addon = addons.find((a) => a.manifest.catalogs?.some((c) => c.type === item.type));
-    if (addon) {
-      const meta = await fetchMeta([addon], item.type, item.id);
-      if (meta) onItemClick(meta);
-    }
+    const meta = addon ? await fetchMeta([addon], item.type, item.id).catch(() => null) : null;
+    onItemClick(meta ?? item);
   };
 
   const handleHistoryCardClick = async (entry: any) => {
@@ -279,18 +278,21 @@ export function StremioLibrary({ onItemClick }: StremioLibraryProps) {
           <div className="stremio-library-tabs">
             <button
               className={`stremio-library-tab ${activeTab === 'watchlist' ? 'active' : ''}`}
+              aria-pressed={activeTab === 'watchlist'}
               onClick={() => setActiveTab('watchlist')}
             >
               Watchlist
             </button>
             <button
               className={`stremio-library-tab ${activeTab === 'history' ? 'active' : ''}`}
+              aria-pressed={activeTab === 'history'}
               onClick={() => setActiveTab('history')}
             >
               History
             </button>
             <button
               className={`stremio-library-tab ${activeTab === 'local' ? 'active' : ''}`}
+              aria-pressed={activeTab === 'local'}
               onClick={() => setActiveTab('local')}
             >
               {t('local', 'Local')}
@@ -303,12 +305,14 @@ export function StremioLibrary({ onItemClick }: StremioLibraryProps) {
             <input
               className="stremio-library-search"
               type="text"
+              aria-label={t('searchLibrary')}
               placeholder={t('searchLibrary')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
             <select
               className="stremio-library-select"
+              aria-label={t('allTypes')}
               value={selectedType}
               onChange={(e) => setSelectedType(e.target.value)}
             >
@@ -319,6 +323,7 @@ export function StremioLibrary({ onItemClick }: StremioLibraryProps) {
             </select>
             <select
               className="stremio-library-select"
+              aria-label={i18n.t('vod:sort')}
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
             >
@@ -369,7 +374,7 @@ export function StremioLibrary({ onItemClick }: StremioLibraryProps) {
             {filteredItems.map((item, idx) => {
               const newCount = item.type === 'series' ? getNewCount(item) : 0;
               return (
-                <div
+                <button type="button"
                   key={`${item.id}-${idx}`}
                   className="stremio-meta-card"
                   onMouseEnter={(e) => onCardMouseEnter(item as StremioMetaPreview, e.currentTarget, e)}
@@ -380,25 +385,25 @@ export function StremioLibrary({ onItemClick }: StremioLibraryProps) {
                   }}
                 >
                   {item.poster && (
-                    <div className="stremio-library-poster-wrap">
+                    <span className="stremio-library-poster-wrap">
                       <img
                         className="stremio-meta-poster"
                         src={item.poster}
-                        alt={item.name}
+                        alt=""
                         loading="lazy"
                       />
                       {newCount > 0 && (
-                        <div className="stremio-library-new-badge">
+                        <span className="stremio-library-new-badge">
                           {newCount}
-                        </div>
+                        </span>
                       )}
-                    </div>
+                    </span>
                   )}
-                  <div className="stremio-meta-card-info">
-                    <div className="stremio-meta-card-title">{item.name}</div>
-                    {item.imdbRating && <div className="stremio-meta-card-rating">★ {item.imdbRating}</div>}
-                  </div>
-                </div>
+                  <span className="stremio-meta-card-info">
+                    <span className="stremio-meta-card-title">{item.name}</span>
+                    {item.imdbRating && <span className="stremio-meta-card-rating">★ {item.imdbRating}</span>}
+                  </span>
+                </button>
               );
             })}
           </div>
@@ -425,7 +430,7 @@ export function StremioLibrary({ onItemClick }: StremioLibraryProps) {
               }
 
               return (
-                <div
+                <button type="button"
                   key={entry.metaId}
                   className="stremio-meta-card"
                   onMouseEnter={(e) => {
@@ -444,39 +449,39 @@ export function StremioLibrary({ onItemClick }: StremioLibraryProps) {
                   }}
                 >
                   {entry.poster && (
-                    <div className="stremio-library-poster-wrap">
+                    <span className="stremio-library-poster-wrap">
                       <img
                         className="stremio-meta-poster"
                         src={entry.poster}
-                        alt={entry.name}
+                        alt=""
                         loading="lazy"
                       />
                       {showProgress && (
-                        <div className="stremio-library-progress-track">
-                          <div
+                        <span className="stremio-library-progress-track">
+                          <span
                             className="stremio-library-progress-fill"
                             style={{ width: `${progressPercent}%` }}
                           />
-                        </div>
+                        </span>
                       )}
                       {badge && (
-                        <div className={`stremio-library-ep-badge${hasNext ? ' next' : ''}`}>
+                        <span className={`stremio-library-ep-badge${hasNext ? ' next' : ''}`}>
                           {badge}
-                        </div>
+                        </span>
                       )}
-                    </div>
+                    </span>
                   )}
-                  <div className="stremio-meta-card-info">
-                    <div className="stremio-meta-card-title">{entry.name}</div>
+                  <span className="stremio-meta-card-info">
+                    <span className="stremio-meta-card-title">{entry.name}</span>
                     {hasNext ? (
-                      <div className="stremio-library-card-sub next">{t('nextEpisode')}</div>
+                      <span className="stremio-library-card-sub next">{t('nextEpisode')}</span>
                     ) : (
                       showProgress && (
-                        <div className="stremio-library-card-sub">{t('percentWatched', { percent: progressPercent })}</div>
+                        <span className="stremio-library-card-sub">{t('percentWatched', { percent: progressPercent })}</span>
                       )
                     )}
-                  </div>
-                </div>
+                  </span>
+                </button>
               );
             })}
           </div>

@@ -14,6 +14,7 @@ interface ToastState {
   toasts: Toast[];
   addToast: (message: string, type: ToastType) => void;
   removeToast: (id: number) => void;
+  deferToasts: () => () => void;
 }
 
 // How long a toast stays visible. Appending an error to an existing error
@@ -27,7 +28,9 @@ let nextId = 1;
 const dismissTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
 export const useToastStore = create<ToastState>((set, get) => {
+  let deferred = false;
   const scheduleDismiss = (id: number) => {
+    if (deferred) return;
     const prev = dismissTimers.get(id);
     if (prev) clearTimeout(prev);
     dismissTimers.set(
@@ -48,6 +51,15 @@ export const useToastStore = create<ToastState>((set, get) => {
 
   return {
     toasts: [],
+    deferToasts: () => {
+      deferred = true;
+      dismissTimers.forEach(timer => clearTimeout(timer));
+      dismissTimers.clear();
+      return () => {
+        deferred = false;
+        get().toasts.forEach(toast => scheduleDismiss(toast.id));
+      };
+    },
     addToast: (message, type) => {
       const msg = String(message);
 

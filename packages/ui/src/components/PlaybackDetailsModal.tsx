@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from './common/DialogSurface';
 import type { StremioMeta, StremioVideo } from '../types/stremio';
 import type { VodPlayInfo } from '../types/media';
 import { useLazyStremioCast, type StremioCastMember } from '../hooks/useLazyStremioCast';
@@ -216,7 +217,7 @@ function VodEpisodesSection({
           const epTitle = typeof ep.title === 'string' && ep.title.trim() ? ep.title : t('episode', { number: ep.episode_num });
 
           return (
-            <div
+            <button type="button"
               key={ep.id}
               className={`playback-details-ep-card ${isCurrent ? 'active' : ''}`}
               onClick={() => {
@@ -271,7 +272,7 @@ function VodEpisodesSection({
                 </div>
                 {plot && <p className="playback-details-ep-plot">{plot}</p>}
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -352,7 +353,7 @@ function StremioEpisodesSection({
           const plot = ep.overview || ep.description;
 
           return (
-            <div
+            <button type="button"
               key={ep.id}
               className={`playback-details-ep-card ${isCurrent ? 'active' : ''}`}
               onClick={() => {
@@ -391,7 +392,7 @@ function StremioEpisodesSection({
                 )}
                 {plot && <p className="playback-details-ep-plot">{plot}</p>}
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -644,7 +645,7 @@ function JellyfinEpisodesSection({
           const plot = ep.overview || null;
 
           return (
-            <div
+            <button type="button"
               key={ep.id}
               className={`playback-details-ep-card ${isCurrent ? 'active' : ''}`}
               onClick={() => {
@@ -703,7 +704,7 @@ function JellyfinEpisodesSection({
                 </div>
                 {plot && <p className="playback-details-ep-plot">{plot}</p>}
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -766,23 +767,12 @@ export function PlaybackDetailsModal({
     }
   }, [open]);
 
-  // Keyboard Escape listener
+  const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (view === 'episodes') {
-          setView('title');
-        } else {
-          onClose();
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [open, view, onClose]);
+    if (!open || !content.current) return;
+    content.current.scrollTop = 0;
+    if (document.activeElement === document.body) content.current.focus();
+  }, [open, view]);
 
   // Derived metadata from StremioMeta or VodPlayInfo
   const title = stremioMeta?.name || vodInfo?.title || t('unknownTitle');
@@ -845,7 +835,8 @@ export function PlaybackDetailsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="playback-details-card">
+      <DialogSurface className="playback-details-card" label={title}
+        onDismiss={() => view === 'episodes' ? setView('title') : onClose()}>
         {/* Background Banner */}
         {backdrop && (
           <div className="playback-details-banner">
@@ -912,7 +903,7 @@ export function PlaybackDetailsModal({
         </header>
 
         {/* Modal Body */}
-        <div className="playback-details-content">
+        <div className="playback-details-content" ref={content} tabIndex={0}>
           {view === 'title' ? (
             <>
               {/* Hero Header */}
@@ -1073,7 +1064,7 @@ export function PlaybackDetailsModal({
                   {recommendations
                     .slice(0, 16)
                     .map((item: RecommendationItem) => (
-                      <div
+                      <button type="button"
                         key={item.id}
                         className="playback-details-rec-card"
                         onClick={() => {
@@ -1104,7 +1095,7 @@ export function PlaybackDetailsModal({
                             {item.year}
                           </div>
                         )}
-                      </div>
+                      </button>
                     ))}
                 </RailWithControls>
               )}
@@ -1137,7 +1128,7 @@ export function PlaybackDetailsModal({
             )
           )}
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 }

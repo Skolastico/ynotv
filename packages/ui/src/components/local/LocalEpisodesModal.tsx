@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, memo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from '../common/DialogSurface';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import type { LocalEntry } from '../../services/local-library/types';
 import { episodeLabel, updateLocalEntries } from '../../services/local-library/local-library';
@@ -144,19 +145,6 @@ export const LocalEpisodesModal = memo(function LocalEpisodesModal({
     [onFixMatch],
   );
 
-  // Close context menu or edit modal on Escape key
-  useEffect(() => {
-    if (!ctxMenu && !editTarget) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (ctxMenu) setCtxMenu(null);
-        else if (editTarget) setEditTarget(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [ctxMenu, editTarget]);
-
   // Auto-close if all episodes have been moved or removed
   useEffect(() => {
     if (episodes.length === 0) {
@@ -171,11 +159,14 @@ export const LocalEpisodesModal = memo(function LocalEpisodesModal({
       : convertFileSrc(posterRaw))
     : null;
 
+  const dialogTitle = head.title;
+
   return (
-    <div className="local-modal-overlay" onClick={onClose}>
-      <div
+    <div className="local-modal-overlay" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <DialogSurface
+        label={dialogTitle}
+        onDismiss={onClose}
         className="local-modal-content local-modal-content--episodes"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="local-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
@@ -187,7 +178,7 @@ export const LocalEpisodesModal = memo(function LocalEpisodesModal({
               />
             )}
             <div>
-              <h3 className="local-modal-title">{head.title}</h3>
+              <h3 className="local-modal-title" title={dialogTitle}>{dialogTitle}</h3>
               <p className="local-modal-subtitle">
                 {episodes.length} {episodes.length === 1 ? t('episode', 'episode') : t('episodes', 'episodes')}
                 {head.year ? ` · ${head.year}` : ''}
@@ -199,7 +190,7 @@ export const LocalEpisodesModal = memo(function LocalEpisodesModal({
             type="button"
             className="local-modal-close"
             onClick={onClose}
-            aria-label={t('close', 'Close')}
+            aria-label={t('common:close', 'Close')}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
@@ -219,28 +210,28 @@ export const LocalEpisodesModal = memo(function LocalEpisodesModal({
             />
           ))}
         </div>
+      </DialogSurface>
 
-        {/* Right-click context menu on an episode item */}
-        {ctxMenu && (
-          <EpisodeContextMenu
-            x={ctxMenu.x}
-            y={ctxMenu.y}
-            entry={ctxMenu.entry}
-            onClose={handleCloseContextMenu}
-            onEdit={(entry) => setEditTarget(entry)}
-            onFixMatch={handleFixMatch}
-          />
-        )}
+      {/* Right-click context menu on an episode item */}
+      {ctxMenu && (
+        <EpisodeContextMenu
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          entry={ctxMenu.entry}
+          onClose={handleCloseContextMenu}
+          onEdit={(entry) => setEditTarget(entry)}
+          onFixMatch={handleFixMatch}
+        />
+      )}
 
-        {/* Edit episode metadata modal */}
-        {editTarget && (
-          <EditEpisodeMetadataModal
-            entry={editTarget}
-            onClose={() => setEditTarget(null)}
-            onSave={handleEditSave}
-          />
-        )}
-      </div>
+      {/* Edit episode metadata modal */}
+      {editTarget && (
+        <EditEpisodeMetadataModal
+          entry={editTarget}
+          onClose={() => setEditTarget(null)}
+          onSave={handleEditSave}
+        />
+      )}
     </div>
   );
 });

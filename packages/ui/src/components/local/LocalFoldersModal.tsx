@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, memo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from '../common/DialogSurface';
 import { invoke } from '@tauri-apps/api/core';
 import type { FolderType, LibraryFolder } from '../../services/local-library/types';
 import {
@@ -45,6 +46,7 @@ export const LocalFoldersModal = memo(function LocalFoldersModal({
   }, [configuredFolders]);
 
   useEffect(() => {
+    if (!isOpen) setConfirmDeleteFolder(null);
     if (isOpen) {
       void checkFolders();
     }
@@ -136,22 +138,24 @@ export const LocalFoldersModal = memo(function LocalFoldersModal({
 
   if (!isOpen) return null;
 
+  const dialogTitle = folderFilter === 'movie'
+    ? t('manageMovieFolders', 'Manage Movie Folders')
+    : folderFilter === 'show'
+    ? t('manageSeriesFolders', 'Manage Series Folders')
+    : t('manageFolders', 'Manage Local Folders');
+
   return (
-    <div className="local-modal-overlay" onClick={onClose}>
-      <div
+    <div className="local-modal-overlay" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <DialogSurface
+        label={dialogTitle}
+        onDismiss={() => confirmDeleteFolder ? setConfirmDeleteFolder(null) : onClose()}
         className="local-modal-content"
         style={{ maxWidth: '640px' }}
-        onClick={(e) => e.stopPropagation()}
-        onMouseLeave={() => setConfirmDeleteFolder(null)}
       >
         <div className="local-modal-header">
           <div>
             <h3 className="local-modal-title">
-              {folderFilter === 'movie'
-                ? t('manageMovieFolders', 'Manage Movie Folders')
-                : folderFilter === 'show'
-                ? t('manageSeriesFolders', 'Manage Series Folders')
-                : t('manageFolders', 'Manage Local Folders')}
+              {dialogTitle}
             </h3>
             <p className="local-modal-subtitle">
               {folderFilter === 'movie'
@@ -161,7 +165,7 @@ export const LocalFoldersModal = memo(function LocalFoldersModal({
                 : t('manageFoldersSubtitle', 'View, rescan, or remove folder sources in your local library.')}
             </p>
           </div>
-          <button type="button" className="local-modal-close" onClick={onClose}>
+          <button type="button" className="local-modal-close" onClick={onClose} aria-label={t('common:close', 'Close')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -171,7 +175,7 @@ export const LocalFoldersModal = memo(function LocalFoldersModal({
 
         <div className="local-modal-body" style={{ gap: '14px' }}>
           {filteredConfiguredFolders.length === 0 ? (
-            <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px 0' }}>
+            <p style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '24px 0' }}>
               {folderFilter === 'movie'
                 ? t('noMovieFoldersAdded', 'No movie folders have been added yet.')
                 : folderFilter === 'show'
@@ -188,6 +192,7 @@ export const LocalFoldersModal = memo(function LocalFoldersModal({
                 return (
                   <div
                     key={folder.path}
+                    className="local-folder-row"
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -199,7 +204,7 @@ export const LocalFoldersModal = memo(function LocalFoldersModal({
                       border: '1px solid var(--surface-border, rgba(255,255,255,0.08))',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 200px' }}>
                       <div style={{ color: 'var(--accent-primary, #00d4ff)', flexShrink: 0 }}>
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                           <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
@@ -220,7 +225,7 @@ export const LocalFoldersModal = memo(function LocalFoldersModal({
                         >
                           {folder.path}
                         </span>
-                        <span style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                        <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
                           <span
                             style={{
                               display: 'inline-block',
@@ -249,7 +254,7 @@ export const LocalFoldersModal = memo(function LocalFoldersModal({
                               borderRadius: '999px',
                               fontSize: '11px',
                               fontWeight: 600,
-                              color: '#f87171',
+                              color: 'var(--status-danger-text)',
                               background: 'rgba(239, 68, 68, 0.15)',
                               border: '1px solid rgba(239, 68, 68, 0.3)',
                               width: 'fit-content',
@@ -262,7 +267,7 @@ export const LocalFoldersModal = memo(function LocalFoldersModal({
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                    <div className="local-folder-actions">
                       {missingFolders.has(folder.path) && (
                         <button
                           type="button"
@@ -307,7 +312,9 @@ export const LocalFoldersModal = memo(function LocalFoldersModal({
                       <button
                         type="button"
                         className={`local-btn ${isConfirming ? 'local-btn--primary' : 'local-btn--secondary'}`}
-                        style={{ height: '30px', padding: '0 10px', fontSize: '12px', ...(isConfirming ? { background: '#ef4444', color: '#ffffff' } : { color: '#ef4444' }) }}
+                        style={{ height: '30px', padding: '0 10px', fontSize: '12px', ...(isConfirming ? { background: '#be2424', color: '#ffffff' } : { color: 'var(--status-danger-text)' }) }}
+                        onBlur={() => setConfirmDeleteFolder(null)}
+                        onMouseLeave={() => setConfirmDeleteFolder(null)}
                         onClick={() => handleRemove(folder.path)}
                         title={isConfirming ? t('confirmRemoveFolder', 'Click again to remove all files in this folder') : t('removeFolder', 'Remove folder')}
                       >
@@ -320,7 +327,7 @@ export const LocalFoldersModal = memo(function LocalFoldersModal({
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginTop: '8px' }}>
+          <div className="local-folder-footer">
             {onRescanAllFolders && filteredConfiguredFolders.length > 1 ? (
               <button
                 type="button"
@@ -338,7 +345,7 @@ export const LocalFoldersModal = memo(function LocalFoldersModal({
                 {t('rescanAll', 'Rescan All')}
               </button>
             ) : <div />}
-            <div style={{ display: 'flex', gap: '10px' }}>
+            <div className="local-folder-actions">
               {folderFilter !== 'show' && (
                 <button
                   type="button"
@@ -370,7 +377,7 @@ export const LocalFoldersModal = memo(function LocalFoldersModal({
             </div>
           </div>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 });

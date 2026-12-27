@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { DialogSurface } from '../common/DialogSurface';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db';
@@ -333,8 +334,8 @@ export const SportsSearchSettingsModal: React.FC<SportsSearchSettingsModalProps>
   if (!isOpen) return null;
 
   return createPortal(
-    <div className="sss-overlay" onClick={onClose}>
-      <div className="sss-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="sss-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <DialogSurface className="sss-modal" label={t('sports:searchSettings')} onDismiss={onClose}>
         {/* Modal Header */}
         <div className="sss-header">
           <div className="sss-header-info">
@@ -412,7 +413,7 @@ export const SportsSearchSettingsModal: React.FC<SportsSearchSettingsModalProps>
         {/* Scope Navigation Tabs */}
         <div className="sss-nav-tabs">
           <button
-            className={`sss-nav-tab ${activeTab === 'sources' ? 'active' : ''}`}
+            className={`sss-nav-tab ${activeTab === 'sources' ? 'active' : ''}`} aria-pressed={activeTab === 'sources'}
             onClick={() => setActiveTab('sources')}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -427,7 +428,7 @@ export const SportsSearchSettingsModal: React.FC<SportsSearchSettingsModalProps>
           </button>
 
           <button
-            className={`sss-nav-tab ${activeTab === 'categories' ? 'active' : ''}`}
+            className={`sss-nav-tab ${activeTab === 'categories' ? 'active' : ''}`} aria-pressed={activeTab === 'categories'}
             onClick={() => setActiveTab('categories')}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -512,12 +513,13 @@ export const SportsSearchSettingsModal: React.FC<SportsSearchSettingsModalProps>
                   <input
                     type="text"
                     className="sss-search-input"
+                    aria-label={t('sports:searchCategories')}
                     placeholder={t('sports:searchCategories', { defaultValue: 'Search categories...' })}
                     value={categorySearch}
                     onChange={(e) => setCategorySearch(e.target.value)}
                   />
                   {categorySearch && (
-                    <button className="sss-search-clear" onClick={() => setCategorySearch('')}>
+                    <button className="sss-search-clear" aria-label={t('common:clearSearch')} onClick={() => setCategorySearch('')}>
                       ✕
                     </button>
                   )}
@@ -609,27 +611,20 @@ export const SportsSearchSettingsModal: React.FC<SportsSearchSettingsModalProps>
                         <div
                           className="sss-source-group-header"
                           onClick={() => handleToggleExpandSource(group.sourceId)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              handleToggleExpandSource(group.sourceId);
-                            }
-                          }}
                         >
                           <div className="sss-source-group-left">
-                            <span className={`sss-source-chevron ${isExpanded ? 'expanded' : ''}`}>
+                            <button type="button" aria-expanded={isExpanded} aria-label={group.sourceName} className={`sss-source-chevron ${isExpanded ? 'expanded' : ''}`}>
                               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                                 <polyline points="9 18 15 12 9 6" />
                               </svg>
-                            </span>
+                            </button>
                             <label
                               className="sss-source-group-checkbox"
                               onClick={(e) => e.stopPropagation()}
                             >
                               <input
                                 type="checkbox"
+                                aria-label={group.sourceName}
                                 checked={isAllGroupSelected}
                                 ref={(el) => {
                                   if (el) el.indeterminate = isSomeGroupSelected;
@@ -705,7 +700,7 @@ export const SportsSearchSettingsModal: React.FC<SportsSearchSettingsModalProps>
             </button>
           </div>
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

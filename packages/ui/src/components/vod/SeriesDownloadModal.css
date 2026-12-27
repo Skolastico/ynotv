@@ -5,7 +5,7 @@
   background: rgba(0, 0, 0, 0.75);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  z-index: 9999;
+  z-index: 10100;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -21,13 +21,16 @@
 .series-download-modal {
   width: 100%;
   max-width: 520px;
+  max-height: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   background: var(--bg-primary, #121526);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 16px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: auto;
   color: #fff;
 }
 
@@ -75,6 +78,8 @@
 }
 
 .series-download-modal__body {
+  overflow: auto;
+  min-height: 52px;
   padding: 20px 24px;
   display: flex;
   flex-direction: column;
@@ -83,6 +88,9 @@
 
 /* Series Summary Card */
 .series-download-modal__summary {
+  flex-shrink: 0;
+  gap: 6px;
+  flex-wrap: wrap;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
@@ -99,7 +107,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 280px;
+  max-width: min(280px, 100%);
 }
 
 .series-download-modal__badge {
@@ -119,11 +127,13 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.65);
   margin-bottom: -6px;
 }
 
 .series-download-modal__option-card {
+  position: relative;
+  scroll-margin-block: 6px;
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -210,7 +220,7 @@
 
 .series-download-modal__preview-label {
   font-size: 0.75rem;
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.72);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   font-weight: 500;
@@ -254,7 +264,7 @@
 .series-download-modal__btn-confirm {
   padding: 9px 20px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #00d4ff, #0072ff);
+  background: linear-gradient(135deg, #006da0, #0047af);
   border: none;
   color: #fff;
   font-size: 0.9rem;
@@ -277,3 +287,47 @@
   width: 16px;
   height: 16px;
 }
+
+.series-download-modal__option-card input[type=radio] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.series-download-modal__option-card:focus-within {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.series-download-modal__footer { flex-wrap: wrap; }
+.series-download-modal__option-text { min-width: 0; }
+
+@media (max-width: 640px), (max-height: 520px) {
+  .series-download-modal-overlay { padding: 8px; }
+  .series-download-modal__header, .series-download-modal__footer { padding: 8px 12px; }
+  .series-download-modal__title { font-size: 1rem; }
+  .series-download-modal__body { padding: 8px 12px; gap: 10px; }
+  .series-download-modal__option-card { padding: 10px; }
+}
+
+[data-theme="light"] .series-download-modal :is(.series-download-modal__title,
+ .series-download-modal__close, .series-download-modal__series-name, .series-download-modal__option-title,
+ .series-download-modal__option-desc, .series-download-modal__options-label, .series-download-modal__btn-cancel,
+ .series-download-modal__preview-label) { color: var(--text-primary); }
+
+[data-theme="light"] .series-download-modal :is(.series-download-modal__summary, .series-download-modal__btn-cancel,
+ .series-download-modal__preview, .series-download-modal__option-card:not(.active)) {
+  background: var(--lt-bg-surface, #fff);
+  border: var(--lt-bd, 1px solid #cbd5e1);
+}
+
+[data-theme="light"] .series-download-modal :is(.series-download-modal__badge, .series-download-modal__preview-path,
+ .series-download-modal__title svg) { color: #054988; }
+[data-theme="light"] .series-download-modal__radio-outer { border-color: var(--text-secondary); }
+[data-theme="light"] .series-download-modal__option-card.active .series-download-modal__radio-outer,
+[data-theme="light"] .series-download-modal__option-card.active { border-color: var(--accent-primary); }
+[data-theme="light"] .series-download-modal__radio-inner { background: var(--accent-primary); }

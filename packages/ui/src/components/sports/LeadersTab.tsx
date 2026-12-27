@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SportsTeam } from '@ynotv/core';
 import {
@@ -31,26 +31,25 @@ export function LeadersTab({ onSearchChannels, onPlayChannel }: LeadersTabProps)
   const [selectedTeam, setSelectedTeam] = useState<SportsTeam | null>(null);
   const [selectedAthleteId, setSelectedAthleteId] = useState<string | null>(null);
 
-  const loadLeaders = useCallback(async () => {
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let active = true;
     setLoading(true);
     setError(null);
-    try {
-      const data = await getLeagueLeaders(selectedLeague);
-      setLeaders(data);
-      if (data.length > 0) {
-        setSelectedCategory(data[0].name);
-      }
-    } catch (err) {
-      console.error('[LeadersTab] Failed to load:', err);
-      setError(t('failedLoadLeaders'));
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedLeague]);
-
-  useEffect(() => {
-    loadLeaders();
-  }, [loadLeaders]);
+    getLeagueLeaders(selectedLeague)
+      .then(data => {
+        if (!active) return;
+        setLeaders(data);
+        setSelectedCategory(data[0]?.name ?? null);
+      })
+      .catch(err => {
+        if (!active) return;
+        console.error('[LeadersTab] Failed to load:', err);
+        setError(t('failedLoadLeaders'));
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [selectedLeague, revision, t]);
 
   if (selectedTeam) {
     return (
@@ -64,42 +63,6 @@ export function LeadersTab({ onSearchChannels, onPlayChannel }: LeadersTabProps)
     );
   }
 
-  if (loading && leaders.length === 0) {
-    return (
-      <div className="sports-tab-content">
-        <div className="leaders-header">
-          <h2>{t('statLeaders')}</h2>
-          <div className="leaders-league-tabs">
-            {LEADERS_LEAGUES.map(league => (
-              <button
-                key={league.id}
-                className={`leaders-league-tab ${selectedLeague === league.id ? 'active' : ''}`}
-                onClick={() => setSelectedLeague(league.id)}
-              >
-                {league.name}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="leaders-loading-grid">
-          {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="skeleton skeleton-shimmer" style={{ height: 300, borderRadius: 12 }} />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="sports-tab-content">
-        <div className="sports-error">
-          <p>{error}</p>
-          <button className="sports-btn" onClick={loadLeaders}>{t('retry')}</button>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="sports-tab-content">
@@ -110,6 +73,7 @@ export function LeadersTab({ onSearchChannels, onPlayChannel }: LeadersTabProps)
             <button
               key={league.id}
               className={`leaders-league-tab ${selectedLeague === league.id ? 'active' : ''}`}
+              aria-pressed={selectedLeague === league.id}
               onClick={() => setSelectedLeague(league.id)}
             >
               {league.name}
@@ -118,7 +82,18 @@ export function LeadersTab({ onSearchChannels, onPlayChannel }: LeadersTabProps)
         </div>
       </div>
 
-      {leaders.length === 0 ? (
+      {loading ? (
+        <div className="leaders-loading-grid" aria-busy="true">
+          {Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="skeleton skeleton-shimmer" style={{ height: 300, borderRadius: 12 }} />
+          ))}
+        </div>
+      ) : error ? (
+        <div className="sports-error" role="alert">
+          <p>{error}</p>
+          <button className="sports-btn" onClick={() => setRevision(value => value + 1)}>{t('retry')}</button>
+        </div>
+      ) : leaders.length === 0 ? (
         <div className="sports-empty">
           <h3>{t('noLeadersAvailable')}</h3>
           <p>{t('statLeadersUnavailable')}</p>
@@ -130,6 +105,7 @@ export function LeadersTab({ onSearchChannels, onPlayChannel }: LeadersTabProps)
               <button
                 key={category.name}
                 className={`leaders-category-btn ${selectedCategory === category.name ? 'active' : ''}`}
+                aria-pressed={selectedCategory === category.name}
                 onClick={() => setSelectedCategory(category.name)}
               >
                 {category.shortDisplayName || category.displayName}

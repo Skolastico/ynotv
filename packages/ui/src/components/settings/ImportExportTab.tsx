@@ -247,6 +247,7 @@ export function ImportExportTab() {
                             {i18n.t('settings:exportImport.autoBackup.intervalLabel')}
                         </label>
                         <select
+                            aria-label={i18n.t('settings:exportImport.autoBackup.intervalLabel')}
                             value={autoBackupIntervalHours}
                             onChange={(e) => handleAutoBackupIntervalChange(parseInt(e.target.value, 10))}
                             style={{
@@ -271,6 +272,7 @@ export function ImportExportTab() {
                             {i18n.t('settings:exportImport.autoBackup.maxBackupsLabel')}
                         </label>
                         <select
+                            aria-label={i18n.t('settings:exportImport.autoBackup.maxBackupsLabel')}
                             value={autoBackupMaxBackups}
                             onChange={(e) => handleAutoBackupMaxBackupsChange(parseInt(e.target.value, 10))}
                             style={{

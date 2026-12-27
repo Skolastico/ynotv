@@ -1,4 +1,5 @@
 import React from 'react';
+import i18n from '../i18n';
 import './OnScreenKeyboard.css';
 
 interface OnScreenKeyboardProps {
@@ -29,14 +30,20 @@ export const OnScreenKeyboard: React.FC<OnScreenKeyboardProps> = ({
   onDone,
   onCancel,
 }) => {
+  const display = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (display.current) display.current.scrollLeft = display.current.scrollWidth;
+  }, [value]);
+
   return (
     <div className="osk">
-      <div className="osk-display" title={value}>{value || '\u00A0'}</div>
+      <div className="osk-display" ref={display} role="status" title={value}>{value || '\u00A0'}</div>
       {LETTER_ROWS.map((row, rowIndex) => (
         <div className="osk-row" key={rowIndex}>
           {row.map((char) => (
             <button
               key={char}
+              data-dialog-initial-focus={char === '1' ? '' : undefined}
               type="button"
               className="osk-key"
               onClick={() => onKeyPress(char.toLowerCase())}
@@ -48,21 +55,21 @@ export const OnScreenKeyboard: React.FC<OnScreenKeyboardProps> = ({
       ))}
       <div className="osk-row">
         <button type="button" className="osk-key osk-key-wide" onClick={onClear}>
-          Clear
+          {i18n.t('epg:clear')}
         </button>
         <button type="button" className="osk-key osk-key-space" onClick={() => onKeyPress(' ')}>
           Space
         </button>
-        <button type="button" className="osk-key osk-key-wide" onClick={onBackspace} title="Backspace">
+        <button type="button" className="osk-key osk-key-wide" onClick={onBackspace} aria-label="Backspace" title="Backspace">
           ⌫
         </button>
       </div>
       <div className="osk-row osk-row-actions">
         <button type="button" className="osk-key osk-key-action osk-key-cancel" onClick={onCancel}>
-          Cancel
+          {i18n.t('common:cancel')}
         </button>
         <button type="button" className="osk-key osk-key-action osk-key-done" onClick={onDone}>
-          Done
+          {i18n.t('common:done')}
         </button>
       </div>
     </div>

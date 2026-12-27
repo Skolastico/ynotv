@@ -15,24 +15,33 @@
 .layout-picker-dropdown {
     position: absolute;
     top: calc(100% + 8px);
-    left: 0;
+    right: 0;
     background: rgba(16, 16, 20, 0.98);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 10px;
     padding: 6px;
-    width: 230px;
+    box-sizing: border-box;
+    width: min(250px, 100vw / var(--app-zoom, 1) - 16px);
+    max-height: calc(100vh / var(--app-zoom, 1) - 50px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    -webkit-app-region: no-drag;
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.7);
     z-index: 2000;
     animation: lpDropIn 0.12s ease-out;
 }
 
-.layout-picker-dropdown.shifted-left {
-    position: fixed;
-    top: 48px;
-    left: 16px;
-    right: auto;
+@container title-window (width < 560px) {
+    .layout-picker {
+        position: static;
+    }
+
+    .layout-picker-dropdown {
+        right: 8px;
+    }
 }
 
 @keyframes lpDropIn {
@@ -53,7 +62,7 @@
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: rgba(255, 255, 255, 0.3);
+    color: rgba(255, 255, 255, 0.7);
     border-bottom: 1px solid rgba(255, 255, 255, 0.07);
     margin-bottom: 4px;
 }
@@ -61,6 +70,7 @@
 /* ── Viewer Engine row ─────────────────────── */
 
 .lp-engine-row {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -70,7 +80,7 @@
 
 .lp-engine-label {
     font-size: 11px;
-    color: rgba(255, 255, 255, 0.5);
+    color: rgba(255, 255, 255, 0.72);
     white-space: nowrap;
 }
 
@@ -91,7 +101,7 @@
     letter-spacing: 0.06em;
     cursor: pointer;
     background: transparent;
-    color: rgba(255, 255, 255, 0.45);
+    color: rgba(255, 255, 255, 0.75);
     transition: background 0.15s, color 0.15s;
     font-family: inherit;
 }
@@ -164,7 +174,8 @@
 
 .layout-picker-option-desc {
     font-size: 11px;
-    color: rgba(255, 255, 255, 0.35);
+    line-height: 1.35;
+    color: rgba(255, 255, 255, 0.68);
 }
 
 .layout-picker-check {

@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
+import { MatchBell } from './MatchAlerts';
+import { DialogSurface } from '../common/DialogSurface';
 import { createPortal } from 'react-dom';
 import type { SportsEvent } from '@ynotv/core';
 import {
@@ -27,9 +29,23 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
   useTranslation();
   const [summary, setSummary] = useState<GameSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const [rugbyTab, setRugbyTab] = useState<'timeline' | 'lineups' | 'info'>('timeline');
   const [activeTab, setActiveTab] = useState<TabId>('stats');
   const [playerTeamTab, setPlayerTeamTab] = useState<'away' | 'home'>('away');
   const contentRef = useRef<HTMLDivElement>(null);
+
+  const selectTab = (next: TabId) => {
+    setActiveTab(next);
+    const content = contentRef.current;
+    if (!content) return;
+    content.scrollTop = 0;
+    // In short windows the entire dialog scrolls, including its tab strip.
+    const modal = content.parentElement;
+    if (modal && modal.scrollHeight > modal.clientHeight) {
+      modal.querySelector('.game-detail-tabs')?.scrollIntoView({ block: 'start' });
+    }
+  };
 
   const handleSelectPlayerTeam = (team: 'away' | 'home') => {
     setPlayerTeamTab(team);
@@ -48,20 +64,23 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
   const isRugby = event.league.sport === 'rugby';
 
   useEffect(() => {
+    let active = true;
     const loadDetails = async () => {
+      setSummary(null);
       setLoading(true);
       try {
         const summaryData = await getGameSummary(event.id, event.league.id);
-        setSummary(summaryData);
+        if (active) setSummary(summaryData);
       } catch (err) {
         console.error('[GameDetail] Failed to load:', err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
-    loadDetails();
-  }, [event.id, event.league.id]);
+    void loadDetails();
+    return () => { active = false; };
+  }, [event.id, event.league.id, attempt]);
 
   const handleOverlayClick = (e: React.MouseEvent) => {
     if (e.target === e.currentTarget) {
@@ -69,14 +88,17 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      onClose();
-    }
-  };
+  const unavailable = (message: string) => (
+    <div className="game-detail-no-data" role="status">
+      <span>{message}</span>
+      <button type="button" className="game-detail-channel-btn" onClick={() => setAttempt(n => n + 1)}>
+        {i18n.t('common:retry')}
+      </button>
+    </div>
+  );
 
   const renderStatsTab = () => {
-    if (!summary) return null;
+    if (!summary) return unavailable(i18n.t('sports:teamStatsUnavailable'));
 
     const homeStats = summary.homeTeam.statistics || [];
     const awayStats = summary.awayTeam.statistics || [];
@@ -187,7 +209,7 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
   };
 
   const renderPlayersTab = () => {
-    if (!summary) return null;
+    if (!summary) return unavailable(i18n.t('sports:playerStatsUnavailable'));
 
     const homePlayerStats = summary.homeTeam.playerStats || [];
     const awayPlayerStats = summary.awayTeam.playerStats || [];
@@ -272,7 +294,7 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
   };
 
   const renderScoringTab = () => {
-    if (!summary) return null;
+    if (!summary) return unavailable(i18n.t('sports:noScoringPlays'));
 
     const scoringPlays = summary.scoringPlays || [];
 
@@ -332,23 +354,26 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
   };
 
   const renderInfoTab = () => {
-    if (!summary) return null;
+    const venue = summary?.venue || (event.venue ? { name: event.venue, city: undefined } : null);
+    if (!venue && !summary?.attendance && !summary?.officials?.length && !summary?.broadcasts?.length && !event.channels.length) {
+      return unavailable(i18n.t('sports:matchEventsUnavailable'));
+    }
 
     return (
       <div className="game-detail-info">
-        {summary.venue && (
+        {venue && (
           <div className="game-detail-info-section">
             <h4>{i18n.t('sports:venue')}</h4>
             <div className="game-detail-info-content">
-              <span className="game-detail-info-venue-name">{summary.venue.name}</span>
-              {summary.venue.city && (
-                <span className="game-detail-info-venue-city">{summary.venue.city}</span>
+              <span className="game-detail-info-venue-name">{venue.name}</span>
+              {venue.city && (
+                <span className="game-detail-info-venue-city">{venue.city}</span>
               )}
             </div>
           </div>
         )}
 
-        {summary.attendance && (
+        {!!summary?.attendance && (
           <div className="game-detail-info-section">
             <h4>{i18n.t('sports:attendance')}</h4>
             <span className="game-detail-info-attendance">
@@ -357,7 +382,7 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
           </div>
         )}
 
-        {summary.officials && summary.officials.length > 0 && (
+        {summary?.officials && summary.officials.length > 0 && (
           <div className="game-detail-info-section">
             <h4>{i18n.t('sports:officials')}</h4>
             <div className="game-detail-info-officials">
@@ -368,7 +393,7 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
           </div>
         )}
 
-        {summary.broadcasts && summary.broadcasts.length > 0 && (
+        {summary?.broadcasts && summary.broadcasts.length > 0 && (
           <div className="game-detail-info-section">
             <h4>{i18n.t('sports:broadcast')}</h4>
             <div className="game-detail-info-broadcasts">
@@ -401,7 +426,6 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
   };
 
   const renderRugbyDetail = () => {
-    const [rugbyTab, setRugbyTab] = useState<'timeline' | 'lineups' | 'info'>('timeline');
     const matchEvents = summary?.matchEvents || [];
 
     const getEventIcon = (type: string) => {
@@ -519,14 +543,15 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
     };
 
     const renderRugbyInfo = () => {
+      const venue = summary?.venue || (event.venue ? { name: event.venue, city: undefined } : null);
       return (
         <div className="game-detail-info">
-          {summary?.venue && (
+          {venue && (
             <div className="game-detail-info-section">
               <h4>{i18n.t('sports:venue')}</h4>
               <div className="game-detail-info-content">
-                <span className="game-detail-info-venue-name">{summary.venue.name}</span>
-                {summary.venue.city && <span className="game-detail-info-venue-city">{summary.venue.city}</span>}
+                <span className="game-detail-info-venue-name">{venue.name}</span>
+                {venue.city && <span className="game-detail-info-venue-city">{venue.city}</span>}
               </div>
             </div>
           )}
@@ -562,15 +587,16 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
     };
 
     return (
-      <div className={`game-detail-overlay${variant === 'glass' ? ' glass' : ''}`} onClick={handleOverlayClick} onKeyDown={handleKeyDown}>
-        <div className={`game-detail-modal rugby-detail-modal${variant === 'glass' ? ' glass' : ''}`}>
+      <div className={`game-detail-overlay${variant === 'glass' ? ' glass' : ''}`} onClick={handleOverlayClick}>
+        <DialogSurface label={event.league.name} onDismiss={onClose} className={`game-detail-modal rugby-detail-modal${variant === 'glass' ? ' glass' : ''}`}>
           {/* Header */}
           <div className="game-detail-header">
             <div className="game-detail-header-info">
               <span className="game-detail-sport">{event.league.sport.toUpperCase()}</span>
               <span className="game-detail-league">{event.league.name}</span>
             </div>
-            <button className="game-detail-close" onClick={onClose}>
+            <MatchBell event={event} />
+            <button className="game-detail-close" onClick={onClose} aria-label={i18n.t('common:close')}>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="18" y1="6" x2="6" y2="18" />
                 <line x1="6" y1="6" x2="18" y2="18" />
@@ -613,20 +639,20 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
 
           {/* Tabs */}
           <div className="game-detail-tabs">
-            <button className={`game-detail-tab ${rugbyTab === 'timeline' ? 'active' : ''}`} onClick={() => setRugbyTab('timeline')}>
+            <button className={`game-detail-tab ${rugbyTab === 'timeline' ? 'active' : ''}`} aria-pressed={rugbyTab === 'timeline'} onClick={() => setRugbyTab('timeline')}>
               Timeline
             </button>
-            <button className={`game-detail-tab ${rugbyTab === 'lineups' ? 'active' : ''}`} onClick={() => setRugbyTab('lineups')}>
+            <button className={`game-detail-tab ${rugbyTab === 'lineups' ? 'active' : ''}`} aria-pressed={rugbyTab === 'lineups'} onClick={() => setRugbyTab('lineups')}>
               Lineups
             </button>
-            <button className={`game-detail-tab ${rugbyTab === 'info' ? 'active' : ''}`} onClick={() => setRugbyTab('info')}>
+            <button className={`game-detail-tab ${rugbyTab === 'info' ? 'active' : ''}`} aria-pressed={rugbyTab === 'info'} onClick={() => setRugbyTab('info')}>
               Info
             </button>
           </div>
 
           <div className="game-detail-content">
             {loading ? (
-              <div className="game-detail-loading"><div className="game-detail-spinner" /></div>
+              <div className="game-detail-loading" role="status" aria-label={i18n.t('sports:loadingInfo')}><div className="game-detail-spinner" /></div>
             ) : rugbyTab === 'timeline' ? (
               renderTimeline()
             ) : rugbyTab === 'lineups' ? (
@@ -635,7 +661,7 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
               renderRugbyInfo()
             )}
           </div>
-        </div>
+        </DialogSurface>
       </div>
     );
   };
@@ -644,15 +670,16 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
     const mainEvent = event.matches?.[event.matches.length - 1];
 
     return (
-      <div className={`game-detail-overlay${variant === 'glass' ? ' glass' : ''}`} onClick={handleOverlayClick} onKeyDown={handleKeyDown}>
-        <div className={`game-detail-modal ufc-detail-modal${variant === 'glass' ? ' glass' : ''}`}>
+      <div className={`game-detail-overlay${variant === 'glass' ? ' glass' : ''}`} onClick={handleOverlayClick}>
+        <DialogSurface label={event.league.name} onDismiss={onClose} className={`game-detail-modal ufc-detail-modal${variant === 'glass' ? ' glass' : ''}`}>
           {/* Header */}
           <div className="game-detail-header">
             <div className="game-detail-header-info">
               <span className="game-detail-sport">{event.league.sport.toUpperCase()}</span>
               <span className="game-detail-league">{event.league.name}</span>
             </div>
-            <button className="game-detail-close" onClick={onClose}>
+            <MatchBell event={event} />
+            <button className="game-detail-close" onClick={onClose} aria-label={i18n.t('common:close')}>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="18" y1="6" x2="6" y2="18" />
                 <line x1="6" y1="6" x2="18" y2="18" />
@@ -759,7 +786,7 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
               </div>
             </div>
           )}
-        </div>
+        </DialogSurface>
       </div>
     );
   };
@@ -769,15 +796,16 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
     const hasResults = results.length > 0;
 
     return (
-      <div className={`game-detail-overlay${variant === 'glass' ? ' glass' : ''}`} onClick={handleOverlayClick} onKeyDown={handleKeyDown}>
-        <div className={`game-detail-modal racing-detail-modal${variant === 'glass' ? ' glass' : ''}`}>
+      <div className={`game-detail-overlay${variant === 'glass' ? ' glass' : ''}`} onClick={handleOverlayClick}>
+        <DialogSurface label={event.league.name} onDismiss={onClose} className={`game-detail-modal racing-detail-modal${variant === 'glass' ? ' glass' : ''}`}>
           {/* Header */}
           <div className="game-detail-header">
             <div className="game-detail-header-info">
               <span className="game-detail-sport">{event.league.sport.toUpperCase()}</span>
               <span className="game-detail-league">{event.league.name}</span>
             </div>
-            <button className="game-detail-close" onClick={onClose}>
+            <MatchBell event={event} />
+            <button className="game-detail-close" onClick={onClose} aria-label={i18n.t('common:close')}>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="18" y1="6" x2="6" y2="18" />
                 <line x1="6" y1="6" x2="18" y2="18" />
@@ -877,7 +905,7 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
               </div>
             </div>
           )}
-        </div>
+        </DialogSurface>
       </div>
     );
   };
@@ -888,15 +916,16 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
     const roundCount = leaderboard[0]?.roundScores?.length || 0;
 
     return (
-      <div className={`game-detail-overlay${variant === 'glass' ? ' glass' : ''}`} onClick={handleOverlayClick} onKeyDown={handleKeyDown}>
-        <div className={`game-detail-modal golf-detail-modal${variant === 'glass' ? ' glass' : ''}`}>
+      <div className={`game-detail-overlay${variant === 'glass' ? ' glass' : ''}`} onClick={handleOverlayClick}>
+        <DialogSurface label={event.league.name} onDismiss={onClose} className={`game-detail-modal golf-detail-modal${variant === 'glass' ? ' glass' : ''}`}>
           {/* Header */}
           <div className="game-detail-header">
             <div className="game-detail-header-info">
               <span className="game-detail-sport">{event.league.sport.toUpperCase()}</span>
               <span className="game-detail-league">{event.league.name}</span>
             </div>
-            <button className="game-detail-close" onClick={onClose}>
+            <MatchBell event={event} />
+            <button className="game-detail-close" onClick={onClose} aria-label={i18n.t('common:close')}>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="18" y1="6" x2="6" y2="18" />
                 <line x1="6" y1="6" x2="18" y2="18" />
@@ -978,7 +1007,7 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
               </div>
             </div>
           )}
-        </div>
+        </DialogSurface>
       </div>
     );
   };
@@ -1008,15 +1037,16 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
     }, {} as Record<string, typeof matches>);
 
     return (
-      <div className={`game-detail-overlay${variant === 'glass' ? ' glass' : ''}`} onClick={handleOverlayClick} onKeyDown={handleKeyDown}>
-        <div className={`game-detail-modal tennis-detail-modal${variant === 'glass' ? ' glass' : ''}`}>
+      <div className={`game-detail-overlay${variant === 'glass' ? ' glass' : ''}`} onClick={handleOverlayClick}>
+        <DialogSurface label={event.league.name} onDismiss={onClose} className={`game-detail-modal tennis-detail-modal${variant === 'glass' ? ' glass' : ''}`}>
           {/* Header */}
           <div className="game-detail-header">
             <div className="game-detail-header-info">
               <span className="game-detail-sport">{event.league.sport.toUpperCase()}</span>
               <span className="game-detail-league">{event.league.name}</span>
             </div>
-            <button className="game-detail-close" onClick={onClose}>
+            <MatchBell event={event} />
+            <button className="game-detail-close" onClick={onClose} aria-label={i18n.t('common:close')}>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="18" y1="6" x2="6" y2="18" />
                 <line x1="6" y1="6" x2="18" y2="18" />
@@ -1109,7 +1139,7 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
               </div>
             </div>
           )}
-        </div>
+        </DialogSurface>
       </div>
     );
   };
@@ -1123,14 +1153,15 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
   }
 
   return createPortal(
-    <div className={`game-detail-overlay${variant === 'glass' ? ' glass' : ''}`} onClick={handleOverlayClick} onKeyDown={handleKeyDown}>
-      <div className={`game-detail-modal${variant === 'glass' ? ' glass' : ''}`}>
+    <div className={`game-detail-overlay${variant === 'glass' ? ' glass' : ''}`} onClick={handleOverlayClick}>
+      <DialogSurface label={event.league.name} onDismiss={onClose} className={`game-detail-modal${variant === 'glass' ? ' glass' : ''}`}>
         <div className="game-detail-header">
           <div className="game-detail-header-info">
             <span className="game-detail-sport">{event.league.sport.toUpperCase()}</span>
             <span className="game-detail-league">{event.league.name}</span>
           </div>
-          <button className="game-detail-close" onClick={onClose}>
+          <MatchBell event={event} />
+          <button className="game-detail-close" onClick={onClose} aria-label={i18n.t('common:close')}>
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -1201,26 +1232,26 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
 
         <div className="game-detail-tabs">
           <button
-            className={`game-detail-tab ${activeTab === 'stats' ? 'active' : ''}`}
-            onClick={() => { setActiveTab('stats'); contentRef.current?.scrollTo({ top: 0, behavior: 'auto' }); }}
+            className={`game-detail-tab ${activeTab === 'stats' ? 'active' : ''}`} aria-pressed={activeTab === 'stats'}
+            onClick={() => selectTab('stats')}
           >
             Team Stats
           </button>
           <button
-            className={`game-detail-tab ${activeTab === 'players' ? 'active' : ''}`}
-            onClick={() => { setActiveTab('players'); contentRef.current?.scrollTo({ top: 0, behavior: 'auto' }); }}
+            className={`game-detail-tab ${activeTab === 'players' ? 'active' : ''}`} aria-pressed={activeTab === 'players'}
+            onClick={() => selectTab('players')}
           >
             Players
           </button>
           <button
-            className={`game-detail-tab ${activeTab === 'scoring' ? 'active' : ''}`}
-            onClick={() => { setActiveTab('scoring'); contentRef.current?.scrollTo({ top: 0, behavior: 'auto' }); }}
+            className={`game-detail-tab ${activeTab === 'scoring' ? 'active' : ''}`} aria-pressed={activeTab === 'scoring'}
+            onClick={() => selectTab('scoring')}
           >
             Scoring Plays
           </button>
           <button
-            className={`game-detail-tab ${activeTab === 'info' ? 'active' : ''}`}
-            onClick={() => { setActiveTab('info'); contentRef.current?.scrollTo({ top: 0, behavior: 'auto' }); }}
+            className={`game-detail-tab ${activeTab === 'info' ? 'active' : ''}`} aria-pressed={activeTab === 'info'}
+            onClick={() => selectTab('info')}
           >
             Game Info
           </button>
@@ -1230,7 +1261,7 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
 
         <div className="game-detail-content" ref={contentRef}>
           {loading ? (
-            <div className="game-detail-loading">
+            <div className="game-detail-loading" role="status" aria-label={i18n.t('sports:loadingInfo')}>
               <div className="game-detail-spinner" />
             </div>
           ) : activeTab === 'stats' ? (
@@ -1243,7 +1274,7 @@ export function GameDetail({ event, onClose, onChannelClick, onPlayChannel, vari
             renderInfoTab()
           )}
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

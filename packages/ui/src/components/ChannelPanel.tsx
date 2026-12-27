@@ -1,14 +1,17 @@
-import { useState, useEffect, useMemo, useRef, useCallback, memo } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, memo } from 'react';
+import { useCompactWindow } from '../hooks/useCompactWindow';
 import { invoke } from '@tauri-apps/api/core';
 import { useSourceVersion } from '../contexts/SourceVersionContext';
 import { VirtualList, type VirtualListHandle } from './common/VirtualList';
-import { useChannels, useCategories, useAllPrograms, useProgramsInRange, useChannelCount, parseCategoryIds } from '../hooks/useChannels';
+import { useChannels, useCategories, useAllPrograms, useProgramsInRange, useChannelCount, parseCategoryIds, readSources, useCategoryNameMap } from '../hooks/useChannels';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useLiveQuery } from '../hooks/useSqliteLiveQuery';
 import { useTimeGrid } from '../hooks/useTimeGrid';
 import { useVirtuosoListHeight } from '../hooks/useVirtuosoListHeight';
 import { useGuideRowHeight } from '../hooks/useGuideRowHeight';
-import { useActiveRecordings } from '../hooks/useActiveRecordings';
+import type { RecordingInfo } from '../hooks/useActiveRecordings';
+import { groupPrograms, readWatchlistDetails } from '../db/guideData';
+import { useFavoriteOverridesStore } from '../stores/favoriteOverridesStore';
 import { ChannelRow } from './ChannelRow';
 import { ProgramContextMenu } from './ProgramContextMenu';
 import { SearchResultRow } from './SearchResultRow';
@@ -112,7 +115,7 @@ interface ChannelRowData {
   onPlayCatchup?: (channel: StoredChannel, programTitle: string, startTimeMs: number, durationMinutes: number, programDesc?: string) => void;
   handleFavoriteToggle: () => void;
   categoryId: string | null;
-  activeRecordings: import('../hooks/useActiveRecordings').RecordingInfo[];
+  activeRecordings: RecordingInfo[];
   currentLayout?: string;
   onSendToSlot?: (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName?: string | null) => void;
   onPlayInPopout?: (channel: StoredChannel) => void;
@@ -235,8 +238,7 @@ interface SearchProgramRowData {
   pixelsPerHour: number;
   visibleHours: number;
   handleSearchChannelClick: (channel: StoredChannel) => void;
-  refreshSearchResults: () => void;
-  activeRecordings: import('../hooks/useActiveRecordings').RecordingInfo[];
+  activeRecordings: RecordingInfo[];
   currentLayout?: string;
   onSendToSlot?: (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName?: string | null) => void;
   onPlayInPopout?: (channel: StoredChannel) => void;
@@ -269,7 +271,6 @@ const SearchResultRowVirtuoso = memo(function SearchResultRowVirtuoso({
       pixelsPerHour={data.pixelsPerHour}
       visibleHours={data.visibleHours}
       onPlay={handlePlay}
-      onFavoriteToggle={data.refreshSearchResults}
       activeRecordings={data.activeRecordings}
       currentLayout={data.currentLayout}
       onSendToSlot={data.onSendToSlot}
@@ -323,6 +324,7 @@ const CHANNEL_LIST_OVERS = 5;
 const ALL_CHANNELS_SOFT_CAP = 10000;
 
 interface ChannelPanelProps {
+  activeRecordings: RecordingInfo[];
   categoryId: string | null;
   visible: boolean;
   categoryStripOpen: boolean;
@@ -434,6 +436,7 @@ interface ChannelPanelProps {
 }
 
 export function ChannelPanel({
+  activeRecordings,
   categoryId,
   visible,
   categoryStripOpen,
@@ -443,7 +446,7 @@ export function ChannelPanel({
   error,
   isSearchMode,
   searchQuery,
-  searchChannels,
+  searchChannels: channelMatches,
   searchPrograms,
   searchScope = 'both',
   isWatchlistMode,
@@ -517,8 +520,10 @@ export function ChannelPanel({
   onSetAudioVisualizerMode,
 }: ChannelPanelProps) {
   const { t } = useTranslation();
-  const epgView = useEpgView();
-  const epgThreeColumn = useEpgThreeColumn();
+  const compactWindow = useCompactWindow();
+  const preferredView = useEpgView();
+  const epgView = compactWindow ? 'traditional' : preferredView;
+  const epgThreeColumn = useEpgThreeColumn() && !compactWindow;
   const epgThreeColumnRowLayout = useEpgThreeColumnRowLayout();
   const isThreeColumnRow = isThreeColumnRowActive(epgThreeColumn, epgThreeColumnRowLayout);
   // The preview pane is sized by *height* (dragged via the bottom-center
@@ -580,7 +585,28 @@ export function ChannelPanel({
 
   // Resolution filter (Settings -> LiveTV -> Resolution filter)
   const [resolutionFilter, setResolutionFilter] = useState<QualityFilter>('all');
-  const [showResolutionMenu, setShowResolutionMenu] = useState(false);
+  const [filterMenu, setFilterMenu] = useState<'resolution' | 'alphabet' | null>(null);
+  const showResolutionMenu = filterMenu === 'resolution';
+  const showAlphabetMenu = filterMenu === 'alphabet';
+
+  function filterMenuEvents(menu: 'resolution' | 'alphabet') {
+    return {
+      onMouseEnter: () => setFilterMenu(menu),
+      onMouseLeave: (event: React.MouseEvent<HTMLDivElement>) => {
+        if (!event.currentTarget.querySelector(':focus-visible')) setFilterMenu(null);
+      },
+      onBlur: (event: React.FocusEvent<HTMLDivElement>) => {
+        if (!event.currentTarget.contains(event.relatedTarget) && filterMenu === menu) setFilterMenu(null);
+      },
+      onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
+        if (event.key !== 'Escape' || filterMenu !== menu) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.querySelector('button')?.focus();
+        setFilterMenu(null);
+      },
+    };
+  }
   const [resolutionMetaMap, setResolutionMetaMap] = useState<Map<string, string> | null>(null);
 
   // Catch-up only filter (Settings -> Navigation -> EPG)
@@ -638,8 +664,6 @@ export function ChannelPanel({
   }, [channels, channelSearchQuery, resolutionFilter, resolutionMetaMap, catchupOnly]);
 
   // Alphabet A-Z Quick Jumper (for Alphabetical Sort Order)
-  const [showAlphabetMenu, setShowAlphabetMenu] = useState(false);
-
   const availableAlphabetLetters = useMemo(() => {
     if (channelSortOrder !== 'alphabetical') return new Set<string>();
     const set = new Set<string>();
@@ -664,7 +688,8 @@ export function ChannelPanel({
 
   const categories = useCategories();
   const [currentTime, setCurrentTime] = useState(new Date());
-  const [availableWidth, setAvailableWidth] = useState(800);
+  const [gridWidth, setGridWidth] = useState(1064);
+  const [panelWidth, setPanelWidth] = useState(1064);
 
   // Intent vs paint contract:
   // - localStorage holds the user's *preferred* width percentage (the intent).
@@ -727,26 +752,19 @@ export function ChannelPanel({
   // Channel column width state
   const [channelColumnWidth, setChannelColumnWidth] = useState(() => {
     const saved = localStorage.getItem('epgChannelColumnWidth');
-    return saved ? parseInt(saved) : DEFAULT_CHANNEL_COLUMN_WIDTH;
+    return Math.max(180, Math.min(500, Number.parseInt(saved ?? '', 10) || DEFAULT_CHANNEL_COLUMN_WIDTH));
   });
-  const channelColumnWidthRef = useRef(channelColumnWidth);
-  channelColumnWidthRef.current = channelColumnWidth;
-
-  // Set CSS custom property for channel column width
-  useEffect(() => {
-    document.documentElement.style.setProperty('--epg-channel-column-width', `${channelColumnWidth}px`);
-  }, [channelColumnWidth]);
-
-  // Get active recordings for showing indicators
-  const { recordings: activeRecordings } = useActiveRecordings(5000);
+  // Keep the saved size intact while temporarily making room for the timeline.
+  // In three-column mode the section itself is the channel column.
+  // Keep the preview and its toolbar usable even with a wide saved strip.
+  const stripLimit = guideTransparent ? 500 : Math.max(180, panelWidth - 400);
+  const columnLimit = Math.min(500, epgThreeColumn ? stripLimit : Math.max(104, Math.floor(gridWidth * 0.46)));
+  const effectiveColumnWidth = Math.min(channelColumnWidth, columnLimit);
+  const availableWidth = epgThreeColumn ? gridWidth : Math.max(1, gridWidth - effectiveColumnWidth);
 
   // Alternate view overlay tracking
   const [alternateControlsVisible, setAlternateControlsVisible] = useState(false);
   const mouseMoveTimeoutRef = useRef<number | null>(null);
-
-  // Mini media bar hover tracking
-  const [miniBarHovered, setMiniBarHovered] = useState(false);
-  const [previewHovered, setPreviewHovered] = useState(false);
 
   const handlePreviewMouseMove = useCallback(() => {
     if (epgView !== 'alternate') return;
@@ -767,15 +785,6 @@ export function ChannelPanel({
     setAlternateControlsVisible(false);
   }, [epgView]);
 
-  // Handle preview pane hover for mini media bar visibility
-  const handlePreviewPaneMouseEnter = useCallback(() => {
-    setPreviewHovered(true);
-  }, []);
-
-  const handlePreviewPaneMouseLeave = useCallback(() => {
-    setPreviewHovered(false);
-  }, []);
-
   useEffect(() => {
     return () => {
       if (mouseMoveTimeoutRef.current) {
@@ -784,60 +793,64 @@ export function ChannelPanel({
     };
   }, []);
 
-  // Cached source name map to avoid repeated Tauri calls
   const { version: sourceVersion } = useSourceVersion();
-  const sourceNameMapRef = useRef<Map<string, string>>(new Map());
-  const categoryNameMapRef = useRef<Map<string, string>>(new Map());
-  const lastSourceVersionRef = useRef<number>(-1);
+  const categoryNames = useCategoryNameMap();
 
-  // Fetch source names and category names only when version changes
+  const [sourceNames, setSourceNames] = useState<Map<string, string>>(new Map());
+  const [shortEpgSourceIds, setShortEpgSourceIds] = useState<Set<string>>(() => new Set());
+
   useEffect(() => {
-    if (lastSourceVersionRef.current === sourceVersion) return;
+    let cancelled = false;
+    async function loadSourceNames() {
+      const map = new Map<string, string>();
+      const shortEpgIds = new Set<string>();
 
-    async function fetchSourceNames() {
       if (window.storage) {
         try {
-          const result = await window.storage.getSources();
-          if (result.data) {
-            const map = new Map<string, string>();
-            for (const source of result.data) {
+          const sources = await readSources(sourceVersion);
+          if (sources) {
+            for (const source of sources) {
               map.set(source.id, source.name);
+              if (source.type === 'stalker' && source.mac && !source.disable_short_epg) {
+                shortEpgIds.add(source.id);
+              }
             }
-            sourceNameMapRef.current = map;
-            lastSourceVersionRef.current = sourceVersion;
           }
         } catch (e) {
-          console.warn('[ChannelPanel] Failed to fetch source names:', e);
+          console.error('Failed to load source names', e);
         }
       }
-      try {
-        // Also load category names for source → category display and channel hierarchy path
-        const allCategories = await db.categories.toArray();
-        const catMap = new Map<string, string>();
-        for (const cat of allCategories) {
-          catMap.set(cat.category_id, cat.alias || cat.category_name);
-        }
-        const allLinks = await db.playlistCategoryLinks.toArray();
-        for (const link of allLinks) {
-          const cat = allCategories.find(c => c.category_id === link.category_id);
-          const displayName = link.custom_name || cat?.alias || cat?.category_name || link.category_id;
-          catMap.set(`link:${link.id}`, displayName);
-          if (link.custom_name && link.category_id) {
-            catMap.set(link.category_id, link.custom_name);
-          }
-        }
-        categoryNameMapRef.current = catMap;
-      } catch (e) {
-        console.warn('[ChannelPanel] Failed to fetch playlist category links:', e);
-      }
-    }
 
-    fetchSourceNames();
+      try {
+        const customPls = await db.customPlaylists.toArray();
+        for (const pl of customPls) {
+          map.set(`playlist:${pl.playlist_id}`, pl.name);
+          map.set(pl.playlist_id, pl.name);
+        }
+      } catch (e) {
+        console.error('Failed to load custom playlists for source names', e);
+      }
+
+      if (cancelled) return;
+      setSourceNames(map);
+      setShortEpgSourceIds(shortEpgIds);
+    }
+    loadSourceNames();
+    return () => { cancelled = true; };
   }, [sourceVersion]);
 
-  // State for search results programs
-  const [searchChannelPrograms, setSearchChannelPrograms] = useState<Map<string, StoredProgram[]>>(new Map());
-  const [searchProgramChannels, setSearchProgramChannels] = useState<Map<string, StoredChannel>>(new Map());
+  // The favorite button already updates this store. Reflect the changed
+  // star in both search tabs without re-reading every channel on a toggle.
+  const favorites = useFavoriteOverridesStore(s => isSearchMode ? s.overrides : undefined);
+  const withFavorite = useCallback((channel: StoredChannel) => {
+    const favorite = favorites?.[channel.stream_id];
+    return typeof favorite === 'boolean' && favorite !== channel.is_favorite
+      ? { ...channel, is_favorite: favorite } : channel;
+  }, [favorites]);
+  const searchChannels = useMemo(() => channelMatches?.map(withFavorite), [channelMatches, withFavorite]);
+  const [programChannels, setProgramChannels] = useState<Map<string, StoredChannel>>(new Map());
+  const matchesByStream = useMemo(() => groupPrograms(isSearchMode && searchPrograms ? searchPrograms : []),
+    [isSearchMode, searchPrograms]);
 
   // Pre-filter active programs for search results count and rendering
   const activePrograms = useMemo(() => {
@@ -876,13 +889,20 @@ export function ChannelPanel({
     const now = new Date();
     const channelProgramsMap = new Map<string, { channel: StoredChannel; programs: StoredProgram[] }>();
     for (const program of activePrograms) {
-      const channel = searchProgramChannels.get(program.stream_id);
+      const channel = programChannels.get(program.stream_id);
       if (!channel) continue;
       const entry = channelProgramsMap.get(channel.stream_id);
       if (entry) {
         entry.programs.push(program);
       } else {
-        channelProgramsMap.set(channel.stream_id, { channel, programs: [program] });
+        let display = withFavorite(channel);
+        const source = includeSourceInSearch && sourceNames.get(channel.source_id);
+        if (source) {
+          const [id] = parseCategoryIds(channel.category_ids);
+          const name = id ? categoryNames?.get(id) || id : '—';
+          display = { ...display, source_name: source, source_category_display: `${source} → ${name}` };
+        }
+        channelProgramsMap.set(channel.stream_id, { channel: display, programs: [program] });
       }
     }
     for (const entry of channelProgramsMap.values()) {
@@ -895,16 +915,17 @@ export function ChannelPanel({
       else upcoming.push(entry);
     }
     if (searchResultsOrder === 'alphabetical') {
+      const collator = new Intl.Collator(undefined, { sensitivity: 'base' });
       const sortByChannelName = (a: { channel: StoredChannel }, b: { channel: StoredChannel }) => {
         const aName = a.channel.alias || a.channel.name;
         const bName = b.channel.alias || b.channel.name;
-        return aName.localeCompare(bName, undefined, { sensitivity: 'base' });
+        return collator.compare(aName, bName);
       };
       live.sort(sortByChannelName);
       upcoming.sort(sortByChannelName);
     }
     return { liveChannels: live, upcomingChannels: upcoming };
-  }, [isSearchMode, searchScope, activePrograms, searchProgramChannels, searchResultsOrder]);
+  }, [isSearchMode, searchScope, activePrograms, programChannels, searchResultsOrder, withFavorite, includeSourceInSearch, sourceNames, categoryNames]);
 
   // Tabs available for the current search scope, and the effective active tab
   const availableSearchTabs: ('channels' | 'live' | 'upcoming')[] = [];
@@ -955,46 +976,6 @@ export function ChannelPanel({
     const saved = localStorage.getItem('showCategorySourceName');
     return saved === 'true';
   });
-
-  const [sourceNames, setSourceNames] = useState<Map<string, string>>(new Map());
-  const [shortEpgSourceIds, setShortEpgSourceIds] = useState<Set<string>>(() => new Set());
-
-  useEffect(() => {
-    async function loadSourceNames() {
-      const map = new Map<string, string>();
-      const shortEpgIds = new Set<string>();
-
-      if (window.storage) {
-        try {
-          const result = await window.storage.getSources();
-          if (result.data) {
-            for (const source of result.data) {
-              map.set(source.id, source.name);
-              if (source.type === 'stalker' && source.mac && !source.disable_short_epg) {
-                shortEpgIds.add(source.id);
-              }
-            }
-          }
-        } catch (e) {
-          console.error('Failed to load source names', e);
-        }
-      }
-
-      try {
-        const customPls = await db.customPlaylists.toArray();
-        for (const pl of customPls) {
-          map.set(`playlist:${pl.playlist_id}`, pl.name);
-          map.set(pl.playlist_id, pl.name);
-        }
-      } catch (e) {
-        console.error('Failed to load custom playlists for source names', e);
-      }
-
-      setSourceNames(map);
-      setShortEpgSourceIds(shortEpgIds);
-    }
-    loadSourceNames();
-  }, []);
 
   // Ref to track the current categoryId without triggering the on-demand EPG sync
   const categoryIdRef = useRef(categoryId);
@@ -1097,77 +1078,33 @@ export function ChannelPanel({
   const gridContainerRef = useRef<HTMLDivElement>(null);
 
 
-  // Track window width to differentiate window resize vs category toggle
-  const lastWindowWidth = useRef(typeof window !== 'undefined' ? window.innerWidth : 0);
-
-  // Measure available width - only recalculate on actual window resize
-  // Category toggles just clip visually (CSS flex handles it)
-  //
-  // NOTE: getBoundingClientRect() returns post-zoom (visual) pixels, but CSS
-  // `left`/`width` inside .app use pre-zoom (layout) pixels. We must divide by
-  // --app-zoom so that availableWidth is always in layout pixels, matching how
-  // program blocks and time-markers are positioned.
-  useEffect(() => {
-    const container = gridContainerRef.current;
-    if (!container) return;
-
-    const getZoom = () =>
-      parseFloat(document.documentElement.style.getPropertyValue('--app-zoom')) || 1;
-
-    const measureWidth = () => {
-      if (!gridContainerRef.current) return;
-      const zoom = getZoom();
-      // getBoundingClientRect gives visual (post-zoom) px; divide by zoom to
-      // convert back to layout px so it matches channelColumnWidth and the CSS
-      // coordinate space used by program/time-marker positioning.
-      const visualWidth = gridContainerRef.current.getBoundingClientRect().width;
-      const width = (visualWidth / zoom) - channelColumnWidthRef.current;
-      setAvailableWidth(Math.max(width, 200));
-    };
-
-    let rafId: number | null = null;
-
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (!entry) return;
-
-      const currentWindowWidth = window.innerWidth;
-      const isWindowResize = currentWindowWidth !== lastWindowWidth.current;
-
-      if (isWindowResize) {
-        // Actual window resize - recalculate program positions
-        lastWindowWidth.current = currentWindowWidth;
-
-        if (rafId === null) {
-          rafId = requestAnimationFrame(() => {
-            measureWidth();
-            rafId = null;
-          });
-        }
+  // Measure the timeline itself. clientWidth is already in layout pixels even
+  // with UI zoom, and excludes the docked categories and outer panel padding.
+  const gridSectionRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const section = gridSectionRef.current;
+    const panel = epgThreeColumn ? gridContainerRef.current : null;
+    if (!section || !visible) return;
+    if (section.clientWidth > 0) setGridWidth(section.clientWidth);
+    const observer = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        // The panel reserves space for the category sidebar using padding.
+        const width = Math.floor(entry.contentRect.width);
+        if (width <= 0) continue;
+        if (entry.target === panel) setPanelWidth(width);
+        else setGridWidth(width);
       }
-      // Category toggle: skip recalculation, CSS flex handles visual clipping
     });
+    observer.observe(section);
+    if (panel) observer.observe(panel);
+    return () => observer.disconnect();
+  }, [visible, epgThreeColumn]);
 
-    // Also listen for actual window resize
-    const handleWindowResize = () => {
-      lastWindowWidth.current = window.innerWidth;
-      measureWidth();
-    };
-
-    // Set initial width
-    measureWidth();
-
-    observer.observe(container);
-    window.addEventListener('resize', handleWindowResize);
-
-    return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      observer.disconnect();
-      window.removeEventListener('resize', handleWindowResize);
-    };
-  }, []);
-
-  const parsedEpgVisibleHours = epgVisibleHours === 'auto' ? undefined : Number(epgVisibleHours);
+  // A fixed five-hour preference cannot fit five clock labels on a narrow
+  // timeline. Restore the preferred scale as soon as the pane grows again.
+  const markerWidth = epgShowDate ? 128 : epgClockFormat === '24h' ? 56 : 76;
+  const hourLimit = Math.max(1, Math.floor(availableWidth / markerWidth));
+  const fixedHours = epgVisibleHours === 'auto' ? undefined : Math.min(hourLimit, Number(epgVisibleHours));
 
   // Time grid state and actions
   const {
@@ -1183,8 +1120,8 @@ export function ChannelPanel({
     goToNow,
   } = useTimeGrid({
     availableWidth,
-    minHours: parsedEpgVisibleHours,
-    maxHours: parsedEpgVisibleHours,
+    minHours: fixedHours ?? Math.min(hourLimit, 2),
+    maxHours: fixedHours ?? Math.min(hourLimit, 5),
   });
 
   // Programs will be fetched after selectedChannel is defined (see below)
@@ -1254,12 +1191,14 @@ export function ChannelPanel({
   }, [isSearchMode, searchScroller]);
 
   // Keyboard navigation
+  const canNavigateTimeline = !epgThreeColumn && !isWatchlistMode &&
+    (!isSearchMode || (effectiveSearchTab === 'channels' && searchScope !== 'epg'));
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !canNavigateTimeline || filterMenu) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't handle if typing in an input
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
+          (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], [aria-modal="true"]'))) {
         return;
       }
 
@@ -1274,144 +1213,71 @@ export function ChannelPanel({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [visible, goBack, goForward]);
+  }, [visible, canNavigateTimeline, filterMenu, goBack, goForward]);
 
-  // Fetch programs for search results
-  // Channel matches are batched into a handful of IN queries (instead of one
-  // query per channel) and follow the navigated time window, so large result
-  // sets load fast and back/forward on the Channels tab shows real programs.
+  // Program matches need one channel lookup regardless of the result count.
+  // Moving the timeline doesn't change these matches.
   useEffect(() => {
-    if (!isSearchMode) {
-      setSearchChannelPrograms(new Map());
-      setSearchProgramChannels(new Map());
+    if (!matchesByStream.size) {
+      setProgramChannels(new Map());
       setSearchLoading(false);
       return;
     }
-
     let cancelled = false;
     setSearchLoading(true);
-
-    async function fetchSearchData() {
-      const channelProgramsMap = new Map<string, StoredProgram[]>();
-      const programChannelsMap = new Map<string, StoredChannel>();
-
-      // Fetch programs for channel search results (batched, window-aware)
-      if (searchChannels && searchChannels.length > 0) {
-        const startIso = loadStart.toISOString();
-        const endIso = loadEnd.toISOString();
-        const streamIds = searchChannels.map((ch) => ch.stream_id);
-        for (const id of streamIds) channelProgramsMap.set(id, []);
-
-        // Query programs_effective in chunks to respect SQLite variable limit
-        const dbInstance = await (db as any).dbPromise;
-        const allPrograms: StoredProgram[] = [];
-        const CHUNK = 500;
-        for (let i = 0; i < streamIds.length; i += CHUNK) {
-          const chunk = streamIds.slice(i, i + CHUNK);
-          const placeholders = chunk.map(() => '?').join(',');
-          const rows = await dbInstance.select(
-            `SELECT * FROM programs_effective
-             WHERE stream_id IN (${placeholders})
-               AND start < ? AND end > ?
-             ORDER BY start ASC`,
-            [...chunk, endIso, startIso]
-          ) as StoredProgram[];
-          allPrograms.push(...rows);
-        }
-
-        for (const prog of allPrograms) {
-          const list = channelProgramsMap.get(prog.stream_id);
-          if (list) {
-            list.push({
-              ...prog,
-              description: decompressEpgDescription(prog.description) ?? prog.description,
-            });
-          }
-        }
-      }
-
-      // Fetch channels for program search results and organize programs by channel
-      if (searchPrograms && searchPrograms.length > 0) {
-        const uniqueStreamIds = new Set(searchPrograms.map(p => p.stream_id));
-        for (const streamId of uniqueStreamIds) {
-          const channel = await db.channels.get(streamId);
-          if (channel) {
-            // Add source_name and source_category_display if includeSourceInSearch is enabled (using cached maps)
-            if (includeSourceInSearch) {
-              const sourceName = sourceNameMapRef.current.get(channel.source_id);
-              channel.source_name = sourceName || undefined;
-              if (sourceName && categoryNameMapRef.current.size > 0) {
-                const catIds = parseCategoryIds(channel.category_ids);
-                const catName = catIds.length > 0 ? (categoryNameMapRef.current.get(catIds[0]) || catIds[0]) : '—';
-                channel.source_category_display = `${sourceName} → ${catName}`;
-              }
-            }
-            programChannelsMap.set(streamId, channel);
-
-            // Get all matching programs for this channel
-            const channelMatchingProgs = searchPrograms.filter(p => p.stream_id === streamId);
-            channelProgramsMap.set(streamId, channelMatchingProgs);
-          }
-        }
-      }
-
+    db.channels.getMany(matchesByStream.keys()).then(channels => {
       if (cancelled) return;
-      setSearchChannelPrograms(channelProgramsMap);
-      setSearchProgramChannels(programChannelsMap);
-      setSearchLoading(false);
-    }
-
-    fetchSearchData();
+      setProgramChannels(channels);
+    }).catch(error => {
+      if (!cancelled) {
+        setProgramChannels(new Map());
+        console.error('[ChannelPanel] Failed to load program channels:', error);
+      }
+    }).finally(() => {
+      if (!cancelled) setSearchLoading(false);
+    });
     return () => { cancelled = true; };
-  }, [isSearchMode, searchChannels, searchPrograms, includeSourceInSearch, loadStart, loadEnd]);
+  }, [matchesByStream]);
 
-  // Fetch data for watchlist
+  // The channel search list is virtualized. Fetch only its mounted rows and
+  // a prefetch margin. A program match takes precedence over timeline data.
+  const [searchRange, setSearchRange] = useState({ startIndex: 0, endIndex: 35 });
+  const trackSearchRange = useCallback((range: typeof searchRange) => {
+    setSearchRange(old => old.startIndex === range.startIndex && old.endIndex === range.endIndex ? old : range);
+  }, []);
+  const searchStreamIds = useMemo(() => {
+    if (!visible || !isSearchMode || effectiveSearchTab !== 'channels' || !channelMatches) return [];
+    const start = Math.max(0, searchRange.startIndex - 15);
+    return channelMatches.slice(start, searchRange.endIndex + 16).map(ch => ch.stream_id);
+  }, [visible, isSearchMode, effectiveSearchTab, channelMatches, searchRange]);
+  const timelineIds = useMemo(() => searchStreamIds.filter(id =>
+    !matchesByStream.has(id) || !programChannels.has(id)
+  ), [searchStreamIds, matchesByStream, programChannels]);
+  const timeline = useProgramsInRange(timelineIds, loadStart, loadEnd, { skip: !timelineIds.length });
+  const searchChannelPrograms = useMemo(() => {
+    const programs = new Map<string, StoredProgram[]>();
+    for (const id of searchStreamIds) {
+      const matched = programChannels.has(id) && matchesByStream.get(id);
+      programs.set(id, matched || timeline.get(id) || []);
+    }
+    return programs;
+  }, [searchStreamIds, timeline, matchesByStream, programChannels]);
+
   useEffect(() => {
-    if (!isWatchlistMode) {
+    if (!isWatchlistMode || !watchlistItems?.length) {
       setWatchlistPrograms(new Map());
       setWatchlistChannels(new Map());
       return;
     }
-
-    async function fetchWatchlistData() {
-      const programsMap = new Map<string, StoredProgram[]>();
-      const channelsMap = new Map<string, StoredChannel>();
-
-      if (watchlistItems && watchlistItems.length > 0) {
-        for (const item of watchlistItems) {
-          // Get channel
-          const channel = await db.channels.get(item.channel_id);
-          if (channel) {
-            channelsMap.set(item.channel_id, channel);
-          }
-
-          // Get the actual program from the database
-          const program = await db.programs.get(item.program_id);
-          if (program) {
-            const existingProgs = programsMap.get(item.channel_id) || [];
-            existingProgs.push(program);
-            programsMap.set(item.channel_id, existingProgs);
-          } else {
-            // Create a program from watchlist data if not found in DB
-            const watchlistProgram: StoredProgram = {
-              id: item.program_id,
-              stream_id: item.channel_id,
-              title: item.program_title,
-              description: item.description || '',
-              start: new Date(item.start_time),
-              end: new Date(item.end_time),
-              source_id: item.source_id,
-            };
-            programsMap.set(item.channel_id, [watchlistProgram]);
-          }
-        }
-      }
-
-      setWatchlistPrograms(programsMap);
-      setWatchlistChannels(channelsMap);
-    }
-
-    fetchWatchlistData();
+    let cancelled = false;
+    readWatchlistDetails(db, watchlistItems).then(({ programs, channels }) => {
+      if (cancelled) return;
+      setWatchlistPrograms(programs);
+      setWatchlistChannels(channels);
+    }).catch(error => {
+      if (!cancelled) console.error('[ChannelPanel] Failed to load watchlist:', error);
+    });
+    return () => { cancelled = true; };
   }, [isWatchlistMode, watchlistItems, watchlistRefreshTrigger]);
 
   // Get current category name
@@ -1661,8 +1527,8 @@ export function ChannelPanel({
     const catId = parseCategoryIds(selectedChannel.category_ids)[0] || categoryId;
     const found = categories?.find(c => c.category_id === catId && (!selectedChannel.source_id || c.source_id === selectedChannel.source_id))
       || categories?.find(c => c.category_id === catId);
-    return found?.alias || found?.category_name || (catId ? categoryNameMapRef.current.get(catId) : undefined);
-  }, [selectedChannel, categoryId, categories]);
+    return found?.alias || found?.category_name || (catId ? categoryNames?.get(catId) : undefined);
+  }, [selectedChannel, categoryId, categories, categoryNames]);
 
   const selectedChannelFullPath = useMemo(() => {
     return formatChannelFullPath({
@@ -1671,7 +1537,7 @@ export function ChannelPanel({
       currentCategory,
       linkedCategoryDisplayName: playlistCatLink?.displayName,
       categories,
-      categoryNameMap: categoryNameMapRef.current,
+      categoryNameMap: categoryNames,
       sourceNames,
       isWatchlistMode,
       isSearchMode,
@@ -1688,6 +1554,7 @@ export function ChannelPanel({
     currentCategory,
     playlistCatLink?.displayName,
     categories,
+    categoryNames,
     sourceNames,
     isWatchlistMode,
     isSearchMode,
@@ -1702,7 +1569,7 @@ export function ChannelPanel({
       currentCategory,
       linkedCategoryDisplayName: playlistCatLink?.displayName,
       categories,
-      categoryNameMap: categoryNameMapRef.current,
+      categoryNameMap: categoryNames,
       sourceNames,
       isWatchlistMode,
       isSearchMode,
@@ -1720,6 +1587,7 @@ export function ChannelPanel({
     currentCategory,
     playlistCatLink?.displayName,
     categories,
+    categoryNames,
     sourceNames,
     isWatchlistMode,
     isSearchMode,
@@ -1758,8 +1626,8 @@ export function ChannelPanel({
   }, [filteredChannels, selectedChannel?.stream_id, visibleIndices, epgLazyLoadingEnabled, isSearchMode, isWatchlistMode]);
 
   // Fetch programs (either ALL at once or lazy-loaded by time window)
-  const rangePrograms = useProgramsInRange(streamIds, loadStart, loadEnd, { skip: !layoutSettingsLoaded || !epgLazyLoadingEnabled });
-  const allPrograms = useAllPrograms(streamIds, { skip: !layoutSettingsLoaded || epgLazyLoadingEnabled });
+  const rangePrograms = useProgramsInRange(streamIds, loadStart, loadEnd, { skip: !visible || !layoutSettingsLoaded || !epgLazyLoadingEnabled });
+  const allPrograms = useAllPrograms(streamIds, { skip: !visible || !layoutSettingsLoaded || epgLazyLoadingEnabled });
   const programs = epgLazyLoadingEnabled ? rangePrograms : allPrograms;
 
   // Trigger on-demand short EPG fetch for visible Stalker channels
@@ -1850,8 +1718,8 @@ export function ChannelPanel({
   // Track if we have a channel to show
   const hasSelectedChannel = selectedChannel !== null;
 
-  // Compute mini bar visibility based on hover state (disabled in alternate EPG view which uses NowPlayingBar)
-  const isMiniBarVisible = selectedChannel && (previewHovered || miniBarHovered) && epgView !== 'alternate';
+  // Keep the controls in the tab order. CSS reveals them on hover or keyboard focus.
+  const showMiniBar = visible && selectedChannel && epgView !== 'alternate';
 
   // Handle Channel Click: Preview vs Fullscreen
   const handleChannelClick = useCallback((channel: StoredChannel) => {
@@ -2115,62 +1983,38 @@ export function ChannelPanel({
   }, [epgView, epgThreeColumn, isAltPreviewLayout, isVerticalPreviewLayout, isThreeColumnRow]);
 
   // ── Drag-to-resize for EPG channel column ─────────────────────────────────
-  const isResizingChannelCol = useRef(false);
-
   const handleChannelColResizeMouseDown = useCallback((e: React.MouseEvent) => {
+    const section = gridSectionRef.current;
+    if (!section || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    isResizingChannelCol.current = true;
-
     const startX = e.clientX;
-    const startWidth = channelColumnWidthRef.current;
+    const zoom = parseFloat(document.documentElement.style.getPropertyValue('--app-zoom')) || 1;
+    let width = effectiveColumnWidth;
 
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      if (!isResizingChannelCol.current) return;
-      const dx = moveEvent.clientX - startX;
-      let newWidth = startWidth + dx;
-      newWidth = Math.max(180, Math.min(newWidth, 500));
-      document.documentElement.style.setProperty('--epg-channel-column-width', `${newWidth}px`);
+    const handleMouseMove = (event: MouseEvent) => {
+      const delta = Math.round((event.clientX - startX) / zoom);
+      width = Math.max(180, Math.min(columnLimit, effectiveColumnWidth + delta));
+      section.style.setProperty('--epg-channel-column-width', `${width}px`);
     };
-
-    const handleMouseUp = () => {
-      if (!isResizingChannelCol.current) return;
-      isResizingChannelCol.current = false;
+    const finish = () => {
       document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
-
-      const finalWidthStr = getComputedStyle(document.documentElement).getPropertyValue('--epg-channel-column-width');
-      const finalWidth = parseInt(finalWidthStr) || DEFAULT_CHANNEL_COLUMN_WIDTH;
-      setChannelColumnWidth(finalWidth);
-      localStorage.setItem('epgChannelColumnWidth', String(finalWidth));
-
-      // Recalculate available width after resize
-      const container = gridContainerRef.current;
-      if (container) {
-        const zoom = parseFloat(document.documentElement.style.getPropertyValue('--app-zoom')) || 1;
-        const width = (container.getBoundingClientRect().width / zoom) - finalWidth;
-        setAvailableWidth(Math.max(width, 200));
-      }
+      document.removeEventListener('mouseup', finish);
+      window.removeEventListener('blur', finish);
+      if (width === effectiveColumnWidth) return;
+      setChannelColumnWidth(width);
+      localStorage.setItem('epgChannelColumnWidth', String(width));
     };
-
     document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
-  }, []);
+    document.addEventListener('mouseup', finish);
+    window.addEventListener('blur', finish);
+  }, [effectiveColumnWidth, columnLimit]);
 
   const handleChannelColResizeContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     setChannelColumnWidth(DEFAULT_CHANNEL_COLUMN_WIDTH);
     localStorage.setItem('epgChannelColumnWidth', String(DEFAULT_CHANNEL_COLUMN_WIDTH));
-    document.documentElement.style.setProperty('--epg-channel-column-width', `${DEFAULT_CHANNEL_COLUMN_WIDTH}px`);
-
-    // Recalculate available width after reset
-    const container = gridContainerRef.current;
-    if (container) {
-      const zoom = parseFloat(document.documentElement.style.getPropertyValue('--app-zoom')) || 1;
-      const width = (container.getBoundingClientRect().width / zoom) - DEFAULT_CHANNEL_COLUMN_WIDTH;
-      setAvailableWidth(Math.max(width, 200));
-    }
   }, []);
 
   // ── Drag-to-resize for EPG Transparent Overlay ──────────────────────────────
@@ -2226,37 +2070,6 @@ export function ChannelPanel({
       void window.storage.updateSettings({ transparentGuideHeight: 40 });
     }
   }, []);
-
-  // Refresh search results when favorites change
-  const refreshSearchResults = useCallback(async () => {
-    if (!isSearchMode) return;
-
-    // Refresh channel data for program results
-    if (searchPrograms && searchPrograms.length > 0) {
-      const updatedChannelsMap = new Map(searchProgramChannels);
-      for (const [streamId, channel] of updatedChannelsMap) {
-        const updatedChannel = await db.channels.get(streamId);
-        if (updatedChannel) {
-          updatedChannelsMap.set(streamId, updatedChannel);
-        }
-      }
-      setSearchProgramChannels(updatedChannelsMap);
-    }
-
-    // Refresh channel data for channel results
-    if (searchChannels && searchChannels.length > 0) {
-      const updatedProgramsMap = new Map(searchChannelPrograms);
-      for (const channel of searchChannels) {
-        const updatedChannel = await db.channels.get(channel.stream_id);
-        if (updatedChannel) {
-          // Merge updated channel data into existing channel objects
-          Object.assign(channel, updatedChannel);
-        }
-      }
-      // Trigger re-render by creating new Map
-      setSearchChannelPrograms(new Map(updatedProgramsMap));
-    }
-  }, [isSearchMode, searchPrograms, searchChannels, searchProgramChannels, searchChannelPrograms]);
 
   // Format program time
   const formatProgramTime = (date: Date | string) => {
@@ -2942,7 +2755,7 @@ export function ChannelPanel({
     visibleHours,
     handleChannelClick: handleSearchChannelClick,
     onPlayCatchup,
-    handleFavoriteToggle: refreshSearchResults,
+    handleFavoriteToggle,
     categoryId,
     activeRecordings,
     currentLayout,
@@ -2963,7 +2776,7 @@ export function ChannelPanel({
     threeColumn: false,
   }), [
     channelSortOrder, searchChannelPrograms, windowStart, windowEnd, pixelsPerHour, visibleHours,
-    handleSearchChannelClick, onPlayCatchup, refreshSearchResults, categoryId, activeRecordings,
+    handleSearchChannelClick, onPlayCatchup, handleFavoriteToggle, categoryId, activeRecordings,
     currentLayout, onSendToSlot, onPlayInPopout, onPlayInExternal, currentChannel, highlightChannel,
     includeSourceInSearch, sourceNames, epgMetadataBadgeResolution, epgMetadataBadgeFps, epgMetadataBadgeSound, epgMetadataBadgeBitrate, epgMetadataBadgeAudioBitrate,
   ]);
@@ -2974,7 +2787,6 @@ export function ChannelPanel({
     pixelsPerHour,
     visibleHours,
     handleSearchChannelClick,
-    refreshSearchResults,
     activeRecordings,
     currentLayout,
     onSendToSlot,
@@ -2983,7 +2795,7 @@ export function ChannelPanel({
     includeSourceInSearch,
     currentChannel,
   }), [
-    windowStart, windowEnd, pixelsPerHour, visibleHours, handleSearchChannelClick, refreshSearchResults,
+    windowStart, windowEnd, pixelsPerHour, visibleHours, handleSearchChannelClick,
     activeRecordings, currentLayout, onSendToSlot, onPlayInPopout, onPlayInExternal,
     includeSourceInSearch, currentChannel,
   ]);
@@ -3198,11 +3010,7 @@ export function ChannelPanel({
           : { flex: `0 0 ${previewWidthPct}%` }
       }
       onMouseMove={handlePreviewMouseMove}
-      onMouseLeave={(e) => {
-        handlePreviewMouseLeave();
-        handlePreviewPaneMouseLeave();
-      }}
-      onMouseEnter={handlePreviewPaneMouseEnter}
+      onMouseLeave={handlePreviewMouseLeave}
       onWheel={handlePreviewWheelVolume}
     >
       {/* Resizer Handle */}
@@ -3245,7 +3053,13 @@ export function ChannelPanel({
         {/* The actual video is rendered by MPV "under" this transparent div */}
         {/* Only show placeholder when truly no channel is selected (not in watchlist/favorites mode with a selection) */}
         {!selectedChannel && !isWatchlistMode && categoryId !== '__favorites__' && categoryId !== '__recent__' && (
-          <div className="guide-preview-placeholder">{t('selectAChannel')}</div>
+          <div className="guide-preview-placeholder" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="2" y="6" width="20" height="15" rx="3"/>
+              <path d="m8 2 4 4 4-4M10 10.5l5 3-5 3z"/>
+            </svg>
+          </div>
         )}
         {/* Show Error Overlay if there is an error */}
         {error && (
@@ -3269,12 +3083,10 @@ export function ChannelPanel({
         )}
       </div>
       {/* Mini Media Bar for EPG Preview - floating buttons overlay */}
-      {isMiniBarVisible && (
+      {showMiniBar && (
         <div
           className="guide-preview-minibar"
           onDoubleClick={(e) => e.stopPropagation()}
-          onMouseEnter={() => setMiniBarHovered(true)}
-          onMouseLeave={() => setMiniBarHovered(false)}
         >
           {/* Seek bar row (timeshift) */}
           {showSeek && (
@@ -3655,6 +3467,7 @@ export function ChannelPanel({
   return (
     <div
       ref={gridContainerRef}
+      inert={!visible}
       className={`guide-panel ${visible ? 'visible' : 'hidden'} ${categoryStripOpen ? 'with-categories' : ''} ${guideTransparent ? 'guide-transparent-mode' : ''} ${epgThreeColumn ? 'alt-view-active' : ''} ${isThreeColumnRow ? 'alt-row-layout' : ''}`}
     >
       {/* Top Section: Preview & Info — hidden in transparent guide mode */}
@@ -3704,14 +3517,15 @@ export function ChannelPanel({
           <>
             {renderPreviewPane()}
             {(epgThreeColumn || epgView !== 'alternate') && (
-              <div className={`guide-info-pane ${showMultiviewSplit ? 'multiview-split-active' : ''} ${epgThreeColumn ? 'alt-mode' : ''}`}>
+              <div className={`guide-info-pane ${showMultiviewSplit ? 'multiview-split-active' : ''} ${epgThreeColumn ? 'alt-mode' : ''}`}
+                tabIndex={selectedChannel && !showMultiviewSplit && !epgThreeColumn ? 0 : undefined}>
                 {epgThreeColumn ? (
                   renderAltRightPane()
                 ) : showMultiviewSplit ? (
                   <div id="epg-slot-container-2" className="guide-preview-split-cell" />
                 ) : selectedChannel ? (
                   <>
-                    <div className="guide-program-title">
+                    <div className="guide-program-title" title={selectedProgram?.title || selectedChannel.alias || selectedChannel.name}>
                       {selectedProgram ? selectedProgram.title : (selectedChannel.alias || selectedChannel.name || i18n.t('common:noProgramName'))}
                     </div>
                     {selectedProgram?.subtitle && (
@@ -3764,7 +3578,7 @@ export function ChannelPanel({
 
                   </>
                 ) : (
-                  <div className="guide-program-title">{t('selectAChannel')}</div>
+                  <div className="guide-select-channel">{t('selectAChannel')}</div>
                 )}
               </div>
             )}
@@ -3774,7 +3588,8 @@ export function ChannelPanel({
       )}
 
       {/* Bottom Section: EPG Grid */}
-      <div className="guide-grid-section">
+      <div className="guide-grid-section" ref={gridSectionRef}
+        style={{ '--epg-channel-column-width': `${effectiveColumnWidth}px` } as React.CSSProperties}>
         {/* 3-column transparent overlay close — the header ✕ (restored for
             transparent 3-column) lives in the header row, which the
             transparent-guide-hide-header setting removes; the time-bar close
@@ -3802,7 +3617,7 @@ export function ChannelPanel({
           />
         )}
         {/* Channel Column Resizer */}
-        {!isSearchMode && !isWatchlistMode && (
+        {!isSearchMode && !isWatchlistMode && columnLimit > 180 && (
           <div
             className="epg-channel-resizer"
             onMouseDown={handleChannelColResizeMouseDown}
@@ -3811,7 +3626,7 @@ export function ChannelPanel({
           />
         )}
         {/* Navigation / Header Bar */}
-        <div className="guide-header">
+        <div className={isSearchMode ? 'guide-header searching' : 'guide-header'}>
           <div className="guide-header-left">
             {isWatchlistMode ? (
               <>
@@ -3869,6 +3684,8 @@ export function ChannelPanel({
                         <button
                           key={tab}
                           className={`search-tab ${effectiveSearchTab === tab ? 'active' : ''}`}
+                          aria-pressed={effectiveSearchTab === tab}
+                          title={label}
                           onClick={() => setSearchTab(tab)}
                         >
                           {tab === 'channels' && <span className="search-tab-icon">📺</span>}
@@ -3998,12 +3815,12 @@ export function ChannelPanel({
             {epgResolutionFilterEnabled && !isSearchMode && !isWatchlistMode && (
               <div
                 className="epg-resolution-dropdown-container"
-                onMouseEnter={() => setShowResolutionMenu(true)}
-                onMouseLeave={() => setShowResolutionMenu(false)}
+                {...filterMenuEvents('resolution')}
               >
                 <button
                   className={`guide-nav-btn ${showResolutionMenu || resolutionFilter !== 'all' ? 'active' : ''}`}
-                  onClick={() => setShowResolutionMenu((prev) => !prev)}
+                  aria-expanded={showResolutionMenu}
+                  onClick={event => setFilterMenu(!event.detail && showResolutionMenu ? null : 'resolution')}
                   title={t('resolutionFilter')}
                   style={{
                     padding: '0 8px',
@@ -4027,7 +3844,7 @@ export function ChannelPanel({
                         className={`epg-resolution-item ${resolutionFilter === opt ? 'active' : ''}`}
                         onClick={() => {
                           setResolutionFilter(opt);
-                          setShowResolutionMenu(false);
+                          setFilterMenu(null);
                         }}
                       >
                         {opt === 'all' ? t('all') : RESOLUTION_FILTER_LABELS[opt]}
@@ -4041,12 +3858,12 @@ export function ChannelPanel({
             {channelSortOrder === 'alphabetical' && !isSearchMode && !isWatchlistMode && !epgHiddenButtons.includes('alphabet-jumper') && (
               <div
                 className="epg-alphabet-dropdown-container"
-                onMouseEnter={() => setShowAlphabetMenu(true)}
-                onMouseLeave={() => setShowAlphabetMenu(false)}
+                {...filterMenuEvents('alphabet')}
               >
                 <button
                   className={`guide-nav-btn ${showAlphabetMenu ? 'active' : ''}`}
-                  onClick={() => setShowAlphabetMenu((prev) => !prev)}
+                  aria-expanded={showAlphabetMenu}
+                  onClick={event => setFilterMenu(!event.detail && showAlphabetMenu ? null : 'alphabet')}
                   title={t('jumpToLetter')}
                   style={{
                     padding: '0 8px',
@@ -4067,7 +3884,7 @@ export function ChannelPanel({
                           onClick={() => {
                             if (isAvailable) {
                               handleJumpToLetter(letter);
-                              setShowAlphabetMenu(false);
+                              setFilterMenu(null);
                             }
                           }}
                           disabled={!isAvailable}
@@ -4112,12 +3929,12 @@ export function ChannelPanel({
                     <line x1="12" y1="17" x2="12" y2="21"/>
                   </svg>
                 )}
-                <span style={{ marginLeft: '4px', fontSize: '11px' }}>
+                <span className="guide-playback-mode-label" style={{ marginLeft: '4px', fontSize: '11px' }}>
                   {popoutMode === 'off' ? i18n.t('player:embedded') : popoutMode === 'popout' ? i18n.t('player:popout') : i18n.t('player:external')}
                 </span>
               </button>
             )}
-            {(!isSearchMode || (effectiveSearchTab === 'channels' && searchScope !== 'epg')) && (
+            {canNavigateTimeline && (
               <div className="guide-nav">
                 <button className="guide-nav-btn" onClick={goBack} title={t('previousHour')}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 18l-6-6 6-6" /></svg>
@@ -4128,7 +3945,7 @@ export function ChannelPanel({
                 </button>
               </div>
             )}
-            <button className="guide-close" onClick={onClose}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12" /></svg></button>
+            <button className="guide-close" onClick={onClose} aria-label={t('close')}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12" /></svg></button>
           </div>
         </div>
 
@@ -4145,6 +3962,7 @@ export function ChannelPanel({
               <input
                 type="text"
                 className="channel-search-input"
+                aria-label={t('searchChannelsPlaceholder')}
                 placeholder={t('searchChannelsPlaceholder')}
                 value={channelSearchQuery}
                 onChange={(e) => setChannelSearchQuery(e.target.value)}
@@ -4153,6 +3971,7 @@ export function ChannelPanel({
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
                     setChannelSearchQuery('');
+                    e.stopPropagation();
                     (e.target as HTMLInputElement).blur();
                   }
                 }}
@@ -4182,6 +4001,7 @@ export function ChannelPanel({
                     <input
                       type="text"
                       className="channel-search-input"
+                      aria-label={t('searchChannelsPlaceholder')}
                       placeholder={t('searchChannelsPlaceholder')}
                       value={channelSearchQuery}
                       onChange={(e) => setChannelSearchQuery(e.target.value)}
@@ -4190,6 +4010,7 @@ export function ChannelPanel({
                       onKeyDown={(e) => {
                         if (e.key === 'Escape') {
                           setChannelSearchQuery('');
+                          e.stopPropagation();
                           (e.target as HTMLInputElement).blur();
                         }
                       }}
@@ -4206,10 +4027,12 @@ export function ChannelPanel({
             <div className="guide-time-header-grid">
               {timeSlots.map((slot, i) => {
                 const position = getTimeSlotPosition(slot);
-                if (position < 0 || position > availableWidth) return null;
+                if (position < 0 || (i > 0 && position + markerWidth > availableWidth)) return null;
+                const label = formatEpgTime(slot);
                 return (
-                  <span key={i} className="guide-time-marker" style={{ left: position }}>
-                    {formatEpgTime(slot)}
+                  <span key={i} className="guide-time-marker" title={label}
+                    style={{ left: position, maxWidth: Math.min(pixelsPerHour, availableWidth - position) }}>
+                    {label}
                   </span>
                 );
               })}
@@ -4240,7 +4063,7 @@ export function ChannelPanel({
         <div className="guide-content" style={{ position: 'relative' }}>
           {isWatchlistMode ? (
             /* Watchlist View - Shows watchlist items with edit/delete buttons */
-            <div className="guide-search-results guide-channels">
+            <div className="guide-search-results guide-channels guide-watchlist">
               {watchlistItems && watchlistItems.length > 0 ? (
                 (() => {
                   const now = new Date();
@@ -4271,7 +4094,7 @@ export function ChannelPanel({
                       {liveItems.length > 0 && (
                         <div className="search-section">
                           <div className="search-section-subtitle">
-                            <span className="live-dot"></span> Live Now ({liveItems.length})
+                            <span className="live-dot"></span> {i18n.t('common:live')} ({liveItems.length})
                           </div>
                           {liveItems.map(({ item, channel }) => (
                             <WatchlistRow
@@ -4299,7 +4122,7 @@ export function ChannelPanel({
                       {upcomingItems.length > 0 && (
                         <div className="search-section">
                           {liveItems.length > 0 && (
-                            <div className="search-section-subtitle">Upcoming ({upcomingItems.length})</div>
+                            <div className="search-section-subtitle">{i18n.t('common:upcoming')} ({upcomingItems.length})</div>
                           )}
                           {upcomingItems.map(({ item, channel }) => (
                             <WatchlistRow
@@ -4349,6 +4172,7 @@ export function ChannelPanel({
                           items={searchChannels}
                           estimateItemHeight={searchChannelRowHeight}
                           onVirtualItemsChange={onSearchChannelVirtualItemsChange}
+                          onRangeChange={trackSearchRange}
                           renderItem={(channel, index) => (
                             <ChannelRowVirtuoso
                               index={index}
@@ -4511,7 +4335,7 @@ export function ChannelPanel({
           )}
           {/* Current time indicator - spans through all channel rows, but stops
               at the last rendered row instead of the bottom of the panel */}
-          {!isSearchMode && !isWatchlistMode && currentTimeIndicatorPosition !== null && (
+          {!isSearchMode && !isWatchlistMode && filteredChannels.length > 0 && currentTimeIndicatorPosition !== null && (
             <div
               className="guide-current-time-indicator"
               style={{

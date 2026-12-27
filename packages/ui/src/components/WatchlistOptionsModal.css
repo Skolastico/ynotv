@@ -17,6 +17,11 @@
   border-radius: 12px;
   width: 90%;
   max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  overflow-wrap: anywhere;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
 }
 
@@ -55,6 +60,8 @@
 
 .watchlist-modal-body {
   padding: 20px;
+  overflow-y: auto;
+  min-height: 60px;
 }
 
 .watchlist-program-info {
@@ -169,6 +176,7 @@
 .watchlist-modal-footer {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 16px 20px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
@@ -202,4 +210,27 @@
 
 .watchlist-btn.primary:hover {
   background: var(--accent-secondary, #0099cc);
+}
+
+[data-theme="light"] .watchlist-modal {
+  background: var(--lt-bg-surface, #fff);
+}
+
+[data-theme="light"] .watchlist-modal :is(.watchlist-modal-close, .watchlist-program-time, .watchlist-reminder-input span, .watchlist-option-detail label, .watchlist-hint, .watchlist-btn.secondary) {
+  color: var(--text-secondary, #334155);
+}
+
+[data-theme="light"] .watchlist-modal :is(.watchlist-btn.secondary, .watchlist-reminder-input input) {
+  border-color: var(--surface-border, #94a3b8);
+}
+
+[data-theme="light"] .watchlist-modal .watchlist-btn.primary {
+  background: var(--lt-accent, #005ebd);
+  color: #fff;
+}
+
+@media (max-height: 520px) {
+  .watchlist-modal-header, .watchlist-modal-footer { padding: 10px 14px; }
+  .watchlist-modal-body { padding: 8px 14px; }
+  .watchlist-program-info, .watchlist-option-section { margin-bottom: 12px; }
 }

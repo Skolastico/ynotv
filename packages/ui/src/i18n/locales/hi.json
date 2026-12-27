@@ -1504,6 +1504,7 @@
       "disclaimer": "अस्वीकरण: ynoTV एक स्वतंत्र ओपन सोर्स डेस्कटॉप क्लाइंट है और Nuvio से संबद्ध या समर्थित नहीं है। आपके लॉगिन क्रेडेंशियल का उपयोग केवल सिंक करने के लिए Nuvio के सर्वर से सीधे कनेक्ट होने के लिए किया जाता है — ynoTV उन्हें कभी संग्रहीत या प्रसारित नहीं करता।",
       "syncedAt": "सिंक किया गया: {{time}}",
       "profileNamePlaceholder": "प्रोफ़ाइल नाम",
+      "profileColor": "प्रोफ़ाइल का रंग",
       "deleteProfileConfirm": "क्या आप वाकई प्रोफ़ाइल «{{name}}» हटाना चाहते हैं? इससे इस प्रोफ़ाइल का सारा सिंक किया गया डेटा हट जाएगा।",
       "deleteProfileTooltip": "प्रोफ़ाइल डेटा हटाएँ",
       "tmdbTokenPlaceholder": "eyJhbGciOiJIUzI1Ni...",
@@ -2921,6 +2922,21 @@
     "matches": "मैच",
     "searchEpgForTeam": "{{home}} बनाम {{away}} के लिए EPG खोजें",
     "searchEpgForQuery": "{{query}} के लिए EPG खोजें",
+    "alerts": {
+      "follow": "मैच फ़ॉलो करें",
+      "unfollow": "फ़ॉलो करना बंद करें",
+      "following": "फ़ॉलो किए गए मैच",
+      "started": "मैच शुरू",
+      "goal": "गोल",
+      "points": "स्कोर बदला",
+      "correction": "स्कोर सुधारा गया",
+      "period": "चरण {{period}}",
+      "break": "ब्रेक",
+      "resumed": "खेल फिर शुरू",
+      "finished": "अंतिम स्कोर",
+      "postponed": "स्थगित",
+      "cancelled": "रद्द"
+    },
     "gameCardAria": "{{away}} बनाम {{home}}, {{status}}",
     "statusScheduled": "निर्धारित",
     "league": "लीग",
@@ -3914,6 +3930,7 @@
     "logoLockedHint": "लोगो लॉक है — EPG मिलान, स्रोत, या ऑटो-मिलान बदलने पर भी यह लोगो सुरक्षित रहेगा।"
   },
   "live": {
+    "groupPickerDescription": "किसी समूह के चैनल और अभी चल रहे कार्यक्रम अपने अन्य विजेट के साथ दिखाने के लिए वह समूह चुनें।",
     "active": "सक्रिय",
     "clickPlusToSelect": "चैनल चुनने के लिए + क्लिक करें",
     "current": "वर्तमान",

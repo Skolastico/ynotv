@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import { formatDate } from '../../utils/dateTime';
+import { DialogSurface } from '../common/DialogSurface';
 
 interface SportsCalendarModalProps {
   isOpen: boolean;
@@ -29,16 +30,6 @@ export function SportsCalendarModal({
       setTempSelectedDate(new Date(selectedDate));
     }
   }, [isOpen, selectedDate]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth();
@@ -157,8 +148,8 @@ export function SportsCalendarModal({
   });
 
   return createPortal(
-    <div className="sports-calendar-modal-overlay" onClick={onClose}>
-      <div className="sports-calendar-modal-content" onClick={(e) => e.stopPropagation()}>
+    <div className="sports-calendar-modal-overlay" onClick={e => { if (e.currentTarget === e.target) onClose(); }}>
+      <DialogSurface className="sports-calendar-modal-content" label={i18n.t('sports:selectGameDate')} onDismiss={onClose}>
         {/* Header */}
         <div className="sports-calendar-modal-header">
           <div className="sports-calendar-header-title">
@@ -225,6 +216,8 @@ export function SportsCalendarModal({
               <button
                 key={index}
                 className={classNames}
+                aria-pressed={selected}
+                aria-label={formatDate(cell.date, { month: 'long', day: 'numeric', year: 'numeric' })}
                 onClick={() => handleCellClick(cell.date)}
               >
                 <span className="day-number">{cell.dayNumber}</span>
@@ -244,7 +237,7 @@ export function SportsCalendarModal({
             {i18n.t('common:done')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

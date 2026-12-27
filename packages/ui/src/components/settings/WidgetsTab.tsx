@@ -35,6 +35,7 @@ function SliderRow({
       </label>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
         <input
+          aria-label={label}
           type="range"
           min={min} max={max} step={step}
           value={value}
@@ -138,7 +139,7 @@ export function WidgetsTab({
         <div className="widget-preview-area">
           <div
             className="widget-preview-scaled"
-            style={{ transform: `scale(${previewScale})`, transformOrigin: 'top left' }}
+            style={{ zoom: previewScale }}
           >
             {/* Recent mock */}
             <div className="widget-preview-box">
@@ -169,12 +170,6 @@ export function WidgetsTab({
               </div>
             </div>
           </div>
-          {/* Height spacer */}
-          <div aria-hidden="true" style={{
-            height: `calc(${Math.round((172 + 36) * previewScale)}px + 8px)`,
-            width:  `calc(${Math.round(700      * previewScale)}px)`,
-            pointerEvents: 'none',
-          }} />
         </div>
       </div>
 
@@ -238,11 +233,10 @@ export function WidgetsTab({
             background: `linear-gradient(to bottom, rgba(0,0,0,${sportsBgOpacity}) 0%, rgba(0,0,0,${(sportsBgOpacity*0.5).toFixed(2)}) 60%, transparent 100%)`,
             padding: '8px 12px 20px',
             borderRadius: '8px',
-            transform: `scaleY(${sPreviewScale})`,
-            transformOrigin: 'top center',
-            overflow: 'hidden',
+            zoom: sPreviewScale,
+            overflowX: 'auto',
           }}>
-            <div style={{ display: 'flex', gap: '12px', overflowX: 'hidden' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
               {[
                 { league: 'NFL', away: 'KC', awayScore: 17, home: 'SF', homeScore: 14, status: 'Q3 8:42' },
                 { league: 'NBA', away: 'LAL', awayScore: 89, home: 'BOS', homeScore: 92, status: 'Q4 2:15' },

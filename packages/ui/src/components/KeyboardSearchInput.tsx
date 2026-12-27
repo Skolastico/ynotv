@@ -77,6 +77,7 @@ export function KeyboardSearchInput({
   return (
     <>
       <input
+        aria-label={label || placeholder}
         {...rest}
         ref={inputRef}
         type="text"

@@ -225,10 +225,12 @@ export const SearchResultRow = memo(function SearchResultRow({
         onContextMenu={handleChannelContextMenu}
         tabIndex={0}
         role="button"
+        aria-label={channel.alias || channel.name}
         onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            onPlay();
+            if (!e.repeat) onPlay();
           }
         }}
       >
@@ -265,7 +267,7 @@ export const SearchResultRow = memo(function SearchResultRow({
             <span className="guide-channel-number">Ch. {channel.channel_num}</span>
           )}
           {hasSourceInfo && (
-            <span className="guide-channel-source" style={{
+            <span className="guide-channel-source" title={channel.source_category_display || channel.source_name} style={{
               fontSize: '0.75rem',
               color: 'var(--text-muted, rgba(255, 255, 255, 0.5))',
               marginTop: '2px',

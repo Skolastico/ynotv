@@ -9,7 +9,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 10000;
+  z-index: 10500;
   animation: facFadeIn 0.18s ease-out;
 }
 
@@ -20,16 +20,20 @@
 
 .fac-modal {
   width: 920px;
-  max-width: 95vw;
+  max-width: 95%;
   height: 720px;
-  max-height: 92vh;
+  max-height: 92%;
   background: var(--bg-surface, #141721);
   border: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
   border-radius: 12px;
   display: flex;
   flex-direction: column;
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  overflow: hidden;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  container: auto-cluster / inline-size;
   color: var(--text-primary, #fff);
   font-family: inherit;
 }
@@ -82,6 +86,7 @@
 /* Tabs */
 .fac-nav-tabs {
   display: flex;
+  flex-wrap: wrap;
   padding: 0 22px;
   gap: 8px;
   border-bottom: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
@@ -130,7 +135,67 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  min-height: 0;
+  min-height: 160px;
+}
+
+.fac-modal button.fac-source-group-title {
+  font-family: inherit;
+  text-align: start;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+.fac-modal :is(button,input):focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+.fac-modal :is(.fac-close-btn, .fac-tab-btn:not(.active), .fac-setting-desc, .fac-footer-hint, .fac-category-count-bar,
+    .fac-source-cat-count:not(.has-selected), .fac-reason-pill, .fac-member-priority:not(.primary)) {
+  color: var(--text-secondary);
+}
+.fac-modal :is(.fac-source-group-title, .fac-group-card-name, .fac-country-chip, .fac-btn-mini, .fac-btn-secondary, .fac-card-dismiss-btn) {
+  color: var(--text-primary);
+}
+[data-theme="light"] .fac-modal {
+  background: var(--bg-secondary, #f8fafc);
+  --accent-primary: #0056ad;
+}
+[data-theme="light"] .fac-modal :is(.fac-section, .fac-source-category-group, .fac-group-card, .fac-search-input, .fac-btn-secondary) {
+  border-color: var(--border-color);
+  background: var(--bg-primary, #fff);
+  color: var(--text-primary);
+}
+[data-theme="light"] .fac-modal :is(.fac-tab-btn.active, .fac-source-cat-count.has-selected) {
+  color: color-mix(in srgb, var(--accent-primary) 80%, black);
+}
+[data-theme="light"] .fac-modal :is(.fac-btn-mini.active, .fac-country-chip.selected) { color: var(--text-primary); }
+[data-theme="light"] .fac-modal :is(.fac-nav-tabs, .fac-source-group-header) { background: rgb(0 0 0 / 4%); }
+[data-theme="light"] .fac-modal :is(.fac-btn-primary, .fac-card-accept-btn) { color: #fff; }
+[data-theme="light"] .fac-modal :is(.fac-search-wrap svg, .fac-search-clear, .fac-source-chevron, .fac-quality-tag) {
+  color: var(--text-secondary);
+}
+[data-theme="light"] .fac-modal .fac-confidence-pill { color: var(--status-success-text, #155a31); }
+[data-theme="light"] .fac-modal .fac-save-error { color: var(--status-danger-text, #991b1b); }
+.fac-modal :is(.fac-group-card-header, .fac-group-card-title-row, .fac-member-row, .fac-results-summary) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fac-modal .fac-search-input { box-sizing: border-box; min-width: 0; }
+.fac-modal :is(.fac-footer, .fac-footer-actions) { flex-wrap: wrap; gap: 8px; }
+.fac-modal .fac-footer-hint { flex: 1 1 180px; }
+@container auto-cluster (max-width: 600px) {
+  .fac-modal :is(.fac-header, .fac-footer, .fac-body, .fac-section) { padding: 10px 12px; }
+  .fac-nav-tabs { padding-inline: 8px; gap: 4px; }
+  .fac-nav-tabs .fac-tab-btn { padding: 7px 8px; }
+  .fac-setting-row { flex-wrap: wrap; gap: 8px; }
+  .fac-setting-row:has(.fac-checkbox-label) .fac-setting-label { flex: 1 1 160px; }
+  .fac-setting-row > div:not(.fac-setting-label) { flex-wrap: wrap; }
+  .fac-setting-row .fac-slider-wrap { min-width: 0; flex: 1 1 190px; }
+  .fac-slider-wrap input[type="range"] { min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fac-overlay { animation: none; }
 }
 
 /* Form Sections */

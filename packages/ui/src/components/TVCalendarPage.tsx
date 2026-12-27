@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import './TVCalendarPage.css';
 import { ShowDetailsModal } from './ShowDetailsModal';
+import { DialogSurface } from './common/DialogSurface';
 import { matchesSearch } from '../utils/searchNormalization';
 import { TVCalendarTab } from './settings/TVCalendarTab';
 import { db, addTvEpisodeToWatchlist, clearAutoAddedEpisodesForShow, type StoredChannel, type AutoAddEpisode } from '../db';
@@ -9,6 +10,8 @@ import { useEpgClockFormat } from '../stores/uiStore';
 import { useTranslation } from 'react-i18next';
 import i18n, { translateNativeError } from '../i18n';
 import { formatTime, formatDate } from '../utils/dateTime';
+import { episodeStart, upcomingBroadcasts } from './TVCalendarEpisodes';
+import { calendarDay, calendarKey, calendarMonth } from '../utils/calendarDate';
 
 const WEEKDAY_KEYS: Record<string, 'weekdaySun' | 'weekdayMon' | 'weekdayTue' | 'weekdayWed' | 'weekdayThu' | 'weekdayFri' | 'weekdaySat'> = {
   Sun: 'weekdaySun', Mon: 'weekdayMon', Tue: 'weekdayTue', Wed: 'weekdayWed', Thu: 'weekdayThu', Fri: 'weekdayFri', Sat: 'weekdaySat',
@@ -41,7 +44,7 @@ const saveCacheToStorage = (cache: Record<number, EpisodeCache>) => {
 
 // Global cache for TVMaze API responses - persists across component unmounts
 interface EpisodeCache {
-  episodes: any[];
+  episodes: UpcomingEpisode[];
   nextAirDate: string | null;
   lastFetched: number;
 }
@@ -208,18 +211,26 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
   const [now, setNow] = useState(() => new Date());
   const [episodes, setEpisodes] = useState<CalendarEpisode[]>([]);
   const [calendarLoading, setCalendarLoading] = useState(true);
+  const [calendarRevision, setCalendarRevision] = useState(0);
+  const [calendarFailed, setCalendarFailed] = useState(false);
+  const [showsRevision, setShowsRevision] = useState(0);
+  const [showsFailed, setShowsFailed] = useState(false);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
 
   // My Shows state
   const [shows, setShows] = useState<TrackedShow[]>([]);
-  const [showsLoading, setShowsLoading] = useState(true);
+  const [showsLoadedFor, setShowsLoadedFor] = useState<TVCalendarTab | null>(null);
+  const showsLoading = showsLoadedFor !== activeTab;
   const [showSearchQuery, setShowSearchQuery] = useState('');
   const [removingId, setRemovingId] = useState<number | null>(null);
 
   // Search tab state
   const [tvmazeQuery, setTvmazeQuery] = useState('');
   const [tvmazeResults, setTvmazeResults] = useState<TVMazeSearchResult[]>([]);
-  const [tvmazeLoading, setTvmazeLoading] = useState(false);
+  const [searchState, setSearchState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
+  const searchRequest = useRef(0);
+  const tvmazeLoading = searchState === 'loading';
   const [addingShowId, setAddingShowId] = useState<number | null>(null);
 
   // Selected show details
@@ -305,8 +316,9 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
   const [upcomingEpisodes, setUpcomingEpisodes] = useState<UpcomingEpisode[]>([]);
   const [upcomingLoading, setUpcomingLoading] = useState(true);
   const [upcomingError, setUpcomingError] = useState<string | null>(null);
+  const [upcomingRevision, setUpcomingRevision] = useState(0);
   const [upcomingDate, setUpcomingDate] = useState<string>(() => {
-    return new Date().toISOString().split('T')[0];
+    return calendarKey(new Date());
   });
 
   const monthKey = useMemo(() => {
@@ -318,68 +330,77 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
   // Load calendar episodes
   useEffect(() => {
     if (activeTab !== 'calendar') return;
+    let active = true;
     setCalendarLoading(true);
+    setCalendarFailed(false);
     invoke<CalendarEpisode[]>('get_calendar_episodes', { month: monthKey })
-      .then(setEpisodes)
-      .catch(console.error)
-      .finally(() => setCalendarLoading(false));
-  }, [monthKey, activeTab]);
+      .then(rows => { if (active) setEpisodes(rows ?? []); })
+      .catch(error => {
+        if (active) {
+          setEpisodes([]);
+          setCalendarFailed(true);
+        }
+        console.error(error);
+      })
+      .finally(() => { if (active) setCalendarLoading(false); });
+    return () => { active = false; };
+  }, [monthKey, activeTab, calendarRevision]);
 
-  // Load tracked shows
+  // The tracking buttons also need the latest list when opened before My Shows.
   useEffect(() => {
-    if (activeTab !== 'myshows') return;
-    loadShows();
-  }, [activeTab]);
+    setShowsLoadedFor(null);
+    setShowsFailed(false);
+    if (activeTab !== 'myshows' && activeTab !== 'search' && activeTab !== 'upcoming') return;
+    let active = true;
+    invoke<TrackedShow[]>('get_tracked_shows')
+      .then(rows => { if (active) setShows(rows ?? []); })
+      .catch(error => {
+        if (active) setShowsFailed(true);
+        console.error('[TVCalendarPage] Failed to load shows:', error);
+      })
+      .finally(() => { if (active) setShowsLoadedFor(activeTab); });
+    return () => { active = false; };
+  }, [activeTab, showsRevision]);
+
+  const trackedIds = useMemo(() => new Set(shows.map(show => show.tvmaze_id)), [shows]);
 
   // Load episodes for tracked shows
   useEffect(() => {
-    if (activeTab !== 'myshows' || shows.length === 0) return;
+    if (activeTab !== 'myshows' || showsLoading || showsFailed || shows.length === 0) return;
     loadEpisodesForShows();
-  }, [activeTab, shows]);
+  }, [activeTab, shows, showsLoading, showsFailed]);
 
   // Load upcoming shows
   useEffect(() => {
     if (activeTab !== 'upcoming') return;
-    loadUpcomingShows();
-  }, [activeTab, upcomingDate]);
-
-  // Group upcoming episodes by date
-  const groupedUpcomingEpisodes = useMemo(() => {
-    const groups: Record<string, UpcomingEpisode[]> = {};
-    upcomingEpisodes.forEach(ep => {
-      const date = ep.airdate || 'Unknown';
-      if (!groups[date]) groups[date] = [];
-      groups[date].push(ep);
-    });
-    return groups;
-  }, [upcomingEpisodes]);
+    const request = new AbortController();
+    loadUpcomingShows(request.signal);
+    return () => request.abort();
+  }, [activeTab, upcomingDate, upcomingRevision]);
 
   // Navigation helpers for date
   const goToPreviousDay = () => {
-    const date = new Date(upcomingDate);
-    date.setDate(date.getDate() - 1);
-    setUpcomingDate(date.toISOString().split('T')[0]);
+    setUpcomingDate(date => calendarKey(calendarDay(date, -1)));
   };
 
   const goToNextDay = () => {
-    const date = new Date(upcomingDate);
-    date.setDate(date.getDate() + 1);
-    setUpcomingDate(date.toISOString().split('T')[0]);
+    setUpcomingDate(date => calendarKey(calendarDay(date, 1)));
   };
 
   const goToToday = () => {
-    setUpcomingDate(new Date().toISOString().split('T')[0]);
+    setUpcomingDate(calendarKey(new Date()));
   };
 
   // Show types to filter out from Upcoming Shows
   const EXCLUDED_TYPES = ['Talk Show', 'News', 'Game Show', 'Sports', 'Variety'];
 
-  async function loadUpcomingShows() {
+  async function loadUpcomingShows(signal: AbortSignal) {
     setUpcomingLoading(true);
     setUpcomingError(null);
     try {
       const response = await fetch(
-        `https://api.tvmaze.com/schedule?country=US&date=${upcomingDate}`
+        `https://api.tvmaze.com/schedule?country=US&date=${upcomingDate}`,
+        { signal }
       );
       if (!response.ok) throw new Error(`Failed to fetch schedule for ${upcomingDate}`);
 
@@ -399,29 +420,17 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
         return true;
       });
 
-      setUpcomingEpisodes(filteredEpisodes);
+      if (!signal.aborted) setUpcomingEpisodes(filteredEpisodes);
     } catch (e: any) {
+      if (signal.aborted) return;
       console.error('[TVCalendarPage] Failed to load upcoming shows:', e);
       setUpcomingError(translateNativeError(e.toString()) || e.toString());
     } finally {
-      setUpcomingLoading(false);
-    }
-  }
-
-  async function loadShows() {
-    setShowsLoading(true);
-    try {
-      const result = await invoke<TrackedShow[]>('get_tracked_shows');
-      setShows(result);
-    } catch (e) {
-      console.error('[TVCalendarPage] Failed to load shows:', e);
-    } finally {
-      setShowsLoading(false);
+      if (!signal.aborted) setUpcomingLoading(false);
     }
   }
 
   async function loadEpisodesForShows() {
-    const now = new Date();
     const episodeMap: Record<number, UpcomingEpisode[]> = {};
     const loadingSet = new Set<number>();
 
@@ -430,7 +439,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
       const cache = episodeCache.current[show.tvmaze_id];
       if (cache && !isCacheStale(cache)) {
         // Use cached data
-        episodeMap[show.tvmaze_id] = cache.episodes;
+        episodeMap[show.tvmaze_id] = upcomingBroadcasts(cache.episodes);
       } else {
         // Need to fetch
         loadingSet.add(show.tvmaze_id);
@@ -439,14 +448,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
 
     // If all shows are cached, just update state and return
     if (loadingSet.size === 0) {
-      const cachedEpisodes: Record<number, UpcomingEpisode[]> = {};
-      for (const show of shows) {
-        const cache = episodeCache.current[show.tvmaze_id];
-        if (cache) {
-          cachedEpisodes[show.tvmaze_id] = cache.episodes;
-        }
-      }
-      setShowEpisodes(cachedEpisodes);
+      setShowEpisodes(episodeMap);
       return;
     }
 
@@ -463,14 +465,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
                 tvmazeId: show.tvmaze_id,
               });
 
-              // Filter future episodes and sort by date
-              const futureEpisodes = result.episodes
-                .filter((ep) => ep.airdate && new Date(ep.airdate) >= now)
-                .sort((a, b) => {
-                  const dateA = a.airdate ? new Date(a.airdate).getTime() : 0;
-                  const dateB = b.airdate ? new Date(b.airdate).getTime() : 0;
-                  return dateA - dateB;
-                });
+              const futureEpisodes = upcomingBroadcasts(result.episodes);
 
               // Get next air date
               const nextAirDate = futureEpisodes.length > 0 ? futureEpisodes[0].airdate || null : null;
@@ -487,7 +482,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
               console.error(`[TVCalendarPage] Failed to load episodes for ${show.show_name}:`, e);
               // Keep cached data if available, otherwise empty
               const cached = episodeCache.current[show.tvmaze_id];
-              episodeMap[show.tvmaze_id] = cached?.episodes || [];
+              episodeMap[show.tvmaze_id] = upcomingBroadcasts(cached?.episodes || []);
             }
             resolve();
           });
@@ -514,38 +509,34 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
     return html.replace(/<[^>]*>/g, '');
   }
 
-  // Handle episode click - show episode details
-  async function handleEpisodeClick(episode: CalendarEpisode) {
-    if (!episode.tvmaze_episode_id) {
-      console.log('[TVCalendarPage] No tvmaze_episode_id available for this episode');
-      return;
-    }
-    setSelectedEpisode(episode);
-    setEpisodeDetailsLoading(true);
+  useEffect(() => {
     setEpisodeDetails(null);
-    try {
-      const details = await invoke('get_episode_details', { tvmazeEpisodeId: episode.tvmaze_episode_id });
-      setEpisodeDetails(details);
-    } catch (e) {
-      console.error('[TVCalendarPage] Failed to load episode details:', e);
-    } finally {
-      setEpisodeDetailsLoading(false);
-    }
-  }
+    setEpisodeDetailsLoading(!!selectedEpisode?.tvmaze_episode_id);
+    if (!selectedEpisode?.tvmaze_episode_id) return;
+    let active = true;
+    invoke('get_episode_details', { tvmazeEpisodeId: selectedEpisode.tvmaze_episode_id })
+      .then(details => { if (active) setEpisodeDetails(details); })
+      .catch(error => console.error('[TVCalendarPage] Failed to load episode details:', error))
+      .finally(() => { if (active) setEpisodeDetailsLoading(false); });
+    return () => { active = false; };
+  }, [selectedEpisode]);
 
   // TVMaze search
-  const searchTVMaze = useCallback(async () => {
-    if (!tvmazeQuery.trim()) return;
-    setTvmazeLoading(true);
+  async function searchTVMaze() {
+    if (!tvmazeQuery.trim() || tvmazeLoading) return;
+    const request = ++searchRequest.current;
+    setSearchState('loading');
     try {
       const results = await invoke<TVMazeSearchResult[]>('search_tvmaze', { query: tvmazeQuery.trim() });
-      setTvmazeResults(results);
+      if (request !== searchRequest.current) return;
+      setTvmazeResults(results ?? []);
+      setSearchState('done');
     } catch (e) {
+      if (request !== searchRequest.current) return;
       console.error('[TVCalendarPage] TVMaze search failed:', e);
-    } finally {
-      setTvmazeLoading(false);
+      setSearchState('error');
     }
-  }, [tvmazeQuery]);
+  }
 
   async function addShow(show: TVMazeShow, networkName?: string) {
     setAddingShowId(show.id);
@@ -558,8 +549,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
         channelId: null,
         status: show.status ?? null,
       });
-      // Refresh shows and switch to My Shows
-      await loadShows();
+      setShowSearchQuery('');
       setActiveTab('myshows');
     } catch (e: any) {
       alert(t('failedToAdd', { error: String(e) }));
@@ -642,8 +632,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
       }
 
       // Refresh calendar
-      const eps = await invoke<CalendarEpisode[]>('get_calendar_episodes', { month: monthKey });
-      setEpisodes(eps);
+      setCalendarRevision(value => value + 1);
     } catch (e) {
       alert(t('syncFailed', { error: String(e) }));
     } finally {
@@ -653,11 +642,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
 
   // Calendar helpers
   function changeMonth(delta: number) {
-    setNow(prev => {
-      const n = new Date(prev);
-      n.setMonth(n.getMonth() + delta);
-      return n;
-    });
+    setNow(prev => calendarMonth(prev, delta));
   }
 
   const daysInMonth = useMemo(() => {
@@ -718,11 +703,17 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
 
       <div className="tvcp-search-box">
         <input
-          type="text"
+          type="search"
+          aria-label={t('searchShows')}
           placeholder={t('searchPlaceholder')}
           value={tvmazeQuery}
-          onChange={e => setTvmazeQuery(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && searchTVMaze()}
+          onChange={e => {
+            searchRequest.current++;
+            setTvmazeQuery(e.target.value);
+            setTvmazeResults([]);
+            setSearchState('idle');
+          }}
+          onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && searchTVMaze()}
         />
         <button onClick={searchTVMaze} disabled={tvmazeLoading || !tvmazeQuery.trim()}>
           {tvmazeLoading ? (
@@ -734,7 +725,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
         </button>
       </div>
 
-      {tvmazeResults.length > 0 && (
+      {searchState === 'done' && tvmazeResults.length > 0 && (
         <div className="tvcp-search-results">
           <h3>{t('searchResults')}</h3>
           <div className="tvcp-results-grid">
@@ -768,9 +759,9 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
                   <button
                     className="tvcp-add-show-btn"
                     onClick={() => addShow(result.show)}
-                    disabled={addingShowId === result.show.id}
+                    disabled={showsLoading || showsFailed || addingShowId != null || trackedIds.has(result.show.id)}
                   >
-                    {addingShowId === result.show.id ? (
+                    {trackedIds.has(result.show.id) ? t('tracked') : addingShowId === result.show.id ? (
                       <>
                         <div className="tvcp-spinner-small" />
                         {t('adding')}
@@ -792,14 +783,28 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
         </div>
       )}
 
-      {tvmazeResults.length === 0 && tvmazeQuery && !tvmazeLoading && (
-        <div className="tvcp-search-empty">
+      {searchState === 'error' && (
+        <div className="tvcp-upcoming-error" role="alert">
+          <p>{t('searchFailed')}</p>
+          <button onClick={searchTVMaze}>{i18n.t('common:retry')}</button>
+        </div>
+      )}
+      {tvmazeResults.length === 0 && searchState === 'done' && (
+        <div className="tvcp-search-empty" role="status">
           <ShowsIcon />
           <p>{t('noShowsTryDifferent')}</p>
         </div>
       )}
     </div>
   );
+
+  const episodeTime = (ep: CalendarEpisode) => ep.airstamp
+    ? formatTime(new Date(ep.airstamp), { hour: '2-digit', minute: '2-digit', hour12: epgClockFormat !== '24h' })
+    : ep.airtime ?? t('tba');
+
+  const dayLabel = selectedDay ? formatDate(calendarDay(selectedDay), {
+    weekday: 'long', month: 'long', day: 'numeric',
+  }) : '';
 
   // Render Calendar Tab
   const renderCalendarTab = () => {
@@ -811,7 +816,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
           <h2>{t('title')}</h2>
           <div className="tvcp-calendar-controls">
             <button onClick={() => changeMonth(-1)}>← {t('prev')}</button>
-            <span className="tvcp-month-label">{monthLabel}</span>
+            <span className="tvcp-month-label" aria-live="polite">{monthLabel}</span>
             <button onClick={() => changeMonth(1)}>{t('next')} →</button>
             <button onClick={manualSync} disabled={syncing} className="tvcp-sync-btn">
               {syncing ? t('syncing') : `↻ ${t('sync')}`}
@@ -831,10 +836,15 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
               <div className="tvcp-spinner" />
               <span>{t('loadingEpisodes')}</span>
             </div>
+          ) : calendarFailed ? (
+            <div className="tvcp-upcoming-error" role="alert">
+              <p>{t('title')} · {i18n.t('common:unknownErrorOccurred')}</p>
+              <button onClick={() => setCalendarRevision(value => value + 1)}>{i18n.t('common:retry')}</button>
+            </div>
           ) : (
             <div className="tvcp-calendar-grid">
               {daysInMonth.map(date => {
-                const dateKey = date.toISOString().slice(0, 10);
+                const dateKey = calendarKey(date);
                 const dayEps = episodesByDay[dateKey] ?? [];
                 const isCurrentMonth = date.getMonth() === now.getMonth();
                 const isToday = new Date().toDateString() === date.toDateString();
@@ -847,25 +857,27 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
                     <div className="tvcp-daynum">{date.getDate()}</div>
                     <div className="tvcp-daycontent">
                       {dayEps.slice(0, 3).map((ep, i) => (
-                        <div
+                        <button type="button"
                           key={i}
                           className="tvcp-episode"
                           data-key={ep.tvmaze_episode_id ?? `${ep.airdate ?? ''}|${ep.show_name}|${ep.season ?? ''}|${ep.episode ?? ''}`}
-                          onClick={() => handleEpisodeClick(ep)}
+                          onClick={() => setSelectedEpisode(ep)}
                           style={{ cursor: 'pointer' }}
                           title={`${ep.show_name} S${ep.season ?? '?'}E${ep.episode ?? '?'}${ep.channel_name ? ` ${t('onChannel', { channel: ep.channel_name })}` : ''} - ${t('clickForDetails')}`}
                         >
-                          <span className="tvcp-ep-time">
-                            {/* Use airstamp for accurate local timezone conversion */}
-                            {ep.airstamp
-                              ? formatTime(new Date(ep.airstamp), { hour: '2-digit', minute: '2-digit', hour12: epgClockFormat !== '24h' })
-                              : ep.airtime ?? t('tba')}
-                          </span>
+                          <span className="tvcp-ep-time">{episodeTime(ep)}</span>
                           <span className="tvcp-ep-show">{ep.show_name}</span>
-                        </div>
+                        </button>
                       ))}
-                      {dayEps.length > 3 && (
-                        <div className="tvcp-more-episodes">{t('moreCount', { count: dayEps.length - 3 })}</div>
+                      {dayEps.length > 0 && (
+                        <button
+                          className={`tvcp-more-episodes${dayEps.length <= 3 ? ' compact-only' : ''}`}
+                          aria-label={`${formatDate(date, { month: 'long', day: 'numeric' })}, ${t('episodesCount', { count: dayEps.length })}`}
+                          onClick={() => setSelectedDay(dateKey)}
+                        >
+                          <span>{dayEps.length > 3 && t('moreCount', { count: dayEps.length - 3 })}</span>
+                          <span>{dayEps.length}</span>
+                        </button>
                       )}
                     </div>
                   </div>
@@ -880,7 +892,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
 
   // Render Upcoming Shows Tab
   const renderUpcomingTab = () => {
-    const dateObj = new Date(upcomingDate);
+    const dateObj = calendarDay(upcomingDate);
     const isToday = dateObj.toDateString() === new Date().toDateString();
     const episodes = upcomingEpisodes;
 
@@ -905,8 +917,9 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
           <div className="tvcp-date-picker-center">
             <input
               type="date"
+              aria-label={t('upcomingShows')}
               value={upcomingDate}
-              onChange={(e) => setUpcomingDate(e.target.value)}
+              onChange={(e) => { if (e.target.value) setUpcomingDate(e.target.value); }}
               className="tvcp-date-input"
             />
             {!isToday && (
@@ -936,7 +949,9 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
           <span className="tvcp-date-full">
             {formatDate(dateObj, { weekday: 'long', month: 'long', day: 'numeric' })}
           </span>
-          <span className="tvcp-date-count">{t('episodesCount', { count: episodes.length })}</span>
+          {!upcomingLoading && !upcomingError && (
+            <span className="tvcp-date-count">{t('episodesCount', { count: episodes.length })}</span>
+          )}
         </div>
 
         {upcomingLoading ? (
@@ -948,7 +963,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
           <div className="tvcp-upcoming-error">
             <p>{t('failedLoadUpcoming')}</p>
             <span>{upcomingError}</span>
-            <button onClick={loadUpcomingShows}>{i18n.t('common:retry')}</button>
+            <button onClick={() => setUpcomingRevision(value => value + 1)}>{i18n.t('common:retry')}</button>
           </div>
         ) : episodes.length === 0 ? (
           <div className="tvcp-upcoming-empty">
@@ -965,7 +980,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
                       const isAdding = addingShowId === show?.id;
 
                       // Check if show is already tracked
-                      const isTracked = shows.some(s => s.tvmaze_id === show?.id);
+                      const isTracked = show && trackedIds.has(show.id);
 
                       return (
                         <div key={episode.id} className="tvcp-upcoming-card" data-key={episode.id}>
@@ -1046,7 +1061,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
                                 e.stopPropagation();
                                 addShow(show, show.network?.name || show.webChannel?.name);
                               }}
-                              disabled={isAdding}
+                              disabled={showsLoading || showsFailed || addingShowId != null}
                               title={t('addToMyShows')}
                             >
                               {isAdding ? (
@@ -1086,14 +1101,15 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
     <div className="tvcp-myshows-tab">
       <div className="tvcp-myshows-header">
         <h2>{t('myShows')}</h2>
-        <div className="tvcp-myshows-search">
+        {shows.length > 0 && <div className="tvcp-myshows-search">
           <input
-            type="text"
+            type="search"
+            aria-label={t('searchYourShowsPlaceholder')}
             placeholder={t('searchYourShowsPlaceholder')}
             value={showSearchQuery}
             onChange={e => setShowSearchQuery(e.target.value)}
           />
-        </div>
+        </div>}
       </div>
 
       {showsLoading ? (
@@ -1104,8 +1120,13 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
       ) : filteredShows.length === 0 ? (
         <div className="tvcp-myshows-empty">
           <ShowsIcon />
-          <h3>{showSearchQuery ? t('noShowsMatch') : t('noShowsTracked')}</h3>
-          <p>{showSearchQuery ? t('tryDifferentTerm') : t('goToSearchTab')}</p>
+          <h3>{shows.length ? t('noShowsMatch') : t('noShowsTracked')}</h3>
+          <p>{shows.length ? t('tryDifferentTerm') : t('findAndTrack')}</p>
+          {shows.length ? (
+            <button className="tvcp-add-show-btn" onClick={() => setShowSearchQuery('')}>{i18n.t('common:clearSearch')}</button>
+          ) : (
+            <button className="tvcp-add-show-btn" onClick={() => setActiveTab('search')}>{t('searchShows')}</button>
+          )}
         </div>
       ) : (
         <div className="tvcp-myshows-grid">
@@ -1113,12 +1134,10 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
             <div
               key={show.tvmaze_id}
               className="tvcp-myshow-card"
-              onClick={() => setSelectedShow(show)}
-              style={{ cursor: 'pointer' }}
             >
               <div className="tvcp-myshow-poster">
                 {show.show_image ? (
-                  <img src={show.show_image} alt={show.show_name} />
+                  <img loading="lazy" src={show.show_image} alt="" />
                 ) : (
                   <div className="tvcp-myshow-placeholder">
                     <ShowsIcon />
@@ -1132,7 +1151,11 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
                 </span>
               </div>
               <div className="tvcp-myshow-info">
-                <h4>{show.show_name}</h4>
+                <h4>
+                  <button type="button" className="tvcp-show-details" onClick={() => setSelectedShow(show)} title={show.show_name}>
+                    {show.show_name}
+                  </button>
+                </h4>
                 {(() => {
                   const nextEp = showEpisodes[show.tvmaze_id]?.[0];
                   const isLoading = loadingEpisodes.has(show.tvmaze_id);
@@ -1162,7 +1185,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
                           </div>
                           {nextEp.airdate && (
                             <div className="tvcp-myshow-upcoming-date">
-                              {formatDate(new Date(nextEp.airdate), {
+                              {formatDate(new Date(episodeStart(nextEp)), {
                                 month: 'short',
                                 day: 'numeric',
                                 weekday: 'short'
@@ -1200,6 +1223,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
                   }}
                   disabled={removingId === show.tvmaze_id}
                   title={t('removeShow')}
+                  aria-label={t('removeShow') + ' · ' + show.show_name}
                 >
                   {removingId === show.tvmaze_id ? (
                     <div className="tvcp-spinner-small" />
@@ -1236,8 +1260,8 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
   return (
     <div className="tvcp-page">
       {/* Top Navigation */}
-      <header className="tvcp-topbar">
-        <div className="tvcp-topbar-left">
+      <header className="tvcp-topbar page-tabs">
+        <div className="tvcp-topbar-left page-tabs-left">
           <div className="tvcp-brand">
             <svg className="tvcp-brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
@@ -1249,9 +1273,11 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
           </div>
         </div>
 
-        <div className="tvcp-topbar-center">
+        <div className="tvcp-topbar-center page-tabs-center">
           <button
             className={`tvcp-topbar-item ${activeTab === 'search' ? 'active' : ''}`}
+            aria-pressed={activeTab === 'search'}
+            title={t('searchShows')}
             data-key="search"
             onClick={() => setActiveTab('search')}
           >
@@ -1260,6 +1286,8 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
           </button>
           <button
             className={`tvcp-topbar-item ${activeTab === 'calendar' ? 'active' : ''}`}
+            aria-pressed={activeTab === 'calendar'}
+            title={t('calendar')}
             data-key="calendar"
             onClick={() => setActiveTab('calendar')}
           >
@@ -1268,6 +1296,8 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
           </button>
           <button
             className={`tvcp-topbar-item ${activeTab === 'upcoming' ? 'active' : ''}`}
+            aria-pressed={activeTab === 'upcoming'}
+            title={t('upcomingShows')}
             data-key="upcoming"
             onClick={() => setActiveTab('upcoming')}
           >
@@ -1276,6 +1306,8 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
           </button>
           <button
             className={`tvcp-topbar-item ${activeTab === 'myshows' ? 'active' : ''}`}
+            aria-pressed={activeTab === 'myshows'}
+            title={t('myShows')}
             data-key="myshows"
             onClick={() => setActiveTab('myshows')}
           >
@@ -1285,6 +1317,8 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
           </button>
           <button
             className={`tvcp-topbar-item ${activeTab === 'settings' ? 'active' : ''}`}
+            aria-pressed={activeTab === 'settings'}
+            title={t('settings')}
             data-key="settings"
             onClick={() => setActiveTab('settings')}
           >
@@ -1293,11 +1327,17 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
           </button>
         </div>
 
-        <div className="tvcp-topbar-right" />
+        <div className="tvcp-topbar-right page-tabs-right" />
       </header>
 
-      <main className="tvcp-main">
-        {renderContent()}
+      <main className="tvcp-main" key={activeTab}>
+        {showsFailed && ['myshows', 'search', 'upcoming'].includes(activeTab) && (
+          <div className="tvcp-upcoming-error" role="alert">
+            <p>{t('myShows')} · {i18n.t('common:unknownErrorOccurred')}</p>
+            <button onClick={() => setShowsRevision(value => value + 1)}>{i18n.t('common:retry')}</button>
+          </div>
+        )}
+        {!(activeTab === 'myshows' && showsFailed) && renderContent()}
       </main>
 
       {/* Show Details Modal */}
@@ -1324,8 +1364,8 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
 
       {/* Delete Confirmation Modal */}
       {deleteModalShow && (
-        <div className="tvcp-delete-modal-overlay" onClick={() => setDeleteModalShow(null)}>
-          <div className="tvcp-delete-modal" onClick={e => e.stopPropagation()}>
+        <div className="tvcp-delete-modal-overlay" onClick={e => { if (e.target === e.currentTarget && !removingId) setDeleteModalShow(null); }}>
+          <DialogSurface className="tvcp-delete-modal" label={t('removeShowTitle')} onDismiss={() => { if (!removingId) setDeleteModalShow(null); }}>
             <div className="tvcp-delete-modal-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <polyline points="3 6 5 6 21 6" />
@@ -1357,15 +1397,32 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
                 )}
               </button>
             </div>
-          </div>
+          </DialogSurface>
+        </div>
+      )}
+
+      {selectedDay && (
+        <div className="tvcp-episode-modal-overlay" onClick={e => { if (e.target === e.currentTarget) setSelectedDay(null); }}>
+          <DialogSurface className="tvcp-episode-modal tvcp-day-list" label={dayLabel} onDismiss={() => setSelectedDay(null)}>
+            <h2>{dayLabel}</h2>
+            <button type="button" className="tvcp-episode-modal-close" aria-label={i18n.t('common:close')} onClick={() => setSelectedDay(null)}>×</button>
+            <div className="tvcp-episode-modal-content">
+              {episodesByDay[selectedDay]?.map((ep, i) => (
+                <button type="button" key={i} className="tvcp-episode" onClick={() => setSelectedEpisode(ep)}>
+                  <span className="tvcp-ep-time">{episodeTime(ep)}</span>
+                  <span>{ep.show_name}{ep.episode_name && ` · ${ep.episode_name}`}</span>
+                </button>
+              ))}
+            </div>
+          </DialogSurface>
         </div>
       )}
 
       {/* Episode Details Modal */}
       {selectedEpisode && (
-        <div className="tvcp-episode-modal-overlay" onClick={() => { setSelectedEpisode(null); setEpisodeDetails(null); }}>
-          <div className="tvcp-episode-modal" onClick={e => e.stopPropagation()}>
-            <button className="tvcp-episode-modal-close" onClick={() => { setSelectedEpisode(null); setEpisodeDetails(null); }}>
+        <div className="tvcp-episode-modal-overlay" onClick={e => { if (e.target === e.currentTarget) setSelectedEpisode(null); }}>
+          <DialogSurface className="tvcp-episode-modal" label={selectedEpisode.show_name} onDismiss={() => setSelectedEpisode(null)}>
+            <button className="tvcp-episode-modal-close" aria-label={i18n.t('common:close')} onClick={() => setSelectedEpisode(null)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="18" y1="6" x2="6" y2="18" />
                 <line x1="6" y1="6" x2="18" y2="18" />
@@ -1394,7 +1451,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
                       <span className="tvcp-episode-modal-se-num">S{episodeDetails.season}E{episodeDetails.number}</span>
                     )}
                     {episodeDetails.airdate && (
-                      <span>{formatDate(new Date(episodeDetails.airdate), {
+                      <span>{formatDate(calendarDay(episodeDetails.airdate), {
                         weekday: 'long',
                         year: 'numeric',
                         month: 'long',
@@ -1429,6 +1486,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
                       className="tvcp-episode-modal-play"
                       onClick={() => {
                         onPlayChannel(selectedEpisode.channel_name!);
+                        setSelectedDay(null);
                         setSelectedEpisode(null);
                         setEpisodeDetails(null);
                       }}
@@ -1442,18 +1500,20 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
                 </div>
               </div>
             ) : (
-              <div className="tvcp-episode-modal-error">
-                <p>{t('failedLoadEpisodeDetails')}</p>
+              <div className="tvcp-episode-modal-content tvcp-episode-modal-info">
+                <h2>{selectedEpisode.show_name}</h2>
+                <p>{episodeTime(selectedEpisode)} {selectedEpisode.episode_name}</p>
+                {selectedEpisode.tvmaze_episode_id && <p>{t('failedLoadEpisodeDetails')}</p>}
               </div>
             )}
-          </div>
+          </DialogSurface>
         </div>
       )}
 
       {/* Sync Success Modal */}
       {syncModalMessage && (
-        <div className="tvcp-delete-modal-overlay" onClick={() => setSyncModalMessage(null)}>
-          <div className="tvcp-delete-modal" onClick={e => e.stopPropagation()}>
+        <div className="tvcp-delete-modal-overlay" onClick={e => { if (e.target === e.currentTarget) setSyncModalMessage(null); }}>
+          <DialogSurface className="tvcp-delete-modal" label={t('syncComplete')} onDismiss={() => setSyncModalMessage(null)}>
             <div className="tvcp-delete-modal-icon" style={{ color: '#4ade80' }}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
@@ -1471,7 +1531,7 @@ export function TVCalendarPage({ onClose, onPlayChannel }: Props) {
                 {i18n.t('common:ok')}
               </button>
             </div>
-          </div>
+          </DialogSurface>
         </div>
       )}
     </div>

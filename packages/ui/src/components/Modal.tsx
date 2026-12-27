@@ -1,5 +1,6 @@
-import { useEffect, useCallback, useState } from 'react';
+import { useEffect, useCallback, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from './common/DialogSurface';
 import i18n from '../i18n';
 import './Modal.css';
 
@@ -41,6 +42,7 @@ export function Modal({
     closeOnOverlayClick = true,
 }: ModalProps) {
     const [inputValue, setInputValue] = useState(initialValue);
+    const messageId = useId();
 
     useEffect(() => {
         setInputValue(initialValue);
@@ -52,50 +54,28 @@ export function Modal({
     }, [onClose, onCancel]);
 
     const handleConfirm = useCallback(() => {
-        onConfirm?.(showInput ? inputValue : undefined);
         onClose?.();
+        onConfirm?.(showInput ? inputValue : undefined);
     }, [onConfirm, onClose, showInput, inputValue]);
 
     const handleNeutral = useCallback(() => {
-        onNeutral?.();
         onClose?.();
+        onNeutral?.();
     }, [onNeutral, onClose]);
-
-    useEffect(() => {
-        if (!isOpen) return;
-
-        const handleEscape = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                handleClose();
-            }
-        };
-
-        document.addEventListener('keydown', handleEscape);
-        return () => document.removeEventListener('keydown', handleEscape);
-    }, [isOpen, handleClose]);
-
-    useEffect(() => {
-        if (!isOpen || type !== 'confirm') return;
-
-        const handleEnter = (e: KeyboardEvent) => {
-            if (e.key === 'Enter') {
-                handleConfirm();
-            }
-        };
-
-        document.addEventListener('keydown', handleEnter);
-        return () => document.removeEventListener('keydown', handleEnter);
-    }, [isOpen, type, handleConfirm]);
 
     if (!isOpen) return null;
 
     const icon = getIconForType(type);
 
     return createPortal(
-        <div className="modal-overlay" onClick={closeOnOverlayClick ? handleClose : undefined}>
-            <div className={`modal-container modal-type-${type}`} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-overlay confirmation-overlay" onClick={(event) => {
+            event.stopPropagation();
+            if (event.target === event.currentTarget && closeOnOverlayClick) handleClose();
+        }}>
+            <DialogSurface className={`modal-container modal-type-${type}`}
+                label={title} descriptionId={messageId} onDismiss={handleClose}>
                 <div className="modal-header">
-                    <div className={`modal-icon modal-icon-${type}`}>
+                    <div className={`modal-icon modal-icon-${type}`} aria-hidden="true">
                         {icon}
                     </div>
                     <h3 className="modal-title">{title}</h3>
@@ -108,14 +88,21 @@ export function Modal({
                 </div>
 
                 <div className="modal-body">
-                    <p className="modal-message">{message}</p>
+                    <p className="modal-message" id={messageId}>{message}</p>
                     {showInput && (
                         <input
                             type="text"
                             className="modal-input"
+                            aria-label={inputPlaceholder || title}
                             placeholder={inputPlaceholder}
                             value={inputValue}
                             onChange={(e) => setInputValue(e.target.value)}
+                            onKeyDown={(event) => {
+                                if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.repeat) return;
+                                event.preventDefault();
+                                event.stopPropagation();
+                                handleConfirm();
+                            }}
                             autoFocus
                         />
                     )}
@@ -127,6 +114,7 @@ export function Modal({
                             <button
                                 className="modal-btn modal-btn-secondary"
                                 onClick={handleClose}
+                                autoFocus={!showInput}
                             >
                                 {cancelText}
                             </button>
@@ -141,7 +129,6 @@ export function Modal({
                             <button
                                 className="modal-btn modal-btn-primary"
                                 onClick={handleConfirm}
-                                autoFocus
                             >
                                 {confirmText}
                             </button>
@@ -149,14 +136,14 @@ export function Modal({
                     ) : (
                         <button
                             className="modal-btn modal-btn-primary"
-                            onClick={handleConfirm || handleClose}
+                            onClick={handleConfirm}
                             autoFocus
                         >
                             {confirmText}
                         </button>
                     )}
                 </div>
-            </div>
+            </DialogSurface>
         </div>,
         document.body
     );
@@ -168,7 +155,7 @@ function getIconForType(type: ModalType): React.ReactNode {
             return (
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <circle cx="12" cy="12" r="10" />
-                    <path d="M12 8v8M8 12h8" />
+                    <path d="M9.2 9a2.8 2.8 0 1 1 4.1 2.5c-1 .6-1.3 1-1.3 2M12 17h.01" strokeLinecap="round" />
                 </svg>
             );
         case 'error':

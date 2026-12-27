@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { DialogSurface } from '../common/DialogSurface';
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
 import changelogContent from '@root/CHANGELOG.md?raw';
@@ -12,24 +12,13 @@ interface WhatsNewModalProps {
 
 export function WhatsNewModal({ isOpen, onClose, version }: WhatsNewModalProps) {
   const { t } = useTranslation('updates');
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
 
   return (
-    <div className="whats-new-overlay" onClick={onClose}>
-      <div className="whats-new-panel" onClick={(e) => e.stopPropagation()}>
+    <div className="whats-new-overlay" onClick={(event) => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <DialogSurface className="whats-new-panel" onDismiss={onClose} label={t('whatsNew')}>
         <div className="whats-new-header">
           <div className="whats-new-title-area">
             <span className="whats-new-sparkle" role="img" aria-label={t('sparkles')}>✨</span>
@@ -41,7 +30,7 @@ export function WhatsNewModal({ isOpen, onClose, version }: WhatsNewModalProps) 
           </button>
         </div>
 
-        <div className="whats-new-content">
+        <div className="whats-new-content" tabIndex={0}>
           <div className="whats-new-intro">
             <p>{t('welcome')}</p>
           </div>
@@ -55,7 +44,7 @@ export function WhatsNewModal({ isOpen, onClose, version }: WhatsNewModalProps) 
             {t('getStarted')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 }

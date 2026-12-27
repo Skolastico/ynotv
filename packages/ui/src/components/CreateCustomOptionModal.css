@@ -1,5 +1,11 @@
-.cco-modal {
+.modal-container.cco-modal {
     max-width: 440px !important;
+    box-sizing: border-box;
+    max-height: 100%;
+    min-width: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
 }
 
 .cco-tabs {
@@ -13,10 +19,12 @@
 
 .cco-tab-btn {
     flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
     padding: 10px 14px;
     border: none;
     background: transparent;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
     font-size: 0.85rem;
     font-weight: 600;
     cursor: pointer;
@@ -27,7 +35,7 @@
 }
 
 .cco-tab-btn:hover {
-    color: rgba(255, 255, 255, 0.85);
+    color: var(--text-primary);
 }
 
 .cco-tab-btn.active {
@@ -44,11 +52,11 @@
     padding-left: 0 !important;
     font-size: 0.88rem !important;
     line-height: 1.45 !important;
-    color: rgba(255, 255, 255, 0.65) !important;
+    color: var(--text-secondary) !important;
 }
 
 /* Disabled state styling for the primary action button in the footer */
-.modal-btn-primary:disabled {
+.cco-modal .modal-btn-primary:disabled {
     opacity: 0.4;
     cursor: not-allowed;
     box-shadow: none !important;
@@ -56,4 +64,41 @@
     background: rgba(255, 255, 255, 0.05) !important;
     color: rgba(255, 255, 255, 0.3) !important;
     border: 1px solid rgba(255, 255, 255, 0.05) !important;
+}
+
+.cco-modal :is(button,input):focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+}
+.cco-modal .modal-footer { flex-wrap: wrap; }
+.cco-modal .modal-input { box-sizing: border-box; }
+[data-theme="light"] .cco-modal .modal-btn-primary:disabled {
+    opacity: 0.7;
+    background: var(--surface-hover) !important;
+    color: var(--text-secondary) !important;
+}
+.cco-modal .modal-input:focus { box-shadow: none; }
+.cco-modal [role="alert"] { color: var(--status-danger-text, #ff8080); }
+@media (max-width: 580px), (max-height: 560px) {
+    .modal-overlay:has(> .cco-modal) { padding: 8px; }
+    .cco-modal .modal-header { padding: 10px 12px 0; gap: 8px; }
+    .cco-modal .modal-icon { height: 32px; width: 32px; }
+    .cco-modal .modal-title { font-size: 16px; }
+    .cco-tabs { margin: 10px 12px 0; }
+    .cco-tab-btn { padding: 7px 4px; }
+    .cco-modal .cco-body { padding: 10px 12px !important; }
+    .cco-modal .modal-footer { padding: 8px 12px; }
+    .cco-modal .modal-btn { padding: 8px 14px; }
+}
+@media (max-height: 390px) {
+    .cco-modal .modal-header { padding-top: 4px; }
+    .cco-modal .modal-title { font-size: 14px; line-height: 1.15; }
+    .cco-modal .modal-close-btn { width: 30px; height: 30px; }
+    .cco-tabs { margin-top: 4px; }
+    .cco-tab-btn { padding: 4px; font-size: 12px; line-height: 1.15; }
+    .cco-modal .cco-body { padding-block: 5px !important; }
+    .cco-modal .cco-desc { font-size: 12px !important; line-height: 1.22 !important; }
+    .cco-modal .modal-input { font-size: 13px; margin-top: 6px; padding: 6px 10px; }
+    .cco-modal .modal-footer { padding-block: 2px 6px; }
+    .cco-modal .modal-btn { padding: 5px 12px; font-size: 13px; }
 }

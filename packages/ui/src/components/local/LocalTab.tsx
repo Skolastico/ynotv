@@ -1436,6 +1436,7 @@ export function LocalTab({
               <button
                 type="button"
                 className={`local-type-pill ${activeFilter === 'all' ? 'active' : ''}`}
+                aria-pressed={activeFilter === 'all'}
                 onClick={() => setActiveFilter('all')}
               >
                 {t('all', 'All')}
@@ -1444,6 +1445,7 @@ export function LocalTab({
               <button
                 type="button"
                 className={`local-type-pill ${activeFilter === 'movies' ? 'active' : ''}`}
+                aria-pressed={activeFilter === 'movies'}
                 onClick={() => setActiveFilter('movies')}
               >
                 {t('movies', 'Movies')}
@@ -1452,6 +1454,7 @@ export function LocalTab({
               <button
                 type="button"
                 className={`local-type-pill ${activeFilter === 'series' ? 'active' : ''}`}
+                aria-pressed={activeFilter === 'series'}
                 onClick={() => setActiveFilter('series')}
               >
                 {t('series', 'Series')}
@@ -1460,6 +1463,7 @@ export function LocalTab({
               <button
                 type="button"
                 className={`local-type-pill ${activeFilter === 'favorites' ? 'active' : ''}`}
+                aria-pressed={activeFilter === 'favorites'}
                 onClick={() => setActiveFilter('favorites')}
                 title={t('favoritesFilterTitle', 'Show only favorited local titles')}
               >
@@ -1484,6 +1488,7 @@ export function LocalTab({
               type="text"
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
+              aria-label={t('searchPlaceholder', 'Search local media...')}
               placeholder={t('searchPlaceholder', 'Search local media...')}
               className="local-toolbar__search-input"
             />
@@ -1491,6 +1496,7 @@ export function LocalTab({
               <button
                 type="button"
                 className="local-toolbar__search-clear"
+                aria-label={t('clearSearch')}
                 onClick={() => handleSearchChange('')}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1508,6 +1514,7 @@ export function LocalTab({
           <button
             type="button"
             className={`local-type-pill ${activeFilter === 'unmatched' ? 'active' : ''}`}
+            aria-pressed={activeFilter === 'unmatched'}
             onClick={() => setActiveFilter((prev) => (prev === 'unmatched' ? 'all' : 'unmatched'))}
             title={t('unmatchedFilterTitle', 'Show only titles whose metadata or posters never loaded — fix them with the Refresh Metadata / Refresh All buttons')}
           >
@@ -1525,6 +1532,7 @@ export function LocalTab({
             <button
               type="button"
               className={`local-type-pill ${hideUnavailable ? 'active' : ''}`}
+              aria-pressed={hideUnavailable}
               onClick={() => {
                 const next = !hideUnavailable;
                 setHideUnavailable(next);
@@ -1545,6 +1553,7 @@ export function LocalTab({
           {/* Sort Dropdown */}
           <select
             className="local-select-dropdown"
+            aria-label={t('sort')}
             value={`${sortKey}_${sortDir}`}
             onChange={(e) => {
               const [key, dir] = e.target.value.split('_') as [LocalSortKey, SortDir];
@@ -1670,7 +1679,8 @@ export function LocalTab({
       {/* Needs Review Alert Banner — one unit per unmatched series/movie */}
       {reviewGroups.length > 0 && !selectMode && (
         <div className="local-review-banner">
-          <div
+          <button
+            type="button"
             className="local-review-banner__left"
             onClick={() => {
               // Queue the whole review list: after matching one title the next
@@ -1688,7 +1698,7 @@ export function LocalTab({
                 count: reviewGroups.length,
               })}
             </span>
-          </div>
+          </button>
 
           <div className="local-review-banner__actions">
             {reviewGroups.length > 1 && (
@@ -2256,7 +2266,7 @@ export function LocalTab({
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="local-toast">
+        <div className="local-toast" role="status">
           {toastMessage}
         </div>
       )}

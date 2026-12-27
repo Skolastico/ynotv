@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { SettingsSubTabs } from './SettingsSubTabs';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import { validateAccessToken } from '../../services/tmdb';
@@ -149,22 +150,11 @@ export function TmdbTab({
 
   return (
     <div className="playback-tab-content" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div className="settings-tabs" style={{ padding: '0 20px', flexShrink: 0 }}>
-        <button
-          className={`settings-tab ${activeSubTab === 'tmdb' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('tmdb')}
-        >
-          {i18n.t('settings:tmdb.tabs.tmdb')}
-        </button>
-        <button
-          className={`settings-tab ${activeSubTab === 'rpdb' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('rpdb')}
-        >
-          {i18n.t('settings:tmdb.tabs.rpdb')}
-        </button>
-      </div>
-
-      <div className="settings-tab-content">
+      <SettingsSubTabs label={i18n.t('settings:tabs.metadata')}
+        active={activeSubTab} onChange={setActiveSubTab} items={[
+          { id: 'tmdb', label: i18n.t('settings:tmdb.tabs.tmdb') },
+          { id: 'rpdb', label: i18n.t('settings:tmdb.tabs.rpdb') },
+        ]}>
         {activeSubTab === 'tmdb' && (
           <div className="settings-section">
             {/* TMDB Section */}
@@ -191,6 +181,7 @@ export function TmdbTab({
                 <label>{i18n.t('settings:tmdb.accessTokenLabel')}</label>
                 <div style={{ position: 'relative', display: 'flex', alignItems: 'center', flex: 1 }}>
                   <input
+                    aria-label={i18n.t('settings:tmdb.accessTokenLabel')}
                     type={showTmdbKey ? 'text' : 'password'}
                     value={tmdbApiKey}
                     onChange={(e) => {
@@ -258,6 +249,7 @@ export function TmdbTab({
             <div className="form-group inline" style={{ marginTop: '18px' }}>
               <label>{i18n.t('settings:tmdb.languageLabel')}</label>
               <select
+                aria-label={i18n.t('settings:tmdb.languageLabel')}
                 className="tmdb-language-select"
                 value={tmdbLanguage}
                 onChange={(e) => setTmdbLanguage(e.target.value)}
@@ -289,6 +281,7 @@ export function TmdbTab({
                   </div>
                   <label className="toggle-switch" style={{ opacity: tmdbKeyValid === true ? 1 : 0.5, cursor: tmdbKeyValid === true ? 'pointer' : 'not-allowed' }}>
                     <input
+                      aria-label={i18n.t('settings:tmdb.enableStremioCatalogs')}
                       type="checkbox"
                       checked={streamingCatalogsEnabled}
                       disabled={tmdbKeyValid !== true}
@@ -305,6 +298,7 @@ export function TmdbTab({
                   </div>
                   <label className="toggle-switch" style={{ opacity: tmdbKeyValid === true ? 1 : 0.5, cursor: tmdbKeyValid === true ? 'pointer' : 'not-allowed' }}>
                     <input
+                      aria-label={i18n.t('settings:tmdb.enableNuvioCatalogs')}
                       type="checkbox"
                       checked={streamingNuvioCatalogsEnabled}
                       disabled={tmdbKeyValid !== true}
@@ -444,6 +438,7 @@ export function TmdbTab({
               <div className="form-group inline">
                 <label>{i18n.t('settings:tmdb.rpdbApiKeyLabel')}</label>
                 <input
+                  aria-label={i18n.t('settings:tmdb.rpdbApiKeyLabel')}
                   type="password"
                   value={rpdbApiKey}
                   onChange={(e) => {
@@ -501,7 +496,7 @@ export function TmdbTab({
             </p>
           </div>
         )}
-      </div>
+      </SettingsSubTabs>
     </div>
   );
 }

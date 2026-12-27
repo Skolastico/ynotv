@@ -1,7 +1,8 @@
 import { useLiveQuery } from './useSqliteLiveQuery';
 import { db, getLastCategory, setLastCategory, getFavoriteSourceOrder } from '../db';
-import { normalizeRow } from '../db/sqlite-adapter';
-import type { StoredChannel, StoredCategory, SourceMeta, StoredProgram } from '../db';
+import { dbEvents, normalizeRow } from '../db/sqlite-adapter';
+import { GUIDE_TABLES, readFullGuide, readGuideWindow, type GuideWindow } from '../db/guideData';
+import type { StoredChannel, StoredCategory, SourceMeta, StoredProgram, EpgChannelOverride } from '../db';
 import { decompressEpgDescription } from '../utils/compression';
 import { epgTimeMs, pickCurrentProgram, EPG_WINDOW_BACK_MS, EPG_WINDOW_FWD_MS } from '../utils/epgTime';
 import { getRecentChannels, onRecentChannelsUpdate } from '../utils/recentChannels';
@@ -13,16 +14,30 @@ import { useSettingsStore } from '../stores/settingsStore';
 import type { Source } from '@ynotv/core';
 import { buildSearchQueryClauses, getSearchVariants } from '../utils/searchNormalization';
 import { parseCategoryIds } from '../utils/channelPath';
+
+// Many guide, search and VOD hooks mount together. Share only the pending
+// request for a given version, without retaining source credentials.
+let pendingSources: { version: number; revision: number; request: Promise<Source[] | undefined> } | undefined;
+
+export function readSources(version: number): Promise<Source[] | undefined> {
+  const revision = dbEvents.getRevision('sourcesMeta');
+  if (pendingSources?.version === version && pendingSources.revision === revision) return pendingSources.request;
+  if (!window.storage) return Promise.resolve(undefined);
+  const request = window.storage.getSources().then(result => result.data).finally(() => {
+    if (pendingSources?.request === request) pendingSources = undefined;
+  });
+  pendingSources = { version, revision, request };
+  return request;
+}
+
 // Hook to get enabled source IDs (for filtering data from disabled sources)
 // Returns null during loading to avoid hiding all data
 export function useEnabledSources(): Set<string> | null {
   const { version } = useSourceVersion(); // Track source changes
 
   const sources = useLiveQuery(async () => {
-    if (!window.storage) return null;
-    const result = await window.storage.getSources();
-    if (!result.data) return null;
-    return result.data.filter(s => s.enabled !== false);
+    const rows = await readSources(version);
+    return rows?.filter(s => s.enabled !== false) ?? null;
   }, [version], undefined, 0,
     // Reads the source list (Tauri store), which only changes on source
     // syncs/manual edits. Scoping to sourcesMeta keeps it from re-running on
@@ -52,13 +67,13 @@ export function useSourceNameMap(): Map<string, string> | null {
       return;
     }
 
+    let cancelled = false;
     async function fetchSources() {
-      if (!window.storage) return;
-      const result = await window.storage.getSources();
-      if (result.data) {
+      const rows = await readSources(version);
+      if (rows && !cancelled) {
         const map = new Map<string, string>();
         map.set('local', 'Local');
-        for (const source of result.data) {
+        for (const source of rows) {
           if (source.enabled !== false) {
             map.set(source.id, source.name);
           }
@@ -69,56 +84,44 @@ export function useSourceNameMap(): Map<string, string> | null {
       }
     }
 
-    fetchSources();
+    fetchSources().catch(error => console.warn('[useSourceNameMap]', error));
+    return () => { cancelled = true; };
   }, [version]);
 
   return sourceMap;
 }
 
-// Cached category names map to avoid repeated DB calls
-let cachedCategoryNameMap: Map<string, string> | null = null;
-let cachedCategoryVersion = -1;
+// The panel and search both need this map. Share the load across both
+// consumers, and re-read on edits to either table.
+let categoryNames: { version: number; revision: number; request: Promise<Map<string, string>> } | undefined;
+const categoryTables = ['categories', 'playlist_category_links'];
 
-// Hook to get category name map - cached to avoid repeated DB calls
-function useCategoryNameMap(): Map<string, string> | null {
+async function loadCategoryNames() {
+  const [categories, links] = await Promise.all([
+    db.categories.select(['category_id', 'alias', 'category_name']).toArray(),
+    db.playlistCategoryLinks.select(['id', 'category_id', 'custom_name']).toArray().catch(() => []),
+  ]);
+  const native = new Map(categories.map(cat => [cat.category_id, cat.alias || cat.category_name]));
+  const names = new Map(native);
+  for (const link of links) {
+    names.set(`link:${link.id}`, link.custom_name || native.get(link.category_id) || link.category_id);
+    if (link.custom_name && link.category_id) names.set(link.category_id, link.custom_name);
+  }
+  return names;
+}
+
+export function useCategoryNameMap() {
   const { version } = useSourceVersion();
-  const [categoryMap, setCategoryMap] = useState<Map<string, string> | null>(cachedCategoryNameMap);
-
-  useEffect(() => {
-    // Return cached version if still valid
-    if (cachedCategoryNameMap && cachedCategoryVersion === version) {
-      setCategoryMap(cachedCategoryNameMap);
-      return;
-    }
-
-    async function fetchCategories() {
-      const allCategories = await db.categories.toArray();
-      const map = new Map<string, string>();
-      for (const cat of allCategories) {
-        map.set(cat.category_id, cat.alias || cat.category_name);
-      }
-      try {
-        const allLinks = await db.playlistCategoryLinks.toArray();
-        for (const link of allLinks) {
-          const cat = allCategories.find(c => c.category_id === link.category_id);
-          const displayName = link.custom_name || cat?.alias || cat?.category_name || link.category_id;
-          map.set(`link:${link.id}`, displayName);
-          if (link.custom_name && link.category_id) {
-            map.set(link.category_id, link.custom_name);
-          }
-        }
-      } catch (e) {
-        console.warn('[useCategoryNameMap] Failed to fetch playlist category links:', e);
-      }
-      cachedCategoryNameMap = map;
-      cachedCategoryVersion = version;
-      setCategoryMap(map);
-    }
-
-    fetchCategories();
-  }, [version]);
-
-  return categoryMap;
+  return useLiveQuery(() => {
+    const revision = dbEvents.getRevision(categoryTables);
+    if (categoryNames?.version === version && categoryNames.revision === revision) return categoryNames.request;
+    const request = loadCategoryNames().catch(error => {
+      if (categoryNames?.request === request) categoryNames = undefined;
+      throw error;
+    });
+    categoryNames = { version, revision, request };
+    return request;
+  }, [version], undefined, 0, categoryTables);
 }
 
 // Hook to get all categories across all sources (filtered by enabled sources and categories)
@@ -200,7 +203,7 @@ export function useCategories() {
       if (recentChannels.length > 0) {
         try {
           const streamIds = recentChannels.map(e => e.streamId);
-          const activeChannels = await db.channels.where('stream_id').anyOf(streamIds).toArray();
+          const activeChannels = await db.channels.where('stream_id').anyOf(streamIds).select(['stream_id', 'source_id']).toArray();
           const activeStreamIds = new Set(
             activeChannels
               .filter(c => enabledSourceIds.has(c.source_id))
@@ -386,6 +389,66 @@ export async function applyHomeCategoryFilterWords(results: StoredChannel[]): Pr
   });
 }
 
+// Both the main guide and channel search use exactly the same priority:
+// per-channel icon, global EPG caches (last wins), local EPG, provider.
+async function applyGuideLogos(channels: StoredChannel[], preferEpg: boolean): Promise<StoredChannel[]> {
+  if (!channels.length) return channels;
+  const overrides = new Map<string, EpgChannelOverride>();
+  try {
+    const rows = await db.query<EpgChannelOverride>(
+      `SELECT stream_id, stream_icon, logo_background, logo_padding, epg_channel_id
+       FROM epg_channel_overrides WHERE stream_id IN (SELECT value FROM json_each(?))`,
+      [JSON.stringify(channels.map(ch => ch.stream_id))]
+    );
+    for (const row of rows) overrides.set(row.stream_id, row);
+  } catch { /* Overrides may not be available during initialization. */ }
+
+  const icons = new Map<string, string>();
+  if (preferEpg) {
+    // Large EPGs can include unrelated providers. Only transfer icons
+    // referenced by the current results, excluding manual overrides.
+    const ids = new Set<string>();
+    for (const ch of channels) {
+      const row = overrides.get(ch.stream_id);
+      const id = row?.epg_channel_id || ch.epg_channel_id;
+      if (id && !row?.stream_icon) ids.add(id);
+    }
+    if (ids.size) {
+      const sql = 'SELECT id, icon_url FROM epg_channels WHERE id IN (SELECT value FROM json_each(?)) AND icon_url IS NOT NULL';
+      const params = [JSON.stringify([...ids])];
+      type IconRow = { id: string; icon_url: string };
+      const add = (rows: IconRow[]) => {
+        for (const row of rows) if (row.icon_url) icons.set(row.id, row.icon_url);
+      };
+      try { add(await db.query<IconRow>(sql, params)); } catch { /* Missing local logos. */ }
+      if (window.storage) {
+        const links = useSettingsStore.getState().globalEpgLinks.filter(link => link.saveEntireEpg);
+        for (const link of links) {
+          try {
+            const Database = (await import('@tauri-apps/plugin-sql')).default;
+            const cache = await Database.load(`sqlite:epg_cache_${link.id}.db`);
+            add(await cache.select<IconRow[]>(sql, params));
+          } catch { /* An optional cache can be absent. */ }
+        }
+      }
+    }
+  }
+
+  if (!overrides.size && !icons.size) return channels;
+  return channels.map(ch => {
+    const row = overrides.get(ch.stream_id);
+    const id = row?.epg_channel_id || ch.epg_channel_id;
+    const icon = row?.stream_icon || (id && icons.get(id));
+    if (!icon && !row?.logo_background && !row?.logo_padding) return ch;
+    return {
+      ...ch,
+      ...(icon ? { stream_icon: icon } : {}),
+      ...(row?.logo_background ? { logo_background: row.logo_background } : {}),
+      ...(row?.logo_padding ? { logo_padding: row.logo_padding } : {}),
+    };
+  });
+}
+
 // Hook to get channels for a category (or all if categoryId is null)
 // sortOrder: 'alphabetical' (default), 'number' (by channel_num from provider), or 'provider' (M3U file order)
 // Filters out channels from disabled sources
@@ -428,6 +491,7 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
     async () => {
       if (options?.skip) return [];
       let results: StoredChannel[];
+      let filterWords: string[] = [];
       // Set to true in branches that manage their own ordering so the final sort is skipped
       let orderingIsFixed = false;
 
@@ -683,7 +747,9 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
         } else {
           // Channels in this category
           const category = await db.categories.get(categoryId);
-          if (category) {              // Fetch this category's channels via the channel_categories map:
+          if (category) {
+              filterWords = category.filter_words || [];
+              // Fetch this category's channels via the channel_categories map:
               // an index seek on (source_id, category_id) instead of scanning
               // every row of the source with a per-row json_each match. The
               // enabled filter stays in SQL so disabled rows aren't transferred.
@@ -728,133 +794,13 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
       // Filter out disabled channels (enabled === false)
       results = results.filter(ch => ch.enabled !== false);
 
-      // Get filter words for this category and apply to channel names
-      // This ensures filtered names are applied at the data level, preventing UI flicker
-      // This ensures filtered names are applied at the data level, preventing UI flicker
-      let filterWords: string[] = [];
-      // Apply filter words only for standard categories (not virtual or custom groups)
-      if (categoryId && !categoryId.startsWith('__')) {
-        // Optimize: avoid DB call if we know it's a custom group (UUID like) or just accept the miss
-        // Custom groups don't have filter words yet, so we can check db.categories
-        const category = await db.categories.get(categoryId);
-        if (category) {
-          filterWords = category.filter_words || [];
-        }
-      }
-
       // Apply filter words to channel names (and aliases) so the guide matches
       // the ChannelManager preview, and record which words matched for hover.
       if (filterWords.length > 0) {
         results = results.map(ch => applyFilterWordsToChannel(ch, filterWords));
       }
 
-      // Apply logo overrides from epg_channel_overrides so the guide shows
-      // the user-set channel icon without needing a full sync.
-      try {
-        const logoMap = new Map<string, string>();
-        const logoBgMap = new Map<string, string>();
-        const logoPaddingMap = new Map<string, string>();
-        const epgIdMap = new Map<string, string>();
-
-        // Load overrides with a single query: join on json_each over the ids so
-        // there's no SQLite variable-count limit and no chunked round-trips
-        // (the old loop made one IPC query per 500 channels).
-        const overrideRows = await db.query<{
-          stream_id: string;
-          stream_icon: string | null;
-          logo_background: string | null;
-          logo_padding: string | null;
-          epg_channel_id: string | null;
-        }>(
-          `SELECT stream_id, stream_icon, logo_background, logo_padding, epg_channel_id
-           FROM epg_channel_overrides
-           WHERE stream_id IN (SELECT value FROM json_each(?))`,
-          [JSON.stringify(results.map(ch => ch.stream_id))]
-        );
-        for (const o of overrideRows) {
-          if (o.stream_icon) logoMap.set(o.stream_id, o.stream_icon);
-          if (o.logo_background) logoBgMap.set(o.stream_id, o.logo_background);
-          if (o.logo_padding) logoPaddingMap.set(o.stream_id, o.logo_padding);
-          if (o.epg_channel_id) epgIdMap.set(o.stream_id, o.epg_channel_id);
-        }
-
-        let epgIconMap = new Map<string, string>();
-        if (epgPreferEpgLogos) {
-          try {
-            // Only id/icon_url are used for the logo map — don't pull every
-            // column of every EPG channel row across the IPC boundary.
-            const epgChannels = await db.epgChannels.select(['id', 'icon_url']).toArray();
-            for (const ec of epgChannels) {
-              if (ec.icon_url) epgIconMap.set(ec.id, ec.icon_url);
-            }
-          } catch { /* ignore */ }
-
-          // Query cached global EPG logos
-          const epgIdsToQuery = new Set<string>();
-          for (const ch of results) {
-            const epgId = epgIdMap.get(ch.stream_id) || ch.epg_channel_id;
-            if (epgId) epgIdsToQuery.add(epgId);
-          }
-
-          if (window.storage && epgIdsToQuery.size > 0) {
-            try {
-              const globalEpgLinks = useSettingsStore.getState().globalEpgLinks;
-              const cacheLinks = globalEpgLinks.filter((link: any) => link.saveEntireEpg);
-              
-              if (cacheLinks.length > 0) {
-                const Database = (await import('@tauri-apps/plugin-sql')).default;
-                const idsArray = Array.from(epgIdsToQuery);
-                
-                for (const link of cacheLinks) {
-                  try {
-                    const cacheDbName = `epg_cache_${link.id}`;
-                    const cacheDb = await Database.load(`sqlite:${cacheDbName}.db`);
-                    
-                    const CHUNK_SIZE = 500;
-                    for (let idx = 0; idx < idsArray.length; idx += CHUNK_SIZE) {
-                      const chunk = idsArray.slice(idx, idx + CHUNK_SIZE);
-                      const placeholders = chunk.map((_, i) => `$${i + 1}`).join(',');
-                      
-                      const rows = await cacheDb.select(
-                        `SELECT id, icon_url FROM epg_channels WHERE id IN (${placeholders})`,
-                        chunk
-                      ) as { id: string; icon_url: string | null }[];
-                      
-                      for (const r of rows) {
-                        if (r.icon_url) epgIconMap.set(r.id, r.icon_url);
-                      }
-                    }
-                  } catch { /* ignore */ }
-                }
-              }
-            } catch { /* ignore */ }
-          }
-        }
-
-        results = results.map(ch => {
-          const customIcon = logoMap.get(ch.stream_id);
-          const logoBg = logoBgMap.get(ch.stream_id);
-          const logoPad = logoPaddingMap.get(ch.stream_id);
-          let effectiveIcon = customIcon;
-
-          if (!effectiveIcon && epgPreferEpgLogos) {
-            const epgId = epgIdMap.get(ch.stream_id) || ch.epg_channel_id;
-            if (epgId && epgIconMap.has(epgId)) {
-              effectiveIcon = epgIconMap.get(epgId);
-            }
-          }
-
-          if (effectiveIcon || logoBg !== undefined || logoPad !== undefined) {
-            return {
-              ...ch,
-              ...(effectiveIcon ? { stream_icon: effectiveIcon } : {}),
-              ...(logoBg !== undefined ? { logo_background: logoBg } : {}),
-              ...(logoPad !== undefined ? { logo_padding: logoPad } : {}),
-            };
-          }
-          return ch;
-        });
-      } catch { /* ignore if overrides table not yet created */ }
+      results = await applyGuideLogos(results, epgPreferEpgLogos);
 
       // Virtual categories and custom groups self-order; skip the sort below for them.
       if (orderingIsFixed) {
@@ -1016,63 +962,33 @@ async function resolveSearchCategoryFilters(
     }
   }
 
-  // Fetch playlistCategoryLinks for linkIds
-  if (linkIds.length > 0) {
-    const links = await db.playlistCategoryLinks.where('id').anyOf(linkIds).toArray();
+  // Read each mapping table at most once, even when many playlists and
+  // linked categories are selected. JSON parameters avoid the bind limit.
+  const parents = new Set(customCatIds);
+  if (linkIds.length || playlistIds.length) {
+    const links = await db.playlistCategoryLinks.whereRaw(
+      'id IN (SELECT value FROM json_each(?)) OR playlist_id IN (SELECT value FROM json_each(?))',
+      [JSON.stringify(linkIds), JSON.stringify(playlistIds)]
+    ).select(['id', 'category_id', 'source_id']).toArray();
+    const selectedLinks = new Set(linkIds);
     for (const link of links) {
       if (link.source_id !== 'custom' && !link.category_id.startsWith('custom:')) {
         nativeCategorySet.add(link.category_id);
         extraRealSourceSet.add(link.source_id);
       }
-      const linkParentIds = [`link:${link.id}`, link.category_id];
-      const mappings = await db.playlistIndividualChannels
-        .where('parent_category_id')
-        .anyOf(linkParentIds)
-        .toArray();
-      for (const m of mappings) {
-        explicitStreamSet.add(m.stream_id);
+      if (link.id != null && selectedLinks.has(link.id)) {
+        parents.add(`link:${link.id}`);
+        parents.add(link.category_id);
       }
     }
   }
-
-  // Fetch for custom playlist IDs
-  if (playlistIds.length > 0) {
-    for (const plId of playlistIds) {
-      const links = await db.playlistCategoryLinks.where('playlist_id').equals(plId).toArray();
-      for (const link of links) {
-        if (link.source_id !== 'custom' && !link.category_id.startsWith('custom:')) {
-          nativeCategorySet.add(link.category_id);
-          extraRealSourceSet.add(link.source_id);
-        }
-      }
-      const indivMappings = await db.playlistIndividualChannels.where('playlist_id').equals(plId).toArray();
-      for (const m of indivMappings) {
-        explicitStreamSet.add(m.stream_id);
-      }
-    }
-  }
-
-  // Fetch playlistIndividualChannels for customCatIds
-  if (customCatIds.length > 0) {
-    const mappings = await db.playlistIndividualChannels
-      .where('parent_category_id')
-      .anyOf(customCatIds)
-      .toArray();
-    for (const m of mappings) {
-      explicitStreamSet.add(m.stream_id);
-    }
-  }
-
-  // Fetch playlistIndividualChannels for nativeCategorySet
-  if (nativeCategorySet.size > 0) {
-    const nativeIds = Array.from(nativeCategorySet);
-    const mappings = await db.playlistIndividualChannels
-      .where('parent_category_id')
-      .anyOf(nativeIds)
-      .toArray();
-    for (const m of mappings) {
-      explicitStreamSet.add(m.stream_id);
-    }
+  for (const id of nativeCategorySet) parents.add(id);
+  if (parents.size || playlistIds.length) {
+    const mapped = await db.playlistIndividualChannels.whereRaw(
+      'parent_category_id IN (SELECT value FROM json_each(?)) OR playlist_id IN (SELECT value FROM json_each(?))',
+      [JSON.stringify([...parents]), JSON.stringify(playlistIds)]
+    ).select(['stream_id']).toArray();
+    for (const row of mapped) explicitStreamSet.add(row.stream_id);
   }
 
   const isCategoryFiltered = Boolean(
@@ -1109,18 +1025,16 @@ export function useChannelSearch(
   );
 
   const filterKey = useMemo(
-    () => `${filterSourceIds?.sort().join(',') || 'all'}_${filterCategoryIds?.sort().join(',') || 'all'}`,
+    () => `${filterSourceIds?.slice().sort().join(',') || 'all'}_${filterCategoryIds?.slice().sort().join(',') || 'all'}`,
     [filterSourceIds, filterCategoryIds]
   );
 
   const channels = useLiveQuery(
     async () => {
-      if (!query || query.length < 2) {
+      if (!query || query.trim().length === 0 || query.length < 2 || limit <= 0) {
         return [];
       }
 
-      // Debug logging
-      console.log('[useChannelSearch] order parameter:', order);
 
       // If no enabled sources, return empty results
       if (!enabledSourceIds || enabledSourceIds.size === 0) {
@@ -1259,7 +1173,6 @@ export function useChannelSearch(
 
       if (includeSourceInSearch && sourceNameMatches.length > 0) {
         const sourceMatchPlaceholders = sourceNameMatches.map(() => '?').join(',');
-        console.log('[useChannelSearch] Building query with orderByClause:', orderByClause);
         const queryStr = `SELECT DISTINCT c.*
            FROM channels c ${hasNativeJoin ? 'CROSS JOIN json_each(c.category_ids) AS cat' : ''}
            WHERE ((${wordLikeClauses}) OR c.source_id IN (${sourceMatchPlaceholders}))
@@ -1267,13 +1180,11 @@ export function useChannelSearch(
            AND (c.enabled IS NULL OR c.enabled NOT IN (0, '0', 'false'))
            ${orderByClause}
            LIMIT ?`;
-        console.log('[useChannelSearch] Full query:', queryStr);
         filteredChannels = await dbInstance.select(
           queryStr,
           [...wordLikeParams, ...sourceNameMatches, ...sourceMatchParams, limit]
         );
       } else {
-        console.log('[useChannelSearch] Building query with orderByClause:', orderByClause);
         const queryStr = `SELECT DISTINCT c.*
            FROM channels c ${hasNativeJoin ? 'CROSS JOIN json_each(c.category_ids) AS cat' : ''}
            WHERE (${wordLikeClauses})
@@ -1281,7 +1192,6 @@ export function useChannelSearch(
            AND (c.enabled IS NULL OR c.enabled NOT IN (0, '0', 'false'))
            ${orderByClause}
            LIMIT ?`;
-        console.log('[useChannelSearch] Full query:', queryStr);
         filteredChannels = await dbInstance.select(
           queryStr,
           [...wordLikeParams, ...sourceMatchParams, limit]
@@ -1289,7 +1199,7 @@ export function useChannelSearch(
       }
 
       // Add source_name and source_category_display to channels if includeSourceInSearch is enabled
-      if (includeSourceInSearch && sourceNameMap) {
+      if (includeSourceInSearch && sourceNameMap && filteredChannels.length) {
         try {
           const allCategories = await db.categories.toArray();
           const enabledCatSet = new Set(
@@ -1297,8 +1207,16 @@ export function useChannelSearch(
           );
           const customPlaylists = await db.customPlaylists.toArray();
           const customPlaylistMap = new Map(customPlaylists.map(p => [p.playlist_id, p.name]));
-          const individualMappings = await db.playlistIndividualChannels.toArray();
+          const individualMappings = await db.playlistIndividualChannels.whereRaw(
+            'stream_id IN (SELECT value FROM json_each(?))',
+            [JSON.stringify(filteredChannels.map(ch => ch.stream_id))]
+          ).toArray();
           const categoryLinks = await db.playlistCategoryLinks.toArray();
+          // First mapping wins, as with Array.find, even for multi-playlist channels.
+          const byStream = new Map<string, typeof individualMappings[number]>();
+          for (const row of individualMappings) if (!byStream.has(row.stream_id)) byStream.set(row.stream_id, row);
+          const byLink = new Map(categoryLinks.map(link => [link.id, link]));
+          const byCategory = new Map(allCategories.map(cat => [cat.category_id, cat]));
 
           filteredChannels = filteredChannels.map(ch => {
             const sourceName = sourceNameMap.get(ch.source_id);
@@ -1315,16 +1233,16 @@ export function useChannelSearch(
               } else {
                 // No enabled native category found for this channel.
                 // Check if mapped via playlistIndividualChannels
-                const indiv = individualMappings.find(m => m.stream_id === ch.stream_id);
+                const indiv = byStream.get(ch.stream_id);
                 if (indiv) {
                   const plName = customPlaylistMap.get(indiv.playlist_id) || sourceNameMap.get(indiv.playlist_id) || indiv.playlist_id;
                   let catName: string | undefined;
                   if (indiv.parent_category_id) {
                     if (indiv.parent_category_id.startsWith('link:')) {
                       const linkId = parseInt(indiv.parent_category_id.replace('link:', ''), 10);
-                      const link = categoryLinks.find(l => l.id === linkId);
+                      const link = byLink.get(linkId);
                       if (link) {
-                        const nativeCat = allCategories.find(c => c.category_id === link.category_id);
+                        const nativeCat = byCategory.get(link.category_id);
                         catName = link.custom_name || nativeCat?.alias || nativeCat?.category_name || link.category_id;
                       }
                     } else {
@@ -1337,7 +1255,7 @@ export function useChannelSearch(
                   const link = categoryLinks.find(l => catIds.includes(l.category_id));
                   if (link) {
                     const plName = customPlaylistMap.get(link.playlist_id) || sourceNameMap.get(link.playlist_id) || link.playlist_id;
-                    const nativeCat = allCategories.find(c => c.category_id === link.category_id);
+                    const nativeCat = byCategory.get(link.category_id);
                     const catName = link.custom_name || nativeCat?.alias || nativeCat?.category_name || link.category_id;
                     sourceCategoryDisplay = `${plName} → ${catName}`;
                   } else if (catIds.length > 0) {
@@ -1359,116 +1277,7 @@ export function useChannelSearch(
         }
       }
 
-      // Apply logo overrides from epg_channel_overrides and epgPreferEpgLogos setting
-      try {
-        const logoMap = new Map<string, string>();
-        const logoBgMap = new Map<string, string>();
-        const logoPaddingMap = new Map<string, string>();
-        const epgIdMap = new Map<string, string>();
-
-        // Load overrides with a single query: join on json_each over the ids so
-        // there's no SQLite variable-count limit and no chunked round-trips
-        // (the old loop made one IPC query per 500 channels).
-        const overrideRows = await db.query<{
-          stream_id: string;
-          stream_icon: string | null;
-          logo_background: string | null;
-          logo_padding: string | null;
-          epg_channel_id: string | null;
-        }>(
-          `SELECT stream_id, stream_icon, logo_background, logo_padding, epg_channel_id
-           FROM epg_channel_overrides
-           WHERE stream_id IN (SELECT value FROM json_each(?))`,
-          [JSON.stringify(filteredChannels.map(ch => ch.stream_id))]
-        );
-        for (const o of overrideRows) {
-          if (o.stream_icon) logoMap.set(o.stream_id, o.stream_icon);
-          if (o.logo_background) logoBgMap.set(o.stream_id, o.logo_background);
-          if (o.logo_padding) logoPaddingMap.set(o.stream_id, o.logo_padding);
-          if (o.epg_channel_id) epgIdMap.set(o.stream_id, o.epg_channel_id);
-        }
-
-        let epgIconMap = new Map<string, string>();
-        if (epgPreferEpgLogos) {
-          try {
-            // Only id/icon_url are used for the logo map — don't pull every
-            // column of every EPG channel row across the IPC boundary.
-            const epgChannels = await db.epgChannels.select(['id', 'icon_url']).toArray();
-            for (const ec of epgChannels) {
-              if (ec.icon_url) epgIconMap.set(ec.id, ec.icon_url);
-            }
-          } catch { /* ignore */ }
-
-          // Query cached global EPG logos
-          const epgIdsToQuery = new Set<string>();
-          for (const ch of filteredChannels) {
-            const epgId = epgIdMap.get(ch.stream_id) || ch.epg_channel_id;
-            if (epgId) epgIdsToQuery.add(epgId);
-          }
-
-          if (window.storage && epgIdsToQuery.size > 0) {
-            try {
-              const globalEpgLinks = useSettingsStore.getState().globalEpgLinks;
-              const cacheLinks = globalEpgLinks.filter(link => link.saveEntireEpg);
-              
-              if (cacheLinks.length > 0) {
-                const Database = (await import('@tauri-apps/plugin-sql')).default;
-                const idsArray = Array.from(epgIdsToQuery);
-                
-                for (const link of cacheLinks) {
-                  try {
-                    const cacheDbName = `epg_cache_${link.id}`;
-                    const cacheDb = await Database.load(`sqlite:${cacheDbName}.db`);
-                    
-                    const CHUNK_SIZE = 500;
-                    for (let idx = 0; idx < idsArray.length; idx += CHUNK_SIZE) {
-                      const chunk = idsArray.slice(idx, idx + CHUNK_SIZE);
-                      const placeholders = chunk.map((_, i) => `$${i + 1}`).join(',');
-                      
-                      const rows = await cacheDb.select(
-                        `SELECT id, icon_url FROM epg_channels WHERE id IN (${placeholders})`,
-                        chunk
-                      ) as { id: string; icon_url: string | null }[];
-                      
-                      for (const r of rows) {
-                        if (r.icon_url) epgIconMap.set(r.id, r.icon_url);
-                      }
-                    }
-                  } catch { /* ignore */ }
-                }
-              }
-            } catch { /* ignore */ }
-          }
-        }
-
-        filteredChannels = filteredChannels.map(ch => {
-          const customIcon = logoMap.get(ch.stream_id);
-          const logoBg = logoBgMap.get(ch.stream_id);
-          const logoPad = logoPaddingMap.get(ch.stream_id);
-          let effectiveIcon = customIcon;
-
-          if (!effectiveIcon && epgPreferEpgLogos) {
-            const epgId = epgIdMap.get(ch.stream_id) || ch.epg_channel_id;
-            if (epgId && epgIconMap.has(epgId)) {
-              effectiveIcon = epgIconMap.get(epgId);
-            }
-          }
-
-          if (effectiveIcon || logoBg !== undefined || logoPad !== undefined) {
-            return {
-              ...ch,
-              ...(effectiveIcon ? { stream_icon: effectiveIcon } : {}),
-              ...(logoBg !== undefined ? { logo_background: logoBg } : {}),
-              ...(logoPad !== undefined ? { logo_padding: logoPad } : {}),
-            };
-          }
-          return ch;
-        });
-      } catch { /* ignore */ }
-
-      console.log('[useChannelSearch] Returning', filteredChannels.length, 'channels, first few:', filteredChannels.slice(0, 3).map((c: any) => c.name));
-
-      return filteredChannels as StoredChannel[];
+      return applyGuideLogos(filteredChannels, epgPreferEpgLogos);
     },
     [query, limit, includeSourceInSearch, order, sourceNameMap, categoryNameMap, enabledSourceKey, filterKey, epgPreferEpgLogos],
     undefined, // defaultResult
@@ -1507,17 +1316,16 @@ export function useProgramSearch(
   );
 
   const filterKey = useMemo(
-    () => `${filterSourceIds?.sort().join(',') || 'all'}_${filterCategoryIds?.sort().join(',') || 'all'}`,
+    () => `${filterSourceIds?.slice().sort().join(',') || 'all'}_${filterCategoryIds?.slice().sort().join(',') || 'all'}`,
     [filterSourceIds, filterCategoryIds]
   );
 
   const programs = useLiveQuery(
     async () => {
-      if (!query || query.length < 2) {
+      if (!query || query.trim().length === 0 || query.length < 2 || limit <= 0) {
         return [];
       }
 
-      console.log('[useProgramSearch] order parameter:', order);
 
       if (!enabledSourceIds || enabledSourceIds.size === 0) {
         return [];
@@ -1662,7 +1470,6 @@ export function useProgramSearch(
       const orderByClause = order === 'alphabetical' 
         ? 'ORDER BY c.name COLLATE NOCASE ASC, p.start ASC' 
         : '';
-      console.log('[useProgramSearch] Building query with orderByClause:', orderByClause);
       
       const programResults = order === 'alphabetical'
         ? await dbInstance.select(
@@ -1674,7 +1481,7 @@ export function useProgramSearch(
              WHERE (${wordLikeClauses}) AND p.end > ?
              ${orderByClause}
              LIMIT ?`,
-            [...sourceMatchParams, ...wordLikeParams, nowIso, limit * 2]
+            [...sourceMatchParams, ...wordLikeParams, nowIso, limit]
           )
         : await dbInstance.select(
             `SELECT p.* 
@@ -1684,11 +1491,10 @@ export function useProgramSearch(
              ) ec ON p.stream_id = ec.stream_id
              WHERE (${wordLikeClauses}) AND p.end > ?
              LIMIT ?`,
-            [...sourceMatchParams, ...wordLikeParams, nowIso, limit * 2]
+            [...sourceMatchParams, ...wordLikeParams, nowIso, limit]
           );
-      console.log('[useProgramSearch] Query returned', programResults.length, 'results');
 
-      // Step 4: Decompress descriptions for exactly the valid programs
+      // SQLite already applied all filters and the result limit.
       const filteredPrograms: StoredProgram[] = [];
       for (const prog of programResults) {
         filteredPrograms.push({
@@ -1698,7 +1504,6 @@ export function useProgramSearch(
         if (filteredPrograms.length >= limit) break;
       }
 
-      console.log('[useProgramSearch] Returning', filteredPrograms.length, 'programs, first few channel names:', filteredPrograms.slice(0, 3).map((p: any) => p.channel_name || 'N/A'));
 
       return filteredPrograms;
     },
@@ -1742,12 +1547,12 @@ export function useCategoriesBySource(): SourceWithCategories[] {
   const data = useLiveQuery(
     async () => {
       // 1. Fetch raw Source ordering from JSON layer
-      const sourcesResult = window.storage ? await window.storage.getSources() : { data: [] };
+      const sources = await readSources(version);
       const sourceOrderMap: Record<string, number> = {};
 
-      if (sourcesResult.data) {
-        // Map source ID to its true display position in settings
-        sourcesResult.data
+      if (sources) {
+        // Never reorder the shared source array.
+        sources.slice()
           // Ensure they are strictly sorted by display_order physically first
           .sort((a, b) => {
             const orderA = a.display_order ?? Number.MAX_SAFE_INTEGER;
@@ -2010,7 +1815,8 @@ export function useCurrentProgram(streamId: string | null): StoredProgram | null
     // refreshTick re-runs the query just after the programme's scheduled end,
     // so the overlay/now-playing info rolls over to the next programme
     // without needing a channel zap or EPG refresh.
-    [streamId, refreshTick]
+    [streamId, refreshTick],
+    undefined, 0, GUIDE_TABLES
   );
 
   // Re-arm the boundary timer whenever the current programme changes.
@@ -2065,7 +1871,8 @@ export function useNextProgram(streamId: string | null): StoredProgram | null {
     },
     // Refresh just after the next programme's scheduled start, when the
     // current one has ended and a new "next" programme becomes available.
-    [streamId, refreshTick]
+    [streamId, refreshTick],
+    undefined, 0, GUIDE_TABLES
   );
 
   // Re-arm the boundary timer whenever the next programme changes.
@@ -2078,12 +1885,8 @@ export function useNextProgram(streamId: string | null): StoredProgram | null {
 
 // Chunk size for SQLite IN clause limit (SQLite default max is 999, use 500 for safety)
 const SQL_CHUNK_SIZE = 500;
-// Upper bound on channels whose programs the merge cache may retain. Keeps the
-// lazy-window benefit (small in-memory footprint) intact while still covering
-// several scroll windows of adjacent channels.
-const MAX_MERGED_PROGRAM_CHANNELS = 2000;
-
-// Hook to get all programs for channels within a time range (for EPG grid)
+// Keep one bounded time window per mounted guide. Reuse its overlapping
+// channels while scrolling, but never across a sync, edit or time shift.
 export function useProgramsInRange(
   streamIds: string[],
   windowStart: Date,
@@ -2091,98 +1894,24 @@ export function useProgramsInRange(
   options?: { skip?: boolean }
 ): Map<string, StoredProgram[]> {
   const skip = options?.skip ?? false;
-  // Merge cache (mirrors usePrograms): keeps the previous window's programs so
-  // scrolling the channel list back up renders instantly instead of a
-  // blank-then-refill. Two guards:
-  // 1. Keyed by the TIME window — when the grid's visible time range changes
-  //    (goBack/goForward), cached data belongs to a different window and must
-  //    NOT be merged (stale times would render).
-  // 2. Bounded — only channels near the current window are retained, so
-  //    scrolling a huge library doesn't accumulate every channel's programs in
-  //    memory (which would defeat the lazy-EPG memory win).
-  const prevRef = useRef<{ startMs: number; endMs: number; map: Map<string, StoredProgram[]> } | null>(null);
-
+  const previous = useRef<GuideWindow | null>(null);
+  const startMs = windowStart.getTime();
+  const endMs = windowEnd.getTime();
+  const idsKey = useMemo(() => skip ? '' : JSON.stringify(streamIds), [skip, streamIds]);
   const programs = useLiveQuery(
-    async () => {
-      if (skip || streamIds.length === 0) {
-        // Never resurrect a stale window after a skip (or while nothing is
-        // requested); the next real run starts from a clean slate.
-        prevRef.current = null;
+    async signal => {
+      if (skip || !streamIds.length) {
+        previous.current = null;
         return new Map<string, StoredProgram[]>();
       }
-
-      const startIso = windowStart.toISOString();
-      const endIso = windowEnd.toISOString();
-      const startMs = windowStart.getTime();
-      const endMs = windowEnd.getTime();
-
-      const prev = prevRef.current;
-      const sameTimeWindow = prev !== null && prev.startMs === startMs && prev.endMs === endMs;
-
-      // Seed from the previous run only when the time window is unchanged;
-      // null out the current window's ids so channels with no (or changed) EPG
-      // don't keep stale rows, then refill them from the query below.
-      const result = sameTimeWindow ? new Map(prev!.map) : new Map<string, StoredProgram[]>();
-      for (const id of streamIds) result.set(id, []);
-
-      // Query programs_effective in chunks to respect SQLite variable limit
-      const dbInstance = await (db as any).dbPromise;
-      const allPrograms: StoredProgram[] = [];
-      for (let i = 0; i < streamIds.length; i += SQL_CHUNK_SIZE) {
-        const chunk = streamIds.slice(i, i + SQL_CHUNK_SIZE);
-        const placeholders = chunk.map(() => '?').join(',');
-        const rows = await dbInstance.select(
-          `SELECT * FROM programs_effective
-           WHERE stream_id IN (${placeholders})
-             AND start < ? AND end > ?
-           ORDER BY start ASC`,
-          [...chunk, endIso, startIso]
-        ) as StoredProgram[];
-        allPrograms.push(...rows);
-      }
-
-      for (const prog of allPrograms) {
-        const existing = result.get(prog.stream_id) ?? [];
-        existing.push({
-          ...prog,
-          description: decompressEpgDescription(prog.description) ?? prog.description,
-        });
-        result.set(prog.stream_id, existing);
-      }
-
-      // Bound the merge cache: drop out-of-window channels (FIFO by insertion
-      // order) until we're back under the cap.
-      if (result.size > MAX_MERGED_PROGRAM_CHANNELS) {
-        const currentIds = new Set(streamIds);
-        for (const id of result.keys()) {
-          if (result.size <= MAX_MERGED_PROGRAM_CHANNELS) break;
-          if (!currentIds.has(id)) result.delete(id);
-        }
-      }
-
-      // Sort only the current window's arrays; merged arrays are already sorted
-      // and never mutate after being cached.
-      for (const id of streamIds) {
-        const progs = result.get(id);
-        if (!progs) continue;
-        progs.sort((a, b) => {
-          const aStart = a.start instanceof Date ? a.start.getTime() : new Date(a.start).getTime();
-          const bStart = b.start instanceof Date ? b.start.getTime() : new Date(b.start).getTime();
-          return aStart - bStart;
-        });
-      }
-
-      prevRef.current = { startMs, endMs, map: result };
-      return result;
+      const revision = dbEvents.getRevision(GUIDE_TABLES);
+      const next = await readGuideWindow(db, streamIds, { startMs, endMs, revision }, previous.current, signal);
+      if (!signal.aborted) previous.current = next;
+      return next.programs;
     },
-    [streamIds.join(','), windowStart.getTime(), windowEnd.getTime(), skip],
-    undefined, // defaultResult
-    0, // staleTime
-    // Only re-run when programs change — this hook reads programs_effective
-    // exclusively, so unrelated DB writes shouldn't re-query it.
-    'programs'
+    [idsKey, startMs, endMs, skip],
+    undefined, 0, GUIDE_TABLES
   );
-
   return programs ?? new Map();
 }
 
@@ -2272,51 +2001,14 @@ export function useAllPrograms(
   options?: { skip?: boolean }
 ): Map<string, StoredProgram[]> {
   const skip = options?.skip ?? false;
+  const idsKey = useMemo(() => skip ? '' : JSON.stringify(streamIds), [skip, streamIds]);
   const programs = useLiveQuery(
-    async () => {
-      if (skip || streamIds.length === 0) return new Map<string, StoredProgram[]>();
-
-      const result = new Map<string, StoredProgram[]>();
-      for (const id of streamIds) result.set(id, []);
-
-      const dbInstance = await (db as any).dbPromise;
-      const allPrograms: StoredProgram[] = [];
-      for (let i = 0; i < streamIds.length; i += SQL_CHUNK_SIZE) {
-        const chunk = streamIds.slice(i, i + SQL_CHUNK_SIZE);
-        const placeholders = chunk.map(() => '?').join(',');
-        const rows = await dbInstance.select(
-          `SELECT * FROM programs_effective
-           WHERE stream_id IN (${placeholders})
-           ORDER BY start ASC`,
-          chunk
-        ) as StoredProgram[];
-        allPrograms.push(...rows);
-      }
-
-      for (const prog of allPrograms) {
-        const existing = result.get(prog.stream_id) ?? [];
-        existing.push({
-          ...prog,
-          description: decompressEpgDescription(prog.description) ?? prog.description,
-        });
-        result.set(prog.stream_id, existing);
-      }
-
-      // Already sorted by ORDER BY above, but keep sort for safety on merge
-      for (const [, progs] of result) {
-        progs.sort((a, b) => {
-          const aStart = a.start instanceof Date ? a.start.getTime() : new Date(a.start).getTime();
-          const bStart = b.start instanceof Date ? b.start.getTime() : new Date(b.start).getTime();
-          return aStart - bStart;
-        });
-      }
-
-      return result;
+    async signal => {
+      if (skip || !streamIds.length) return new Map<string, StoredProgram[]>();
+      return readFullGuide(db, streamIds, signal);
     },
-    [streamIds.join(','), skip],
-    undefined, // defaultResult
-    0, // staleTime: 0 - streamIds changes need fresh data
-    'programs' // tableName: only re-run when programs table changes
+    [idsKey, skip],
+    undefined, 0, GUIDE_TABLES
   );
   return programs ?? new Map();
 }

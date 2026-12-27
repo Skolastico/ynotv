@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import './SettingsSidebar.css';
 
@@ -96,20 +97,43 @@ interface SettingsSidebarProps {
   hasVodSource: boolean;
 }
 
+export function SettingsSectionSelect({ activeTab, onTabChange }: Omit<SettingsSidebarProps, 'hasVodSource'>) {
+  const { t } = useTranslation('settings');
+  return (
+    <select className="settings-section-select" aria-label={t('title')} value={activeTab}
+      title={t(SETTINGS_TAB_LABEL_KEYS[activeTab])}
+      onChange={(event) => onTabChange(event.target.value as SettingsTabId)}>
+      {SETTINGS_TABS.map(({ id }) => (
+        <option key={id} value={id}>{t(SETTINGS_TAB_LABEL_KEYS[id])}</option>
+      ))}
+    </select>
+  );
+}
+
 export function SettingsSidebar({
   activeTab,
   onTabChange,
   hasVodSource,
 }: SettingsSidebarProps) {
   const { t } = useTranslation('settings');
+  const sidebar = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const nav = sidebar.current!;
+    const reveal = () => nav.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+    const observer = new ResizeObserver(reveal);
+    observer.observe(nav);
+    reveal();
+    return () => observer.disconnect();
+  }, [activeTab]);
   return (
-    <nav className="settings-sidebar">
+    <nav ref={sidebar} className="settings-sidebar" aria-label={t('title')}>
       <div className="settings-nav">
         {SETTINGS_TABS.map((tab) => (
           <button
             key={tab.id}
             className={`settings-nav-item ${activeTab === tab.id ? 'active' : ''}`}
             data-key={tab.id}
+            aria-current={activeTab === tab.id ? 'page' : undefined}
             onClick={() => onTabChange(tab.id)}
           >
             {tab.icon && <span className="icon">{tab.icon}</span>}

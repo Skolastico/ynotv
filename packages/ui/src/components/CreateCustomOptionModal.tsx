@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from './common/DialogSurface';
 import i18n from '../i18n';
 import './CreateCustomOptionModal.css';
 
@@ -18,6 +19,8 @@ export function CreateCustomOptionModal({
 }: CreateCustomOptionModalProps) {
   const [activeTab, setActiveTab] = useState<'group' | 'playlist'>('group');
   const [name, setName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [failed, setFailed] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
 
@@ -33,53 +36,47 @@ export function CreateCustomOptionModal({
     if (isOpen) {
       setName('');
       setActiveTab('group');
+      setFailed(false);
     }
   }, [isOpen]);
 
-  // Handle ESC key to close
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    if (isOpen) {
-      document.addEventListener('keydown', handleKeyDown);
-    }
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
+
+  const dismiss = () => { if (!creating) onClose(); };
+  const placeholder = activeTab === 'group' ? i18n.t('common:groupNameEllipsis') : i18n.t('common:playlistNameEllipsis');
 
   const handleCreate = async () => {
     const trimmed = name.trim();
-    if (!trimmed) return;
-
-    if (activeTab === 'group') {
-      await onCreateGroup(trimmed);
-    } else {
-      await onCreatePlaylist(trimmed);
+    if (!trimmed || creating) return;
+    setCreating(true);
+    setFailed(false);
+    try {
+      await (activeTab === 'group' ? onCreateGroup : onCreatePlaylist)(trimmed);
+      onClose();
+    } catch {
+      setFailed(true);
+      inputRef.current?.focus();
+    } finally {
+      setCreating(false);
     }
-    onClose();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      handleCreate();
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat) {
+      e.preventDefault();
+      void handleCreate();
     }
   };
 
   const handleOverlayClick = (e: React.MouseEvent) => {
     if (e.target === overlayRef.current) {
-      onClose();
+      dismiss();
     }
   };
 
   return createPortal(
     <div ref={overlayRef} className="modal-overlay" onClick={handleOverlayClick}>
-      <div className="modal-container cco-modal" onClick={(e) => e.stopPropagation()}>
+      <DialogSurface className="modal-container cco-modal" label={i18n.t('common:createCustomOption')} onDismiss={dismiss}>
         
         {/* Header */}
         <div className="modal-header">
@@ -89,7 +86,7 @@ export function CreateCustomOptionModal({
             </svg>
           </div>
           <h3 className="modal-title">{i18n.t('common:createCustomOption')}</h3>
-          <button className="modal-close-btn" onClick={onClose} aria-label={i18n.t('common:close')}>
+          <button className="modal-close-btn" onClick={dismiss} disabled={creating} aria-label={i18n.t('common:close')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -101,12 +98,14 @@ export function CreateCustomOptionModal({
         <div className="cco-tabs">
           <button
             className={`cco-tab-btn ${activeTab === 'group' ? 'active' : ''}`}
+            aria-pressed={activeTab === 'group'} disabled={creating}
             onClick={() => setActiveTab('group')}
           >
             {i18n.t('common:customGroupTab')}
           </button>
           <button
             className={`cco-tab-btn ${activeTab === 'playlist' ? 'active' : ''}`}
+            aria-pressed={activeTab === 'playlist'} disabled={creating}
             onClick={() => setActiveTab('playlist')}
           >
             {i18n.t('common:customPlaylistTab')}
@@ -125,28 +124,30 @@ export function CreateCustomOptionModal({
             ref={inputRef}
             type="text"
             className="modal-input"
-            placeholder={activeTab === 'group' ? i18n.t('common:groupNameEllipsis') : i18n.t('common:playlistNameEllipsis')}
+            data-dialog-initial-focus
+            placeholder={placeholder} aria-label={placeholder} readOnly={creating}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={handleKeyDown}
           />
+          {failed && <div role="alert">{i18n.t('common:unknownErrorOccurred')}</div>}
         </div>
 
         {/* Footer */}
         <div className="modal-footer">
-          <button className="modal-btn modal-btn-secondary" onClick={onClose}>
+          <button className="modal-btn modal-btn-secondary" onClick={dismiss} disabled={creating}>
             {i18n.t('common:cancel')}
           </button>
           <button
             className="modal-btn modal-btn-primary"
             onClick={handleCreate}
-            disabled={!name.trim()}
+            disabled={creating || !name.trim()}
           >
             {i18n.t('common:create')}
           </button>
         </div>
 
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

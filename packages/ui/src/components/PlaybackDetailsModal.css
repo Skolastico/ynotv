@@ -1,5 +1,7 @@
 /* Playback Details Modal Overlay */
 .playback-details-backdrop {
+  container: playback-overlay / size;
+  box-sizing: border-box;
   position: fixed;
   inset: 0;
   z-index: 10000;
@@ -9,7 +11,7 @@
   background: rgba(0, 0, 0, 0.75);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  padding: 24px;
+  padding: 38px clamp(8px, 2vw, 24px) clamp(8px, 2vh, 24px);
   animation: playback-modal-fade-in 0.2s ease-out;
 }
 
@@ -23,13 +25,14 @@
 }
 
 .playback-details-card {
+  box-sizing: border-box;
   position: relative;
   display: flex;
   flex-direction: column;
-  width: 72vw;
+  width: min(72vw, 100%);
   max-width: 1100px;
-  max-height: 88vh;
-  min-height: 480px;
+  max-height: min(88vh, 100%);
+  min-height: min(480px, 100%);
   border-radius: 20px;
   background: rgba(18, 18, 22, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -150,6 +153,8 @@
 
 /* Modal Content Scroll Area */
 .playback-details-content {
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   position: relative;
   z-index: 10;
   flex: 1;
@@ -222,6 +227,7 @@
 
 .playback-details-hero__meta-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   font-size: 14px;
@@ -231,6 +237,7 @@
 
 .playback-details-ratings {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -536,7 +543,22 @@
 }
 
 /* Recommendation Poster Card */
+.playback-details-card :is(.playback-details-rec-card, .playback-details-ep-card) {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  padding: 0;
+  min-width: 0;
+}
+
+.playback-details-card :is(button, .playback-details-content):focus-visible {
+  outline: 2px solid var(--accent-primary, #00d4ff);
+  outline-offset: -2px;
+}
+
 .playback-details-rec-card {
+  background: none;
+  border: 0;
   display: flex;
   flex-direction: column;
   width: 110px;
@@ -639,7 +661,7 @@
 /* Episode Cards Grid */
 .playback-details-episode-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: 16px;
 }
 
@@ -664,6 +686,35 @@
 .playback-details-ep-card.active {
   border-color: var(--accent-primary, #00d4ff);
   background: rgba(0, 212, 255, 0.1);
+}
+
+@container playback-overlay (width < 740px) or (height < 440px) {
+  .playback-details-backdrop .playback-details-card {
+    width: 100%;
+  }
+  .playback-details-card .playback-details-header {
+    padding: 6px 12px;
+  }
+  .playback-details-card .playback-details-content {
+    padding: 4px 14px 16px;
+  }
+  .playback-details-card .playback-details-hero {
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .playback-details-card .playback-details-hero__title {
+    font-size: clamp(18px, 4cqi, 25px);
+  }
+  .playback-details-card .playback-details-poster-wrap {
+    width: clamp(60px, 18cqi, 120px);
+    height: auto;
+    aspect-ratio: 2 / 3;
+    align-self: flex-start;
+  }
+  .playback-details-card .playback-details-actions > button {
+    max-width: 100%;
+    padding: 8px 12px;
+  }
 }
 
 .playback-details-ep-thumb-wrap {

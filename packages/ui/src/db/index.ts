@@ -1267,7 +1267,11 @@ class YnotvDatabase extends SqliteDatabase {
         end TEXT,
         source_id TEXT
       )`);
-    await db.execute(`CREATE INDEX IF NOT EXISTS idx_programs_stream ON programs(stream_id)`);
+    // Keep stream_id first for guide and alignment lookups. Build the replacement
+    // before retiring the legacy index so an interrupted upgrade is safe to retry.
+    // This index stays live during bulk sync (see epg_streaming.rs).
+    await db.execute(`CREATE INDEX IF NOT EXISTS idx_programs_stream_source_end ON programs(stream_id, source_id, end)`);
+    await db.execute(`DROP INDEX IF EXISTS idx_programs_stream`);
     await db.execute(`CREATE INDEX IF NOT EXISTS idx_programs_time ON programs(start, end)`);
     await db.execute(`CREATE INDEX IF NOT EXISTS idx_programs_source ON programs(source_id)`);
     // Index for fast title search (LIKE queries)
@@ -2756,10 +2760,9 @@ export async function convertRecording(recordingId: number, targetFormat: string
 
 /** Get upcoming scheduled recordings */
 export async function getScheduledRecordings(): Promise<DvrSchedule[]> {
-  const all = await db.dvrSchedules.toArray();
-  return all
-    .filter(s => s.status === 'scheduled' || s.status === 'recording')
-    .sort((a, b) => a.scheduled_start - b.scheduled_start);
+  return db.dvrSchedules
+    .whereRaw("status IN ('scheduled', 'recording') ORDER BY scheduled_start, id")
+    .toArray();
 }
 
 /** Get completed and in-progress recordings */
@@ -3178,8 +3181,7 @@ export async function getWatchlist(): Promise<WatchlistItem[]> {
 export async function getActiveWatchlist(): Promise<WatchlistItem[]> {
   const now = Date.now();
   try {
-    const all = await db.watchlist.toArray();
-    return all.filter(item => item.end_time > now);
+    return await db.watchlist.whereRaw('end_time > ?', [now]).toArray();
   } catch (error) {
     console.error('[Watchlist] Failed to get active items:', error);
     return [];
@@ -3217,22 +3219,9 @@ export async function getWatchlistCount(enabledSourceIds?: Set<string>): Promise
 }
 
 /** Clear expired watchlist items (programs that have ended) */
-export async function clearExpiredWatchlist(): Promise<void> {
-  const now = Date.now();
+export async function clearExpiredWatchlist(now = Date.now()): Promise<void> {
   try {
-    const all = await db.watchlist.toArray();
-    const expired = all.filter(item => item.end_time < now);
-
-    for (const item of expired) {
-      if (item.id) {
-        await db.watchlist.delete(item.id);
-      }
-    }
-
-    if (expired.length > 0) {
-      dbEvents.notify('watchlist', 'delete');
-      console.log('[Watchlist] Cleared', expired.length, 'expired items');
-    }
+    await db.watchlist.whereRaw('end_time < ?', [now]).delete();
   } catch (error) {
     console.error('[Watchlist] Failed to clear expired:', error);
   }

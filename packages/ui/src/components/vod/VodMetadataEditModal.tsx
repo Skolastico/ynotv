@@ -7,6 +7,7 @@ import {
 } from '../../stores/vodMetadataOverridesStore';
 import { useTmdbApiKey } from '../../hooks/useTmdbLists';
 import { searchMovies, searchTvShows, getTmdbImageUrl } from '../../services/tmdb';
+import { DialogSurface } from '../common/DialogSurface';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import './VodMetadataEditModal.css';
@@ -53,6 +54,14 @@ export function VodMetadataEditModal({ isOpen, onClose, item, type }: VodMetadat
   const [searchError, setSearchError] = useState(false);
 
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const request = useRef(0);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    ++request.current;
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+  }, [isOpen]);
   const [saved, setSaved] = useState(false);
 
   // Initialize the form only when the modal opens (not on every re-render).
@@ -66,6 +75,10 @@ export function VodMetadataEditModal({ isOpen, onClose, item, type }: VodMetadat
     setPoster(override?.poster ?? (type === 'movie' ? (item as StoredMovie).stream_icon : (item as StoredSeries).cover) ?? '');
     setPlot(override?.plot ?? item.plot ?? '');
     setTmdbId(override?.tmdb_id ? String(override.tmdb_id) : (item.tmdb_id ? String(item.tmdb_id) : ''));
+    setSubmitted(false);
+    setSaving(false);
+    setSaveError(false);
+    setSearching(false);
     setSearchQuery('');
     setSearchResults([]);
     setSearchError(false);
@@ -75,20 +88,23 @@ export function VodMetadataEditModal({ isOpen, onClose, item, type }: VodMetadat
   if (!isOpen) return null;
 
   const runSearch = async () => {
-    if (!tmdbKey || !searchQuery.trim()) return;
+    if (!tmdbKey || !searchQuery.trim() || searching || saving || saved) return;
+    const currentRequest = ++request.current;
+    setSubmitted(true);
     setSearching(true);
     setSearchError(false);
     try {
       const results = type === 'movie'
         ? await searchMovies(tmdbKey, searchQuery.trim())
         : await searchTvShows(tmdbKey, searchQuery.trim());
-      setSearchResults((results as unknown as TmdbSearchResult[]) ?? []);
+      if (currentRequest === request.current) setSearchResults((results as unknown as TmdbSearchResult[]) ?? []);
     } catch (e) {
+      if (currentRequest !== request.current) return;
       console.error('[VodMetadataEdit] TMDB search failed:', e);
       setSearchError(true);
       setSearchResults([]);
     } finally {
-      setSearching(false);
+      if (currentRequest === request.current) setSearching(false);
     }
   };
 
@@ -100,10 +116,13 @@ export function VodMetadataEditModal({ isOpen, onClose, item, type }: VodMetadat
     setPlot(r.overview || '');
     setTmdbId(String(r.id));
     setSearchResults([]);
+    setSubmitted(false);
     setSearchQuery(r.title || r.name || '');
   };
 
   const handleSave = async () => {
+    const saveRequest = ++request.current;
+    setSaveError(false);
     setSaving(true);
     try {
       await useVodMetadataOverridesStore.getState().setOverride(mediaId, type as VodMediaType, {
@@ -113,26 +132,38 @@ export function VodMetadataEditModal({ isOpen, onClose, item, type }: VodMetadat
         plot: plot.trim() || null,
         tmdb_id: tmdbId ? Number(tmdbId) || null : null,
       });
+      if (saveRequest !== request.current) return;
       setSaved(true);
-      setTimeout(() => {
+      closeTimer.current = setTimeout(() => {
         setSaved(false);
         onClose();
       }, 900);
+    } catch {
+      if (saveRequest === request.current) setSaveError(true);
     } finally {
-      setSaving(false);
+      if (saveRequest === request.current) setSaving(false);
     }
   };
 
   const handleReset = async () => {
-    await useVodMetadataOverridesStore.getState().clearOverride(mediaId, type as VodMediaType);
-    onClose();
+    const resetRequest = ++request.current;
+    setSaveError(false);
+    setSaving(true);
+    try {
+      await useVodMetadataOverridesStore.getState().clearOverride(mediaId, type as VodMediaType);
+      if (resetRequest === request.current) onClose();
+    } catch {
+      if (resetRequest === request.current) setSaveError(true);
+    } finally {
+      if (resetRequest === request.current) setSaving(false);
+    }
   };
 
   const resultYear = (r: TmdbSearchResult) => (r.release_date || r.first_air_date || '').slice(0, 4);
 
   return (
-    <div className="vod-metadata-edit-overlay" onClick={onClose}>
-      <div className="vod-metadata-edit-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="vod-metadata-edit-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <DialogSurface className="vod-metadata-edit-modal" label={i18n.t('vod:editMetadataTitle')} onDismiss={onClose}>
         <div className="vod-metadata-edit-modal__header">
           <h3 className="vod-metadata-edit-modal__title">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -140,7 +171,7 @@ export function VodMetadataEditModal({ isOpen, onClose, item, type }: VodMetadat
             </svg>
             {i18n.t('vod:editMetadataTitle')}
           </h3>
-          <button className="vod-metadata-edit-modal__close" onClick={onClose}>
+          <button className="vod-metadata-edit-modal__close" aria-label={i18n.t('common:close')} onClick={onClose}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -156,16 +187,25 @@ export function VodMetadataEditModal({ isOpen, onClose, item, type }: VodMetadat
                 <input
                   type="text"
                   className="vod-metadata-tmdb-input"
+                  disabled={saving || saved}
                   placeholder={i18n.t('vod:editMetadataTmdbSearchPlaceholder')}
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label={i18n.t('vod:editMetadataTmdbSearchPlaceholder')}
+                  onChange={(e) => {
+                    ++request.current;
+                    setSearching(false);
+                    setSubmitted(false);
+                    setSearchError(false);
+                    setSearchResults([]);
+                    setSearchQuery(e.target.value);
+                  }}
                   onKeyDown={(e) => { if (e.key === 'Enter') runSearch(); }}
                 />
                 <button
                   type="button"
                   className="vod-metadata-tmdb-btn"
                   onClick={runSearch}
-                  disabled={searching || !searchQuery.trim()}
+                  disabled={searching || saving || saved || !searchQuery.trim()}
                 >
                   {searching ? i18n.t('vod:editMetadataSearching') : i18n.t('vod:editMetadataTmdbSearchBtn')}
                 </button>
@@ -175,7 +215,7 @@ export function VodMetadataEditModal({ isOpen, onClose, item, type }: VodMetadat
                 <p className="vod-metadata-tmdb-error">{i18n.t('vod:editMetadataSearchError')}</p>
               )}
 
-              {!searching && !searchError && searchResults.length === 0 && searchQuery && (
+              {submitted && !searching && !searchError && searchResults.length === 0 && (
                 <p className="vod-metadata-tmdb-empty">{i18n.t('vod:editMetadataNoResults')}</p>
               )}
 
@@ -186,6 +226,7 @@ export function VodMetadataEditModal({ isOpen, onClose, item, type }: VodMetadat
                       key={r.id}
                       type="button"
                       className="vod-metadata-tmdb-result"
+                      disabled={saving || saved}
                       onClick={() => applyResult(r)}
                     >
                       {r.poster_path ? (
@@ -273,11 +314,13 @@ export function VodMetadataEditModal({ isOpen, onClose, item, type }: VodMetadat
           </div>
         </div>
 
+        {saveError && <div role="alert" className="vod-metadata-tmdb-error">{i18n.t('common:unknownErrorOccurred')}</div>}
         <div className="vod-metadata-edit-modal__footer">
           {hasOverride && (
             <button
               type="button"
               className="vod-metadata-edit-reset"
+              disabled={saving || saved}
               onClick={handleReset}
             >
               {i18n.t('vod:editMetadataReset')}
@@ -291,13 +334,13 @@ export function VodMetadataEditModal({ isOpen, onClose, item, type }: VodMetadat
               type="button"
               className="vod-metadata-edit-save"
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || saved || searching}
             >
               {saved ? `✓ ${i18n.t('vod:editMetadataSaved')}` : saving ? '...' : i18n.t('vod:editMetadataSave')}
             </button>
           </div>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 }

@@ -9,6 +9,7 @@
  */
 
 .multiview-cell-container {
+    container: multiview-screen / size;
     width: 100%;
     height: 100%;
     display: flex;
@@ -128,6 +129,7 @@
 .multiview-cell-container:hover .multiview-cell-controls,
 .canvas-cell-container:hover .multiview-cell-controls,
 .hls-cell-container:hover .multiview-cell-controls,
+.multiview-cell-controls:focus-within,
 .multiview-cell-controls:hover {
     opacity: 1;
     pointer-events: auto;
@@ -192,6 +194,7 @@
 }
 
 .multiview-cell-controls-volume:hover .multiview-cell-volume-slider,
+.multiview-cell-controls-volume:focus-within .multiview-cell-volume-slider,
 .multiview-cell-volume-slider:active {
     width: 60px;
     opacity: 1;
@@ -267,12 +270,19 @@
     flex-direction: column;
     gap: 2px;
     min-width: 90px;
+    max-height: max(36px, 100cqh - 82px);
+    box-sizing: border-box;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
     z-index: 100;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
 }
 
 .multiview-cell-aspect-item {
     background: none;
+    flex-shrink: 0;
+    min-height: 24px;
     border: none;
     color: rgba(255, 255, 255, 0.8);
     padding: 5px 8px;
@@ -310,7 +320,7 @@
 .cell-context-header {
     padding: 6px 10px 4px;
     font-size: 11px;
-    color: rgba(255, 255, 255, 0.4);
+    color: rgba(255, 255, 255, 0.74);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -340,4 +350,59 @@
 
 .cell-context-danger:hover {
     background: rgba(255, 50, 50, 0.15) !important;
+}
+
+.multiview-cell-controls :is(button, input):focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: -1px;
+}
+
+@media (hover: none) {
+    .multiview-cell-container .multiview-cell-controls {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+
+@container multiview-screen (width < 300px) {
+    .multiview-cell-controls {
+        padding: 8px 4px 4px;
+        gap: 4px;
+    }
+    .multiview-cell-controls .multiview-cell-controls-buttons {
+        gap: 3px;
+        flex-wrap: wrap;
+        justify-content: center;
+        max-width: 100%;
+    }
+    .multiview-cell-controls .multiview-cell-controls-btn {
+        width: 24px;
+        height: 24px;
+    }
+    .multiview-cell-controls .multiview-cell-controls-volume {
+        position: relative;
+    }
+    .multiview-cell-controls-volume .multiview-cell-volume-slider {
+        position: absolute;
+        left: 0;
+        bottom: calc(100% - 1px);
+        margin: 0;
+        border-block: 9px solid rgba(0,0,0,0.65);
+        background-color: #222;
+        box-sizing: content-box;
+        z-index: 1;
+    }
+    .multiview-cell-controls .multiview-cell-aspect-menu {
+        right: -24px;
+        min-width: 78px;
+    }
+}
+
+@container multiview-screen (width < 186px) {
+    .multiview-cell-controls .multiview-cell-controls-left {
+        display: none;
+    }
+    .multiview-cell-controls .multiview-cell-controls-buttons {
+        width: 100%;
+    }
 }

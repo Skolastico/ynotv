@@ -6,6 +6,10 @@ import { useStremioAddonStore } from '../../stores/stremioAddonStore';
 import { fetchMeta } from '../../services/stremio-addon';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
+import { CatalogDialog } from '../common/CatalogDialog';
+import { useUIStore } from '../../stores/uiStore';
+import { calendarDay, calendarKey, calendarMonth as shiftMonth } from '../../utils/calendarDate';
+import { calendarSections, releaseDate } from './calendarEpisodes';
 import { formatDate } from '../../utils/dateTime';
 import './StremioCalendar.css';
 
@@ -27,22 +31,6 @@ function formatCalendarDate(date: Date): string {
     day: 'numeric',
     year: 'numeric',
   });
-}
-
-function isToday(date: Date): boolean {
-  const now = new Date();
-  return date.getFullYear() === now.getFullYear()
-    && date.getMonth() === now.getMonth()
-    && date.getDate() === now.getDate();
-}
-
-function isThisWeek(date: Date): boolean {
-  const now = new Date();
-  const weekStart = new Date(now);
-  weekStart.setDate(now.getDate() - now.getDay());
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekStart.getDate() + 7);
-  return date >= weekStart && date < weekEnd;
 }
 
 function getDaysInMonth(year: number, month: number): Date[] {
@@ -68,8 +56,6 @@ function getDaysInMonth(year: number, month: number): Date[] {
   return days;
 }
 
-const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
 type ViewMode = 'calendar' | 'list';
 
 export function StremioCalendar({ onItemClick }: StremioCalendarProps) {
@@ -79,8 +65,11 @@ export function StremioCalendar({ onItemClick }: StremioCalendarProps) {
   const episodeProgress = useStremioWatchStore((s) => s.episodeProgress || {});
 
   const [viewMode, setViewMode] = useState<ViewMode>('calendar');
-  const [calendarYear, setCalendarYear] = useState(() => new Date().getFullYear());
-  const [calendarMonth, setCalendarMonth] = useState(() => new Date().getMonth());
+  const [month, setMonth] = useState(() => new Date());
+  const calendarYear = month.getFullYear();
+  const calendarMonth = month.getMonth();
+  const [selectedDay, setSelectedDay] = useState<Date | null>(null);
+  const todayKey = calendarKey(new Date());
 
   const seriesItems = useMemo(() => library.filter((item) => item.type === 'series' && item.videos), [library]);
 
@@ -89,7 +78,7 @@ export function StremioCalendar({ onItemClick }: StremioCalendarProps) {
     for (const series of seriesItems) {
       for (const video of series.videos || []) {
         if (!video.released) continue;
-        const d = new Date(video.released);
+        const d = releaseDate(video.released);
         if (isNaN(d.getTime())) continue;
         const watched = episodeProgress[video.id]?.finished ?? false;
         result.push({ series, video, date: d, watched });
@@ -101,7 +90,7 @@ export function StremioCalendar({ onItemClick }: StremioCalendarProps) {
   const episodesByDate = useMemo(() => {
     const map: Record<string, CalendarEpisode[]> = {};
     for (const ep of allEpisodes) {
-      const key = ep.date.toISOString().slice(0, 10);
+      const key = calendarKey(ep.date);
       if (!map[key]) map[key] = [];
       map[key].push(ep);
     }
@@ -113,55 +102,22 @@ export function StremioCalendar({ onItemClick }: StremioCalendarProps) {
     [calendarYear, calendarMonth]
   );
 
-  const handlePrevMonth = () => {
-    setCalendarMonth((m) => {
-      if (m === 0) { setCalendarYear((y) => y - 1); return 11; }
-      return m - 1;
-    });
-  };
-
-  const handleNextMonth = () => {
-    setCalendarMonth((m) => {
-      if (m === 11) { setCalendarYear((y) => y + 1); return 0; }
-      return m + 1;
-    });
-  };
-
-  const todayEpisodes = useMemo(
-    () => allEpisodes.filter((e) => isToday(e.date)).sort((a, b) => a.date.getTime() - b.date.getTime()),
-    [allEpisodes]
+  const handlePrevMonth = () => setMonth(current => shiftMonth(current, -1));
+  const handleNextMonth = () => setMonth(current => shiftMonth(current, 1));
+  const { todayEpisodes, thisWeekEpisodes, upcomingEpisodes, recentEpisodes } = useMemo(
+    () => calendarSections(allEpisodes, calendarDay(todayKey)), [allEpisodes, todayKey],
   );
 
-  const thisWeekEpisodes = useMemo(
-    () => allEpisodes.filter((e) => isThisWeek(e.date) && !isToday(e.date)).sort((a, b) => a.date.getTime() - b.date.getTime()),
-    [allEpisodes]
-  );
-
-  const upcomingEpisodes = useMemo(() => {
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-    return allEpisodes
-      .filter((e) => e.date >= now && !isThisWeek(e.date))
-      .sort((a, b) => a.date.getTime() - b.date.getTime())
-      .slice(0, 50);
-  }, [allEpisodes]);
-
-  const recentEpisodes = useMemo(() => {
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-    const twoWeeksAgo = new Date(now);
-    twoWeeksAgo.setDate(now.getDate() - 14);
-    return allEpisodes
-      .filter((e) => e.date >= twoWeeksAgo && e.date < now)
-      .sort((a, b) => b.date.getTime() - a.date.getTime());
-  }, [allEpisodes]);
-
-  const handleEpisodeClick = async (episode: CalendarEpisode) => {
+  const handleEpisodeClick = async ({ series, video }: CalendarEpisode) => {
     const addon = addons.find((a) => a.manifest.catalogs?.some((c) => c.type === 'series'));
-    if (addon) {
-      const meta = await fetchMeta([addon], 'series', episode.series.id);
-      if (meta) onItemClick(meta);
+    const fresh = addon ? await fetchMeta([addon], 'series', series.id).catch(() => null) : null;
+    const meta = fresh ?? series;
+    const selected = meta.videos?.find(v => v.id === video.id);
+    if (selected) {
+      useUIStore.setState({ stremioSelectedSeason: selected.season, stremioPreselectVideoId: selected.id });
     }
+    setSelectedDay(null);
+    onItemClick(meta);
   };
 
   const monthLabel = formatDate(new Date(calendarYear, calendarMonth), {
@@ -170,7 +126,7 @@ export function StremioCalendar({ onItemClick }: StremioCalendarProps) {
   });
 
   const renderEpisodeCard = (ep: CalendarEpisode) => (
-    <div
+    <button type="button"
       key={`${ep.series.id}:${ep.video.id}`}
       className={`stremio-cal-ep-card${ep.watched ? ' stremio-cal-ep-watched' : ''}`}
       onClick={() => handleEpisodeClick(ep)}
@@ -179,22 +135,22 @@ export function StremioCalendar({ onItemClick }: StremioCalendarProps) {
         <img
           className="stremio-cal-ep-poster"
           src={ep.series.poster}
-          alt={ep.series.name}
+          alt=""
           loading="lazy"
         />
       )}
-      <div className="stremio-cal-ep-info">
-        <div className="stremio-cal-ep-series">{ep.series.name}</div>
-        <div className="stremio-cal-ep-title">
+      <span className="stremio-cal-ep-info">
+        <span className="stremio-cal-ep-series">{ep.series.name}</span>
+        <span className="stremio-cal-ep-title">
           {ep.video.season !== undefined && ep.video.episode !== undefined
             ? `S${ep.video.season} E${ep.video.episode}`
             : ''}
           {ep.video.title ? ` - ${ep.video.title}` : ''}
-        </div>
-        {ep.watched && <div className="stremio-cal-ep-watched-label">{i18n.t('stremio:watchedLabel')}</div>}
-      </div>
-      <div className="stremio-cal-ep-date">{formatCalendarDate(ep.date)}</div>
-    </div>
+        </span>
+        {ep.watched && <span className="stremio-cal-ep-watched-label">{i18n.t('stremio:watchedLabel')}</span>}
+      </span>
+      <span className="stremio-cal-ep-date">{formatCalendarDate(ep.date)}</span>
+    </button>
   );
 
   return (
@@ -204,15 +160,17 @@ export function StremioCalendar({ onItemClick }: StremioCalendarProps) {
         <div className="stremio-cal-view-toggle">
           <button
             className={`stremio-cal-view-btn${viewMode === 'calendar' ? ' active' : ''}`}
+            aria-pressed={viewMode === 'calendar'}
             onClick={() => setViewMode('calendar')}
           >
-            Calendar
+            {i18n.t('stremio:calendar')}
           </button>
           <button
             className={`stremio-cal-view-btn${viewMode === 'list' ? ' active' : ''}`}
+            aria-pressed={viewMode === 'list'}
             onClick={() => setViewMode('list')}
           >
-            List
+            {i18n.t('sports:list')}
           </button>
         </div>
       </div>
@@ -226,46 +184,56 @@ export function StremioCalendar({ onItemClick }: StremioCalendarProps) {
           {viewMode === 'calendar' && (
             <div className="stremio-calendar-grid-section">
               <div className="stremio-cal-grid-header">
-                <button className="stremio-cal-grid-nav" onClick={handlePrevMonth}>‹</button>
-                <span className="stremio-cal-grid-month">{monthLabel}</span>
-                <button className="stremio-cal-grid-nav" onClick={handleNextMonth}>›</button>
+                <button className="stremio-cal-grid-nav" aria-label={i18n.t('sports:prevMonth')} onClick={handlePrevMonth}>‹</button>
+                <span className="stremio-cal-grid-month" aria-live="polite">{monthLabel}</span>
+                <button className="stremio-cal-grid-nav" aria-label={i18n.t('sports:nextMonth')} onClick={handleNextMonth}>›</button>
               </div>
 
               <div className="stremio-cal-weekdays">
-                {WEEKDAY_LABELS.map((d) => (
-                  <div key={d} className="stremio-cal-weekday">{d}</div>
+                {calendarDays.slice(0, 7).map((day) => (
+                  <div key={day.getDay()} className="stremio-cal-weekday">
+                    {formatDate(day, { weekday: 'short' })}
+                  </div>
                 ))}
               </div>
 
               <div className="stremio-cal-grid">
                 {calendarDays.map((date) => {
-                  const dateKey = date.toISOString().slice(0, 10);
+                  const dateKey = calendarKey(date);
                   const eps = episodesByDate[dateKey] ?? [];
                   const isCurrentMonth = date.getMonth() === calendarMonth;
-                  const isTodayDate = isToday(date);
+                  const isTodayDate = todayKey === dateKey;
 
                   return (
                     <div
                       key={dateKey}
                       className={`stremio-cal-day${!isCurrentMonth ? ' other-month' : ''}${isTodayDate ? ' today' : ''}`}
                     >
+                      {eps.length > 0 && (
+                        <button className="stremio-cal-day-open" onClick={() => setSelectedDay(date)}
+                          aria-label={`${formatCalendarDate(date)} · ${i18n.t('common:showAll')} (${eps.length})`} aria-haspopup="dialog">
+                          {date.getDate()}<span>{eps.length}</span>
+                        </button>
+                      )}
                       <div className="stremio-cal-daynum">{date.getDate()}</div>
                       <div className="stremio-cal-daycontent">
-                        {eps.slice(0, 3).map((ep, i) => (
-                          <div
-                            key={i}
+                        {eps.slice(0, 3).map((ep) => (
+                          <button type="button"
+                            key={ep.video.id}
                             className={`stremio-cal-grid-ep${ep.watched ? ' watched' : ''}`}
                             onClick={() => handleEpisodeClick(ep)}
                             title={`${ep.series.name} S${ep.video.season ?? '?'}E${ep.video.episode ?? '?'}`}
                           >
-                        <span className="stremio-cal-grid-ep-se">
-                            S{ep.video.season ?? '?'}E{ep.video.episode ?? '?'}
-                          </span>
-                          <span className="stremio-cal-grid-ep-name">{ep.series.name}</span>
-                          </div>
+                            <span className="stremio-cal-grid-ep-se">
+                              S{ep.video.season ?? '?'}E{ep.video.episode ?? '?'}
+                            </span>
+                            <span className="stremio-cal-grid-ep-name">{ep.series.name}</span>
+                          </button>
                         ))}
                         {eps.length > 3 && (
-                          <div className="stremio-cal-grid-more">+{eps.length - 3} more</div>
+                          <button className="stremio-cal-grid-more" onClick={() => setSelectedDay(date)} aria-haspopup="dialog">
+                            {i18n.t('common:showAll')} ({eps.length})
+                          </button>
                         )}
                       </div>
                     </div>
@@ -277,6 +245,9 @@ export function StremioCalendar({ onItemClick }: StremioCalendarProps) {
 
           {viewMode === 'list' && (
             <>
+              {todayEpisodes.length + thisWeekEpisodes.length + upcomingEpisodes.length + recentEpisodes.length === 0 && (
+                <div className="stremio-calendar-empty">{i18n.t('stremio:noResultsFound')}</div>
+              )}
               {todayEpisodes.length > 0 && (
                 <section className="stremio-cal-section">
                   <h3 className="stremio-cal-section-title">
@@ -327,6 +298,17 @@ export function StremioCalendar({ onItemClick }: StremioCalendarProps) {
             </>
           )}
         </div>
+      )}
+      {selectedDay && (
+        <CatalogDialog className="stremio-cal-dialog" label={formatCalendarDate(selectedDay)} onDismiss={() => setSelectedDay(null)}>
+          <div className="stremio-cal-dialog-header">
+            <h3>{formatCalendarDate(selectedDay)}</h3>
+            <button type="button" aria-label={i18n.t('common:close')} onClick={() => setSelectedDay(null)}>×</button>
+          </div>
+          <div className="stremio-cal-ep-list">
+            {episodesByDate[calendarKey(selectedDay)]?.map(renderEpisodeCard)}
+          </div>
+        </CatalogDialog>
       )}
     </div>
   );

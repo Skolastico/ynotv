@@ -11,7 +11,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+    padding: clamp(8px, 3vmin, 24px);
+    box-sizing: border-box;
     animation: shortcutsOverlayFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -25,17 +26,20 @@
 }
 
 .shortcuts-modal-container {
-    background: #1e1f23;
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: var(--surface-color);
+    container-type: inline-size;
+    box-sizing: border-box;
+    zoom: var(--app-zoom, 1);
+    border: 1px solid var(--surface-border);
     border-radius: 16px;
     width: 100%;
-    max-width: 900px;
-    max-height: 88vh;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.05);
+    max-width: 920px;
+    max-height: 100%;
+    box-shadow: var(--glass-shadow, 0 16px 42px rgba(0, 0, 0, 0.36));
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    color: #f0f0f2;
+    color: var(--text-primary);
     animation: shortcutsModalScaleUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -55,7 +59,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 24px 32px 16px 32px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid var(--surface-border);
 }
 
 .shortcuts-title-wrapper {
@@ -67,7 +71,7 @@
 .shortcuts-modal-title {
     font-size: 1.6rem;
     font-weight: 700;
-    color: #ffffff;
+    color: var(--text-primary);
     margin: 0;
     letter-spacing: -0.02em;
 }
@@ -75,51 +79,40 @@
 .shortcuts-close-btn {
     background: transparent;
     border: none;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
     cursor: pointer;
     padding: 6px;
     border-radius: 8px;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.15s ease;
+    transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .shortcuts-close-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: #ffffff;
+    background: var(--surface-hover);
+    color: var(--text-primary);
 }
 
 .shortcuts-modal-body {
-    padding: 28px 32px;
+    padding: 22px 28px;
+    min-height: 0;
+    overscroll-behavior: contain;
     overflow-y: auto;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 28px;
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+    align-items: start;
+    gap: 24px;
 }
 
-/* Custom scrollbar for shortcuts modal body */
-.shortcuts-modal-body::-webkit-scrollbar {
-    width: 6px;
-}
-
-.shortcuts-modal-body::-webkit-scrollbar-track {
-    background: transparent;
-}
-
-.shortcuts-modal-body::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.2);
-    border-radius: 3px;
-}
-
-.shortcuts-modal-body::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.35);
+.shortcuts-modal-body:focus-visible {
+    outline-offset: -3px;
 }
 
 .shortcuts-column {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 12px;
 }
 
 .shortcuts-group-title {
@@ -127,10 +120,10 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: rgba(255, 255, 255, 0.85);
-    margin: 0 0 12px 0;
+    color: var(--text-primary);
+    margin: 0;
     padding-bottom: 6px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid var(--surface-border);
 }
 
 .shortcuts-item-list {
@@ -148,7 +141,8 @@
 }
 
 .shortcut-item-label {
-    color: rgba(255, 255, 255, 0.88);
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
     font-weight: 400;
     line-height: 1.3;
 }
@@ -158,11 +152,13 @@
     align-items: center;
     gap: 4px;
     flex-shrink: 0;
+    max-width: 45%;
+    overflow-wrap: anywhere;
 }
 
 .shortcut-key-badge {
-    background: #ffffff;
-    color: #111115;
+    background: var(--text-primary);
+    color: var(--bg-secondary, #111115);
     font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     font-size: 0.78rem;
     font-weight: 700;
@@ -176,9 +172,9 @@
 }
 
 .shortcut-key-badge.trigger-badge {
-    background: rgba(255, 255, 255, 0.15);
-    color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: var(--surface-hover);
+    color: var(--text-primary);
+    border: 1px solid var(--surface-border);
     box-shadow: none;
     font-size: 0.85rem;
     padding: 4px 10px;
@@ -186,16 +182,87 @@
 
 .shortcuts-modal-footer {
     padding: 16px 32px 24px 32px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-top: 1px solid var(--surface-border);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    color: rgba(255, 255, 255, 0.45);
+    color: var(--text-secondary);
+    gap: 8px 18px;
+    flex-wrap: wrap;
     font-size: 0.82rem;
 }
 
 .shortcuts-footer-hint {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+}
+
+.shortcut-unbound {
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+}
+
+.shortcuts-footer-hint .shortcut-key-badge {
+    font-size: 0.75rem;
+    padding: 2px 6px;
+}
+
+/* Place the two shorter sections together so the last group stays in view. */
+@container (min-width: 840px) {
+    .shortcuts-modal-body {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-rows: auto 1fr;
+    }
+
+    .shortcuts-column[data-group="Playback"],
+    .shortcuts-column[data-group="Interface"] {
+        grid-row: span 2;
+    }
+}
+
+@container (width < 620px) {
+    .shortcuts-modal-header, .shortcuts-modal-footer {
+        padding: 10px 14px;
+    }
+
+    .shortcuts-modal-body {
+        padding: 14px;
+        gap: 16px;
+    }
+
+    .shortcuts-title-wrapper {
+        gap: 8px;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .shortcuts-modal-title {
+        font-size: 1.1rem;
+    }
+
+    .shortcut-item-row {
+        gap: 8px;
+    }
+
+    .shortcuts-modal-footer > :last-child {
+        display: none;
+    }
+}
+
+@media (max-height: 420px) {
+    .shortcuts-modal-footer {
+        display: none;
+    }
+
+    .shortcuts-modal-header {
+        padding-block: 8px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .shortcuts-modal-overlay, .shortcuts-modal-container {
+        animation: none;
+    }
 }

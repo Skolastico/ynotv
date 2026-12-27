@@ -13,19 +13,26 @@ export interface RecordingInfo {
   isScheduled: boolean;
 }
 
+export function sameRecordings(a: RecordingInfo[], b: RecordingInfo[]): boolean {
+  return a.length === b.length && a.every((r, i) => {
+    const next = b[i];
+    return r.scheduleId === next.scheduleId && r.channelId === next.channelId &&
+      r.programTitle === next.programTitle && r.startTime === next.startTime && r.endTime === next.endTime &&
+      r.programStartTime === next.programStartTime && r.programEndTime === next.programEndTime &&
+      r.isRecording === next.isRecording && r.isScheduled === next.isScheduled;
+  });
+}
+
 export function useActiveRecordings(pollInterval = 5000) {
   const [recordings, setRecordings] = useState<RecordingInfo[]>([]);
   const [loading, setLoading] = useState(true);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const fetching = useRef(false);
 
   const fetchRecordings = useCallback(async () => {
+    if (fetching.current) return;
+    fetching.current = true;
     try {
-      // Fetch both scheduled and recording items
-      const [scheduledData, completedData] = await Promise.all([
-        getScheduledRecordings(),
-        Promise.resolve([]) // Placeholder for future expansion
-      ]);
-
+      const scheduledData = await getScheduledRecordings();
       // Map scheduled items (includes both 'scheduled' and 'recording' status)
       const mappedRecordings: RecordingInfo[] = scheduledData.map((s: DvrSchedule) => {
         // Calculate original program times by removing padding
@@ -44,26 +51,21 @@ export function useActiveRecordings(pollInterval = 5000) {
         };
       });
 
-      setRecordings(mappedRecordings);
+      // Both the title bar and guide consume this snapshot. An unchanged
+      // poll must not invalidate either tree (including the usual empty list).
+      setRecordings(previous => sameRecordings(previous, mappedRecordings) ? previous : mappedRecordings);
     } catch (error) {
       console.error('[useActiveRecordings] Failed to fetch:', error);
     } finally {
+      fetching.current = false;
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    // Initial fetch
-    fetchRecordings();
-
-    // Set up polling
-    intervalRef.current = setInterval(fetchRecordings, pollInterval);
-
-    return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-    };
+    void fetchRecordings();
+    const timer = setInterval(fetchRecordings, pollInterval);
+    return () => clearInterval(timer);
   }, [fetchRecordings, pollInterval]);
 
   const isChannelRecording = useCallback((channelId: string): boolean => {

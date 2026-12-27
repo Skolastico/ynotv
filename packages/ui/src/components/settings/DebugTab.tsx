@@ -136,6 +136,7 @@ export function DebugTab({
             {i18n.t('settings:debug.retentionLabel')}
           </label>
           <select
+            aria-label={i18n.t('settings:debug.retentionLabel')}
             value={logRetentionDays}
             onChange={(e) => onLogRetentionChange(parseInt(e.target.value, 10))}
             style={{

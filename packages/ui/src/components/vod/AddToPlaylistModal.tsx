@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import type { StoredMovie, StoredSeries, StoredEpisode } from '../../db';
 import { useVodPlaylistStore, type PlaylistItem } from '../../stores/vodPlaylistStore';
+import { DialogSurface } from '../common/DialogSurface';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 import { useModal } from '../Modal';
@@ -65,6 +66,11 @@ export function AddToPlaylistModal({
   const { showError, showConfirm, ModalComponent } = useModal();
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [addedToast, setAddedToast] = useState<string | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!isOpen) setAddedToast(null);
+    return () => { if (closeTimer.current) clearTimeout(closeTimer.current); };
+  }, [isOpen]);
 
   // Brief highlight on the Select/Deselect-all button that was just clicked,
   // so the user gets clear visual confirmation of which action fired — plus a
@@ -175,7 +181,7 @@ export function AddToPlaylistModal({
     };
     addItemToPlaylist(playlistId, item);
     setAddedToast(i18n.t('vod:addedToPlaylist', { name: playlistName }));
-    setTimeout(() => {
+    closeTimer.current = setTimeout(() => {
       setAddedToast(null);
       onClose();
     }, 1200);
@@ -204,7 +210,7 @@ export function AddToPlaylistModal({
 
     addItemsToPlaylist(playlistId, items);
     setAddedToast(i18n.t('vod:addedToPlaylist', { name: playlistName }));
-    setTimeout(() => {
+    closeTimer.current = setTimeout(() => {
       setAddedToast(null);
       onClose();
     }, 1200);
@@ -306,7 +312,7 @@ export function AddToPlaylistModal({
 
   const handleCreateAndAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPlaylistName.trim()) return;
+    if (!newPlaylistName.trim() || (series && !selectedEpisodeIds.size)) return;
     const newPl = createPlaylist(newPlaylistName);
     setNewPlaylistName('');
     handleAddToPlaylist(newPl.id, newPl.name);
@@ -315,8 +321,8 @@ export function AddToPlaylistModal({
   const displayTitle = movie ? (movie.title || movie.name) : series ? (series.title || series.name) : '';
 
   return (
-    <div className="add-to-playlist-overlay" onClick={onClose}>
-      <div className="add-to-playlist-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="add-to-playlist-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <DialogSurface className="add-to-playlist-modal" label={i18n.t('vod:addToPlaylist')} onDismiss={onClose}>
         <div className="add-to-playlist-modal__header">
           <h3 className="add-to-playlist-modal__title">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -329,7 +335,7 @@ export function AddToPlaylistModal({
             </svg>
             {i18n.t('vod:addToPlaylist')}
           </h3>
-          <button className="add-to-playlist-modal__close" onClick={onClose}>
+          <button className="add-to-playlist-modal__close" aria-label={i18n.t('common:close')} onClick={onClose}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -354,10 +360,11 @@ export function AddToPlaylistModal({
           {series && (
             <div className="add-to-playlist-episodes-section">
               <div className="add-to-playlist-season-selector">
-                <label className="add-to-playlist-season-label">
+                <label className="add-to-playlist-season-label" htmlFor="playlist-season">
                   {i18n.t('vod:selectSeason')}:
                 </label>
                 <select
+                  id="playlist-season"
                   className="add-to-playlist-season-select"
                   value={selectedSeason}
                   onChange={(e) => setSelectedSeason(Number(e.target.value))}
@@ -410,21 +417,17 @@ export function AddToPlaylistModal({
                 {currentSeasonEpisodes.map((ep: StoredEpisode) => {
                   const isChecked = selectedEpisodeIds.has(ep.id);
                   return (
-                    <div
-                      key={ep.id}
-                      className="add-to-playlist-episode-row"
-                      onClick={() => toggleEpisode(ep.id)}
-                    >
+                    <label key={ep.id} className="add-to-playlist-episode-row">
                       <input
                         type="checkbox"
                         className="add-to-playlist-episode-checkbox"
                         checked={isChecked}
-                        onChange={() => {}}
+                        onChange={() => toggleEpisode(ep.id)}
                       />
                       <span className="add-to-playlist-episode-title">
                         E{ep.episode_num} - {ep.title || `Episode ${ep.episode_num}`}
                       </span>
-                    </div>
+                    </label>
                   );
                 })}
               </div>
@@ -474,11 +477,12 @@ export function AddToPlaylistModal({
                   <input
                     type="text"
                     className="add-to-playlist-create__input"
+                    aria-label={i18n.t('vod:playlistNamePlaceholder')}
                     placeholder={i18n.t('vod:playlistNamePlaceholder')}
                     value={newPlaylistName}
                     onChange={(e) => setNewPlaylistName(e.target.value)}
                   />
-                  <button type="submit" className="add-to-playlist-create__btn" disabled={!newPlaylistName.trim()}>
+                  <button type="submit" className="add-to-playlist-create__btn" disabled={!newPlaylistName.trim() || (!!series && !selectedEpisodeIds.size)}>
                     + {i18n.t('vod:createPlaylist')}
                   </button>
                 </div>
@@ -486,7 +490,7 @@ export function AddToPlaylistModal({
             </>
           )}
         </div>
-      </div>
+      </DialogSurface>
 
       <ModalComponent />
     </div>

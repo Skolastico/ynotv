@@ -48,6 +48,7 @@ export function VodTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:playback.autoPlayNext')}
                 type="checkbox"
                 checked={vodAutoPlayNextEpisode}
                 onChange={(e) => onVodAutoPlayNextEpisodeChange(e.target.checked)}
@@ -65,6 +66,7 @@ export function VodTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:playback.showSourceBadge')}
                 type="checkbox"
                 checked={vodShowSourceBadge}
                 onChange={(e) => onVodShowSourceBadgeChange(e.target.checked)}
@@ -82,6 +84,7 @@ export function VodTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:playback.blurUnwatchedEpisodes')}
                 type="checkbox"
                 checked={blurUnwatchedEpisodes}
                 onChange={(e) => onBlurUnwatchedEpisodesChange(e.target.checked)}
@@ -99,6 +102,7 @@ export function VodTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:playback.scrollwheelSeek')}
                 type="checkbox"
                 checked={useScrollwheelSeek}
                 onChange={(e) => onUseScrollwheelSeekChange(e.target.checked)}
@@ -119,6 +123,7 @@ export function VodTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:playback.scrollwheelSeekInvert')}
                 type="checkbox"
                 checked={useScrollwheelSeekInvert}
                 disabled={!useScrollwheelSeek}

@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from './common/DialogSurface';
 import { createPortal } from 'react-dom';
 import './DvrScheduleOptionsModal.css';
 
@@ -108,20 +109,6 @@ export function DvrScheduleOptionsModal({
     }
   }, [isOpen, defaultStartPadding, defaultEndPadding, programTitle]);
 
-  // Handle escape key
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCancel();
-      }
-    };
-
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, onCancel]);
-
   const handleMinutesChange = (
     val: string,
     setter: (v: number | string) => void
@@ -198,8 +185,8 @@ export function DvrScheduleOptionsModal({
   };
 
   return createPortal(
-    <div className="dvr-options-modal-overlay" onClick={onCancel}>
-      <div className="dvr-options-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="dvr-options-modal-overlay" onClick={e => { if (e.target === e.currentTarget) onCancel(); }}>
+      <DialogSurface className="dvr-options-modal" label={t('scheduleOptionsTitle')} onDismiss={onCancel}>
         {/* Header */}
         <div className="dvr-options-modal-header">
           <div className="dvr-options-header-title-group">
@@ -214,7 +201,7 @@ export function DvrScheduleOptionsModal({
               <span className="dvr-options-header-subtitle">{t('scheduleOptionsSubtitle')}</span>
             </div>
           </div>
-          <button className="dvr-options-modal-close" onClick={onCancel} title={i18n.t('common:close')}>
+          <button className="dvr-options-modal-close" aria-label={i18n.t('common:close')} onClick={onCancel} title={i18n.t('common:close')}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -248,7 +235,7 @@ export function DvrScheduleOptionsModal({
           {/* Title Edit */}
           <div className="dvr-options-form-group">
             <div className="dvr-options-label-row">
-              <label className="dvr-options-label">{t('recordingTitle')}</label>
+              <label className="dvr-options-label" htmlFor="dvr-options-recordingTitle">{t('recordingTitle')}</label>
               {title !== programTitle && (
                 <button
                   type="button"
@@ -267,6 +254,7 @@ export function DvrScheduleOptionsModal({
               </svg>
               <input
                 type="text"
+                id="dvr-options-recordingTitle"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 className="dvr-options-text-input"
@@ -277,7 +265,7 @@ export function DvrScheduleOptionsModal({
 
           {/* Recurrence Selection */}
           <div className="dvr-options-form-group">
-            <label className="dvr-options-label">{t('recurrence')}</label>
+            <label className="dvr-options-label" htmlFor="dvr-options-recurrence">{t('recurrence')}</label>
             <div className="dvr-options-select-wrapper">
               <svg className="dvr-options-input-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <polyline points="17 1 21 5 17 9" />
@@ -286,6 +274,7 @@ export function DvrScheduleOptionsModal({
                 <path d="M21 13v2a4 4 0 0 1-4 4H3" />
               </svg>
               <select
+                id="dvr-options-recurrence"
                 value={recurrence}
                 onChange={(e) => setRecurrence(e.target.value)}
                 className="dvr-options-select"
@@ -303,14 +292,15 @@ export function DvrScheduleOptionsModal({
 
           {recurrence === 'every' && (
             <div className="dvr-options-form-group dvr-options-sub-group">
-              <label className="dvr-options-label">{t('repeatEveryDays')}</label>
+              <label className="dvr-options-label" htmlFor="dvr-options-repeatEveryDays">{t('repeatEveryDays')}</label>
               <div className="dvr-options-time-field" style={{ width: '130px' }}>
                 <input
                   type="number"
                   min="1"
                   max="365"
+                  id="dvr-options-repeatEveryDays"
                   value={recurrenceDays}
-                  onChange={(e) => setRecurrenceDays(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                  onChange={(e) => setRecurrenceDays(Math.min(365, Math.max(1, parseInt(e.target.value, 10) || 1)))}
                   className="dvr-options-number-input"
                 />
                 <span className="dvr-options-unit-badge">{t('days')}</span>
@@ -352,6 +342,7 @@ export function DvrScheduleOptionsModal({
                     <input
                       type="number"
                       min="0"
+                      aria-label={t('startPaddingMinutes')}
                       value={startMinutes}
                       onChange={(e) => handleMinutesChange(e.target.value, setStartMinutes)}
                       onBlur={() => {
@@ -367,6 +358,7 @@ export function DvrScheduleOptionsModal({
                     <input
                       type="number"
                       min="0"
+                      aria-label={t('startPadding') + ' (' + i18n.t('settings:playback.secUnit') + ')'}
                       value={startSeconds}
                       onChange={(e) => handleSecondsChange(e.target.value, setStartSeconds)}
                       onBlur={() => {
@@ -386,6 +378,7 @@ export function DvrScheduleOptionsModal({
                       <button
                         key={p.label}
                         type="button"
+                        aria-pressed={isActive}
                         className={`dvr-options-preset-btn ${isActive ? 'active' : ''}`}
                         onClick={() => {
                           setStartMinutes(p.min);
@@ -424,6 +417,7 @@ export function DvrScheduleOptionsModal({
                     <input
                       type="number"
                       min="0"
+                      aria-label={t('endPaddingMinutes')}
                       value={endMinutes}
                       onChange={(e) => handleMinutesChange(e.target.value, setEndMinutes)}
                       onBlur={() => {
@@ -439,6 +433,7 @@ export function DvrScheduleOptionsModal({
                     <input
                       type="number"
                       min="0"
+                      aria-label={t('endPadding') + ' (' + i18n.t('settings:playback.secUnit') + ')'}
                       value={endSeconds}
                       onChange={(e) => handleSecondsChange(e.target.value, setEndSeconds)}
                       onBlur={() => {
@@ -458,6 +453,7 @@ export function DvrScheduleOptionsModal({
                       <button
                         key={p.label}
                         type="button"
+                        aria-pressed={isActive}
                         className={`dvr-options-preset-btn ${isActive ? 'active' : ''}`}
                         onClick={() => {
                           setEndMinutes(p.min);
@@ -486,7 +482,7 @@ export function DvrScheduleOptionsModal({
             {i18n.t('common:contextMenu.schedule')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

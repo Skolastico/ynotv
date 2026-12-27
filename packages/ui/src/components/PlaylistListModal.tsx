@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next';
 import i18n, { translateNativeError } from '../i18n';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from './common/DialogSurface';
 import { useLiveQuery } from '../hooks/useSqliteLiveQuery';
 import { db, type CustomPlaylist } from '../db';
 import {
@@ -218,12 +219,13 @@ function SortablePlaylistItem(props: SortablePlaylistItemProps) {
           <input
             ref={editNameInputRef}
             className="pll-edit-input"
+            aria-label={t('playlistNamePlaceholder')}
             value={editName}
             onChange={e => setEditName(e.target.value)}
             onKeyDown={handleEditKey}
             onBlur={commitEdit}
           />
-          <button className="pll-edit-ok" onClick={commitEdit}>✓</button>
+          <button className="pll-edit-ok" aria-label={i18n.t('common:save')} onMouseDown={e => e.preventDefault()} onClick={commitEdit}>✓</button>
         </div>
       ) : (
         <div className="pll-item-main">
@@ -295,6 +297,7 @@ export function PlaylistListModal({ onClose }: PlaylistListModalProps) {
   const { showConfirm, showSuccess, showError, ModalComponent } = useModal();
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -302,9 +305,8 @@ export function PlaylistListModal({ onClose }: PlaylistListModalProps) {
   const [editingPlaylist, setEditingPlaylist] = useState<{ id: string; name: string } | null>(null);
   const [revertingId, setRevertingId] = useState<string | null>(null);
 
-  const newNameInputRef = useRef<HTMLInputElement>(null);
   const editNameInputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const createButton = useRef<HTMLButtonElement>(null);
 
   // Drag state
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
@@ -428,12 +430,6 @@ export function PlaylistListModal({ onClose }: PlaylistListModalProps) {
   }, [playlists]);
 
   useEffect(() => {
-    if (creating) {
-      setTimeout(() => newNameInputRef.current?.focus(), 50);
-    }
-  }, [creating]);
-
-  useEffect(() => {
     if (editingId) {
       setTimeout(() => editNameInputRef.current?.select(), 50);
     }
@@ -501,7 +497,8 @@ export function PlaylistListModal({ onClose }: PlaylistListModalProps) {
 
   const handleCreate = async () => {
     const trimmed = newName.trim();
-    if (!trimmed) return;
+    if (!trimmed || saving) return;
+    setSaving(true);
     try {
       const id = await createPlaylist(trimmed);
       setNewName('');
@@ -509,6 +506,9 @@ export function PlaylistListModal({ onClose }: PlaylistListModalProps) {
       setEditingPlaylist({ id, name: trimmed });
     } catch (e) {
       console.error('Failed to create playlist:', e);
+      showError(t('createNewPlaylist'), translateNativeError(String(e)) || String(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -587,50 +587,54 @@ export function PlaylistListModal({ onClose }: PlaylistListModalProps) {
 
   const handleEditKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') commitEdit();
-    if (e.key === 'Escape') setEditingId(null);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setEditingId(null);
+    }
   };
 
-  const handleNewNameKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') handleCreate();
-    if (e.key === 'Escape') {
-      setCreating(false);
-      setNewName('');
-    }
+  const cancelCreate = () => {
+    setCreating(false);
+    setNewName('');
+    requestAnimationFrame(() => createButton.current?.focus());
+  };
+
+  const dismiss = () => {
+    if (saving) return;
+    if (creating) cancelCreate();
+    else if (deleteConfirmId) setDeleteConfirmId(null);
+    else onClose();
   };
 
   return createPortal(
     <>
-      <div className="playlist-list-overlay" onClick={onClose}>
-        <div className="playlist-list-modal" onClick={e => e.stopPropagation()}>
+      <div className="playlist-list-overlay" onClick={e => { if (e.target === e.currentTarget) dismiss(); }}>
+        <DialogSurface className="playlist-list-modal" label={t('customPlaylists')} onDismiss={dismiss}>
           <div className="playlist-list-header">
             <h2><PlaylistIcon size={18} />{t('customPlaylists')}</h2>
-            <button className="close-btn" onClick={onClose}>✕</button>
+            <button className="close-btn" aria-label={i18n.t('common:close')} onClick={onClose} disabled={saving}>✕</button>
           </div>
 
           <div className="playlist-list-content">
             <div className="playlist-list-toolbar">
               {!creating ? (
-                <button className="pll-create-btn" onClick={() => setCreating(true)}>
+                <button ref={createButton} className="pll-create-btn" onClick={() => setCreating(true)}>
                   <PlusIcon size={12} /> {t('createNewPlaylist')}
                 </button>
               ) : (
-                <div className="pll-create-row">
+                <form className="pll-create-row" onSubmit={e => { e.preventDefault(); void handleCreate(); }}>
                   <input
-                    ref={newNameInputRef}
+                    autoFocus
+                    readOnly={saving}
+                    aria-label={t('playlistNamePlaceholder')}
                     className="pll-create-input"
                     placeholder={t('playlistNamePlaceholder')}
                     value={newName}
                     onChange={e => setNewName(e.target.value)}
-                    onKeyDown={handleNewNameKey}
-                    onBlur={() => {
-                      if (!newName.trim()) {
-                        setCreating(false);
-                      }
-                    }}
                   />
-                  <button className="pll-create-ok" onClick={handleCreate}>{i18n.t('common:create')}</button>
-                  <button className="pll-create-cancel" onClick={() => { setCreating(false); setNewName(''); }}>{i18n.t('common:cancel')}</button>
-                </div>
+                  <button className="pll-create-ok" type="submit" disabled={!newName.trim() || saving}>{i18n.t('common:create')}</button>
+                  <button className="pll-create-cancel" type="button" disabled={saving} onClick={cancelCreate}>{i18n.t('common:cancel')}</button>
+                </form>
               )}
             </div>
 
@@ -698,9 +702,9 @@ export function PlaylistListModal({ onClose }: PlaylistListModalProps) {
 
           <div className="playlist-list-footer">
             <span className="pll-footer-hint">{t('footerHint')}</span>
-            <button className="close-done-btn" onClick={onClose}>{i18n.t('common:done')}</button>
+            <button className="close-done-btn" disabled={saving} onClick={onClose}>{i18n.t('common:done')}</button>
           </div>
-        </div>
+        </DialogSurface>
       </div>
 
       {editingPlaylist && (

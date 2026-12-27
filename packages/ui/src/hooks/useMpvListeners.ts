@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { MpvStatus } from '../types/app';
 import { Bridge } from '../services/tauri-bridge';
+import { invoke } from '@tauri-apps/api/core';
 import i18n, { translateNativeError } from '../i18n';
 import { createAudioOnlyTracker, resolveAudioOnly } from '../utils/audioOnly';
 import { logInfo, logWarn } from '../utils/logger';
@@ -74,6 +75,23 @@ export function useMpvListeners(options: UseMpvListenersOptions = {}) {
     const [muted, setMuted] = useState(false);
     const [position, setPosition] = useState(0);
     const [duration, setDuration] = useState(0);
+    // Keep progress available to the stall detector even when no scrubber is
+    // visible. Publishing every tick here would render the whole App tree.
+    const hideLiveClock = useRef(false);
+    const pendingLiveClock = useRef<MpvStatus | null>(null);
+    const publishClock = useCallback((status: MpvStatus) => {
+        if (status.position !== undefined && !seekingRef.current) setPosition(status.position);
+        const dur = status.duration;
+        // A growing recording can have a duration supplied outside mpv.
+        if (dur !== undefined) setDuration(prev => dur === 0 && prev > 0 ? prev : dur);
+    }, []);
+    const setLiveClockHidden = useCallback((hidden: boolean) => {
+        hideLiveClock.current = hidden;
+        if (!hidden && pendingLiveClock.current) {
+            publishClock(pendingLiveClock.current);
+            pendingLiveClock.current = null;
+        }
+    }, [publishClock]);
     const [error, setError] = useState<string | null>(null);
     const [pausedForCache, setPausedForCache] = useState(false);
     const [coreIdle, setCoreIdle] = useState(true);
@@ -126,6 +144,7 @@ export function useMpvListeners(options: UseMpvListenersOptions = {}) {
     
     const suppressStatusUpdates = useCallback((durationMs: number) => {
         suppressStatusUntilRef.current = Date.now() + durationMs;
+        pendingLiveClock.current = null;
         lastAudioOnlyRef.current = false;
         audioOnlyTrackerRef.current.reset();
         setIsAudioOnly(false);
@@ -163,6 +182,11 @@ export function useMpvListeners(options: UseMpvListenersOptions = {}) {
 
     // Cache limits are MPV properties, so update the active player immediately
     // when the user changes the setting; no restart is required.
+    useEffect(() => {
+        if (!mpvReady || !Bridge.isTauri || !navigator.platform.startsWith('Win') || options.timeshiftEnabled == null) return;
+        void invoke('mpv_timeshift_observation', { enabled: options.timeshiftEnabled }).catch(() => {});
+    }, [mpvReady, options.timeshiftEnabled]);
+
     useEffect(() => {
         if (!mpvReady || options.timeshiftCacheBytes == null) return;
         Bridge.setProperty('demuxer-max-back-bytes', options.timeshiftCacheBytes).catch(() => {});
@@ -217,7 +241,14 @@ export function useMpvListeners(options: UseMpvListenersOptions = {}) {
                     }
                 }
                 if (status.muted !== undefined) setMuted(status.muted);
-                if (status.position !== undefined && !seekingRef.current) setPosition(status.position);
+                if (hideLiveClock.current && progressRef.current && status.playing &&
+                    !status.coreIdle && !status.pausedForCache && !status.eofReached &&
+                    !seekingRef.current && status.position !== undefined && status.position > 0) {
+                    pendingLiveClock.current = status;
+                } else {
+                    pendingLiveClock.current = null;
+                    publishClock(status);
+                }
                 if (status.pausedForCache !== undefined) setPausedForCache(status.pausedForCache);
                 if (status.coreIdle !== undefined) setCoreIdle(status.coreIdle);
                 // Each engine reports the video track in its own shape, so the
@@ -244,17 +275,6 @@ export function useMpvListeners(options: UseMpvListenersOptions = {}) {
                         `(vid=${JSON.stringify(status.videoTrackId)}, format=${JSON.stringify(status.videoFormat)})`
                     );
                     setIsAudioOnly(audioOnly);
-                }
-                if (status.duration !== undefined) {
-                    const dur = status.duration;
-                    setDuration(prev => {
-                        // If we are playing a growing file (appending://) and the duration is being updated
-                        // externally, don't let MPV's 0 duration override it.
-                        if (dur === 0 && prev > 0) {
-                            return prev;
-                        }
-                        return dur;
-                    });
                 }
 
                 // Track real progress so HTTP-error suppression can tell a stream
@@ -359,6 +379,7 @@ export function useMpvListeners(options: UseMpvListenersOptions = {}) {
     }, [
         options.settingsLoaded,
         clearPendingHttpError,
+        publishClock,
     ]); // Register listeners once after settings load; MPV init is intentionally one-shot.
 
     return {
@@ -367,6 +388,7 @@ export function useMpvListeners(options: UseMpvListenersOptions = {}) {
         volumeDraggingRef, seekingRef,
         setError, setPlaying, setPosition, setVolume, setMuted,
         setDuration, setMpvReady,
+        pendingLiveClock, setLiveClockHidden,
         setIgnoreHttpErrors, isIgnoringHttpErrors,
         suppressStatusUpdates,
     };

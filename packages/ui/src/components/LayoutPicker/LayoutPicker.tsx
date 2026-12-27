@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useEffect } from 'react';
+import { useToolbarDisclosure } from '../../hooks/useToolbarDisclosure';
 import { useTranslation } from 'react-i18next';
 import { LayoutMode, type MultiviewEngineMode } from '../../hooks/useMultiview';
 import './LayoutPicker.css';
@@ -59,31 +60,23 @@ const LAYOUT_DESC_KEYS: Record<string, string> = {
 export function LayoutPicker({ currentLayout, onSelect, engineMode, onEngineChange, isHeroPage, onOpenChange }: LayoutPickerProps) {
     const { t } = useTranslation('player');
     const [open, setOpen] = useState(false);
-    const ref = useRef<HTMLDivElement>(null);
+    const disclosure = useToolbarDisclosure<HTMLDivElement>(open, setOpen);
 
     useEffect(() => {
         onOpenChange?.(open);
     }, [open, onOpenChange]);
 
-    useEffect(() => {
-        const handler = (e: MouseEvent) => {
-            if (ref.current && !ref.current.contains(e.target as Node)) {
-                setOpen(false);
-            }
-        };
-        document.addEventListener('mousedown', handler);
-        return () => document.removeEventListener('mousedown', handler);
-    }, []);
-
     const handleSelect = (mode: LayoutMode) => {
         onSelect(mode);
         setOpen(false);
+        disclosure.ref.current?.querySelector('button')?.focus({ preventScroll: true });
     };
 
     return (
-        <div className="layout-picker" ref={ref}>
+        <div className="layout-picker" {...disclosure}>
             <button
                 className={`layout-picker-btn title-bar-settings-btn ${currentLayout !== 'main' ? 'layout-picker-btn-active' : ''}`}
+                aria-expanded={open}
                 onClick={() => setOpen(o => !o)}
                 title={t('layoutLabel', { layout: t(LAYOUT_LABEL_KEYS[LAYOUTS.find(l => l.mode === currentLayout)?.labelKey || 'layoutMain'] as never) })}
             >
@@ -100,6 +93,7 @@ export function LayoutPicker({ currentLayout, onSelect, engineMode, onEngineChan
                         <div className="lp-engine-pills">
                             <button
                                 className={`lp-engine-pill ${engineMode === 'mpv_canvas' ? 'lp-engine-pill-active lp-engine-pill-canvas-active' : ''}`}
+                                aria-pressed={engineMode === 'mpv_canvas'}
                                 onClick={() => onEngineChange('mpv_canvas')}
                                 title={t('mpvInDom')}
                             >
@@ -107,6 +101,7 @@ export function LayoutPicker({ currentLayout, onSelect, engineMode, onEngineChan
                             </button>
                             <button
                                 className={`lp-engine-pill lp-engine-pill-hls ${engineMode === 'hls' ? 'lp-engine-pill-active lp-engine-pill-hls-active' : ''}`}
+                                aria-pressed={engineMode === 'hls'}
                                 onClick={() => onEngineChange('hls')}
                                 title={t('hlsInBrowser')}
                             >
@@ -120,6 +115,7 @@ export function LayoutPicker({ currentLayout, onSelect, engineMode, onEngineChan
                     {LAYOUTS.map(layout => (
                         <button
                             key={layout.mode}
+                            aria-pressed={layout.mode === currentLayout}
                             className={`layout-picker-option ${layout.mode === currentLayout ? 'layout-picker-option-active' : ''}`}
                             onClick={() => handleSelect(layout.mode)}
                         >

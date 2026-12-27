@@ -1504,6 +1504,7 @@
       "disclaimer": "Disclaimer: ynoTV is een onafhankelijke open-source desktopclient en is niet gelieerd aan of onderschreven door Nuvio. Je inloggegevens worden uitsluitend gebruikt om rechtstreeks verbinding te maken met Nuvio's servers om te synchroniseren — ynoTV slaat ze nooit op of verzendt ze nooit.",
       "syncedAt": "Gesynchroniseerd: {{time}}",
       "profileNamePlaceholder": "Profielnaam",
+      "profileColor": "Profielkleur",
       "deleteProfileConfirm": "Weet je zeker dat je profiel \"{{name}}\" wilt verwijderen? Hiermee worden alle gesynchroniseerde gegevens van dit profiel verwijderd.",
       "deleteProfileTooltip": "Profielgegevens verwijderen",
       "tmdbTokenPlaceholder": "eyJhbGciOiJIUzI1Ni...",
@@ -2921,6 +2922,21 @@
     "matches": "Wedstrijden",
     "searchEpgForTeam": "EPG zoeken voor {{home}} tegen {{away}}",
     "searchEpgForQuery": "EPG zoeken voor {{query}}",
+    "alerts": {
+      "follow": "Wedstrijd volgen",
+      "unfollow": "Niet meer volgen",
+      "following": "Gevolgde wedstrijden",
+      "started": "Wedstrijd begonnen",
+      "goal": "Doelpunt",
+      "points": "Nieuwe stand",
+      "correction": "Stand gecorrigeerd",
+      "period": "Periode {{period}}",
+      "break": "Pauze",
+      "resumed": "Spel hervat",
+      "finished": "Eindstand",
+      "postponed": "Uitgesteld",
+      "cancelled": "Afgelast"
+    },
     "gameCardAria": "{{away}} tegen {{home}}, {{status}}",
     "statusScheduled": "Gepland",
     "league": "Competitie",
@@ -3914,6 +3930,7 @@
     "logoLockedHint": "Logo is vergrendeld — wijziging van EPG-overeenkomst, bron of automatische overeenkomst behoudt dit logo."
   },
   "live": {
+    "groupPickerDescription": "Kies een groep om de zenders en lopende programma’s naast je andere widgets te tonen.",
     "active": "Actief",
     "clickPlusToSelect": "Klik + om een kanaal te selecteren",
     "current": "Huidig",

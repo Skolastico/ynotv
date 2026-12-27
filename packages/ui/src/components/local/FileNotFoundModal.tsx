@@ -1,5 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from '../common/DialogSurface';
 import { invoke } from '@tauri-apps/api/core';
 import type { LocalEntry } from '../../services/local-library/types';
 import {
@@ -79,12 +80,15 @@ export const FileNotFoundModal: React.FC<FileNotFoundModalProps> = ({
 
   if (!isOpen || !entry) return null;
 
+  const dialogTitle = t('fileNotFoundTitle', 'File or Folder Not Found');
+
   return (
-    <div className="local-modal-overlay" onClick={onClose}>
-      <div
+    <div className="local-modal-overlay" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <DialogSurface
+        label={dialogTitle}
+        onDismiss={onClose}
         className="local-modal-content"
         style={{ maxWidth: '540px' }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="local-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -94,7 +98,7 @@ export const FileNotFoundModal: React.FC<FileNotFoundModalProps> = ({
                 height: '36px',
                 borderRadius: '50%',
                 background: 'rgba(239, 68, 68, 0.15)',
-                color: '#ef4444',
+                color: 'var(--status-danger-text)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -109,14 +113,14 @@ export const FileNotFoundModal: React.FC<FileNotFoundModalProps> = ({
             </div>
             <div>
               <h3 className="local-modal-title">
-                {t('fileNotFoundTitle', 'File or Folder Not Found')}
+                {dialogTitle}
               </h3>
               <p className="local-modal-subtitle">
                 {entry.title || entry.filename}
               </p>
             </div>
           </div>
-          <button type="button" className="local-modal-close" onClick={onClose}>
+          <button type="button" className="local-modal-close" onClick={onClose} aria-label={t('common:close', 'Close')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -143,7 +147,7 @@ export const FileNotFoundModal: React.FC<FileNotFoundModalProps> = ({
               gap: '4px',
             }}
           >
-            <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>
+            <span style={{ fontSize: '11px', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600 }}>
               {t('expectedPath', 'Expected File Location')}
             </span>
             <span
@@ -166,7 +170,7 @@ export const FileNotFoundModal: React.FC<FileNotFoundModalProps> = ({
                 borderRadius: '8px',
                 background: 'rgba(239, 68, 68, 0.12)',
                 border: '1px solid rgba(239, 68, 68, 0.3)',
-                color: '#f87171',
+                color: 'var(--status-danger-text)',
                 fontSize: '12.5px',
               }}
             >
@@ -182,7 +186,7 @@ export const FileNotFoundModal: React.FC<FileNotFoundModalProps> = ({
               marginTop: '4px',
             }}
           >
-            <div style={{ display: 'flex', gap: '8px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
               <button
                 type="button"
                 className="local-btn local-btn--primary"
@@ -224,7 +228,7 @@ export const FileNotFoundModal: React.FC<FileNotFoundModalProps> = ({
               style={{
                 justifyContent: 'center',
                 background: 'rgba(239, 68, 68, 0.1)',
-                color: '#ef4444',
+                color: 'var(--status-danger-text)',
                 borderColor: 'rgba(239, 68, 68, 0.25)',
               }}
               onClick={handleRemove}
@@ -237,7 +241,7 @@ export const FileNotFoundModal: React.FC<FileNotFoundModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 };

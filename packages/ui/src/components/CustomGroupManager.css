@@ -1,22 +1,19 @@
 .custom-group-manager-overlay {
     position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
+    inset: 0;
     background: var(--glass-overlay-bg, rgba(0, 0, 0, 0.75));
     display: flex;
     justify-content: center;
     align-items: center;
-    z-index: 1000;
+    z-index: 10500;
     backdrop-filter: var(--glass-overlay-filter, blur(8px));
     -webkit-backdrop-filter: var(--glass-overlay-filter, blur(8px));
 }
 
 .custom-group-manager-modal {
-    width: 90vw;
+    width: 90%;
     max-width: 1100px;
-    height: 85vh;
+    height: 85%;
     background: var(--glass-settings-bg, var(--bg-secondary, #1a1a2e));
     border: var(--glass-settings-border, 1px solid rgba(255, 255, 255, 0.1));
     box-shadow: var(--glass-settings-shadow, 0 20px 60px rgba(0, 0, 0, 0.6));
@@ -26,7 +23,11 @@
     display: flex;
     flex-direction: column;
     color: var(--glass-modal-color, var(--text-primary, #fff));
-    overflow: hidden;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    container: group-manager / inline-size;
+    overflow-wrap: anywhere;
 }
 
 /* ── Header ── */
@@ -88,10 +89,12 @@
     align-items: center;
     gap: 8px;
     flex: 1;
+    min-width: 0;
 }
 
 .cgm-rename-input {
     flex: 1;
+    min-width: 0;
     padding: var(--modal-input-padding, 6px 10px);
     border-radius: var(--modal-input-radius, 6px);
     border: 1px solid var(--modal-input-border-color, var(--accent-primary, #00d4ff));
@@ -153,6 +156,7 @@
 .custom-group-content {
     flex: 1;
     display: flex;
+    min-height: 240px;
     overflow: hidden;
 }
 
@@ -179,6 +183,61 @@
     justify-content: space-between;
     align-items: center;
     flex-shrink: 0;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.custom-group-manager-modal .pane-header > div { flex-wrap: wrap; }
+.custom-group-manager-modal :is(.cgm-rename-btn, .remove-btn, .cgm-order-btn) {
+    min-width: 24px;
+    min-height: 24px;
+    white-space: nowrap;
+}
+.custom-group-manager-modal :is(button,input,[role="button"]):focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 1px;
+}
+.custom-group-manager-modal .group-channel-item:focus-within :is(.cgm-order-btn,.remove-btn) {
+    display: flex;
+}
+.custom-group-manager-modal :is(.cgm-empty, .cgm-footer-hint, .pane-header, .cgm-display-source-label, .cgm-count) {
+    color: var(--text-secondary);
+}
+.custom-group-manager-modal button:is(.channel-node, .tree-node-header) {
+    width: 100%;
+    text-align: start;
+    font-family: inherit;
+    border: 0;
+}
+.custom-group-manager-modal button:is(.channel-node:not(.in-group), .tree-node-header):not(:hover) {
+    background: transparent;
+    color: var(--text-primary);
+}
+@container group-manager (max-width: 570px) {
+    .custom-group-content {
+        flex-direction: column;
+        flex: 1 0 auto;
+    }
+    .group-channels-pane, .source-selector-pane {
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        flex: 1 0 auto;
+        min-height: 150px;
+        max-height: 300px;
+    }
+    .custom-group-manager-header, .custom-group-manager-footer {
+        padding: 10px 12px;
+        gap: 6px;
+    }
+    .custom-group-manager-footer { flex-wrap: wrap; }
+    .cgm-title-row h2 { font-size: 1rem; }
+}
+@media (max-width: 700px), (max-height: 440px) {
+    .custom-group-manager-modal {
+        width: calc(100% - 18px);
+        height: calc(100% - 18px);
+    }
 }
 
 .cgm-badge {

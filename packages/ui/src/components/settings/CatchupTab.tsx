@@ -41,6 +41,7 @@ export function CatchupTab({
             </div>
             <div className="retry-input-wrapper">
               <input
+                aria-label={i18n.t('settings:playback.startPadding')}
                 type="number"
                 min={0}
                 max={60}
@@ -66,6 +67,7 @@ export function CatchupTab({
             </div>
             <div className="retry-input-wrapper">
               <input
+                aria-label={i18n.t('settings:playback.endPadding')}
                 type="number"
                 min={0}
                 max={120}
@@ -91,6 +93,7 @@ export function CatchupTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:playback.continuePlaying')}
                 type="checkbox"
                 checked={catchupContinuePlaying}
                 onChange={(e) => onCatchupContinuePlayingChange(e.target.checked)}

@@ -11,6 +11,7 @@ interface NuvioSearchPageProps {
   onItemClick: (item: { content_id: string; content_type: string; name: string; poster: string | null }) => void;
   initialCatalogKey?: string | null;
   onBack?: () => void;
+  onOpenAddons: () => void;
   query: string;
   onQueryChange: (query: string) => void;
 }
@@ -189,7 +190,9 @@ function NuvioSearchRow({
         {canScrollLeft && <div className="nuvio-row-fade nuvio-row-fade-left" />}
         <div className="nuvio-scroll-rail" ref={scrollRef} onScroll={updateScroll}>
           {items.map((item, idx) => (
-            <div
+            <button
+              type="button"
+              aria-label={item.name}
               key={`${item.id}-${idx}`}
               className="nuvio-card"
               onMouseEnter={(e) => onCardMouseEnter(item, e.currentTarget, e)}
@@ -202,7 +205,7 @@ function NuvioSearchRow({
               {item.poster ? (
                 <img src={item.poster} alt={item.name} className="nuvio-card-img" />
               ) : (
-                <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.02)', color: 'rgba(255,255,255,0.3)', padding: '12px', boxSizing: 'border-box', textAlign: 'center', fontSize: '0.75rem' }}>
+                <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.02)', color: 'var(--text-secondary)', padding: '12px', boxSizing: 'border-box', textAlign: 'center', fontSize: '0.75rem' }}>
                   {item.name}
                 </div>
               )}
@@ -210,7 +213,7 @@ function NuvioSearchRow({
                 <div className="nuvio-card-title">{item.name}</div>
                 {item.releaseInfo && <div className="nuvio-card-sub">{item.releaseInfo}</div>}
               </div>
-            </div>
+            </button>
           ))}
         </div>
         {canScrollRight && <div className="nuvio-row-fade nuvio-row-fade-right" />}
@@ -224,6 +227,7 @@ export function NuvioSearchPage({
   onItemClick,
   initialCatalogKey,
   onBack,
+  onOpenAddons,
   query,
   onQueryChange
 }: NuvioSearchPageProps) {
@@ -237,8 +241,6 @@ export function NuvioSearchPage({
   const [searchResults, setSearchResults] = useState<{ addon: InstalledAddon; catalog: StremioManifestCatalog; items: StremioMetaPreview[] }[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchDone, setSearchDone] = useState(false);
-  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const focusRef = useRef<HTMLInputElement>(null);
   const discoverSkipRef = useRef(0);
   const hasMoreDiscoverRef = useRef(true);
   const discoverLoadingRef = useRef(false);
@@ -457,54 +459,35 @@ export function NuvioSearchPage({
     }
   }, [initialCatalogKey, discoverCatalogs]);
 
-  // Search execution
-  const executeSearch = useCallback(async (searchQuery: string) => {
-    if (searchQuery.length < 2 || searchCatalogs.length === 0) {
-      setSearchResults([]);
-      setSearchDone(false);
-      return;
-    }
-    setSearchLoading(true);
-    setSearchDone(false);
-    try {
-      const results = await Promise.all(
-        searchCatalogs.map(async ({ addon, catalog }) => {
-          try {
-            const resp = await fetchCatalog(addon.baseUrl, catalog.type, catalog.id, { search: searchQuery, limit: '20' });
-            return { addon, catalog, items: resp?.metas || [] };
-          } catch {
-            return { addon, catalog, items: [] };
-          }
-        })
-      );
-      setSearchResults(results.filter(r => r.items.length > 0));
-    } finally {
+  // A late response from an earlier query must not replace the current page.
+  useEffect(() => {
+    setSearchResults([]);
+    const canSearch = query.length >= 2 && searchCatalogs.length > 0;
+    setSearchLoading(canSearch);
+    setSearchDone(query.length >= 2 && !canSearch);
+    if (!canSearch) return;
+
+    let current = true;
+    const timeout = setTimeout(async () => {
+      const results = await Promise.all(searchCatalogs.map(async ({ addon, catalog }) => {
+        try {
+          const resp = await fetchCatalog(addon.baseUrl, catalog.type, catalog.id, { search: query, limit: '20' });
+          return { addon, catalog, items: resp?.metas || [] };
+        } catch {
+          return { addon, catalog, items: [] };
+        }
+      }));
+      if (!current) return;
+      setSearchResults(results.filter(row => row.items.length > 0));
       setSearchLoading(false);
       setSearchDone(true);
-    }
-  }, [searchCatalogs]);
+    }, 350);
 
-  useEffect(() => {
-    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
-    if (query.length >= 2) {
-      searchTimeoutRef.current = setTimeout(() => executeSearch(query), 350);
-    } else {
-      setSearchResults([]);
-      setSearchDone(false);
-    }
     return () => {
-      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+      current = false;
+      clearTimeout(timeout);
     };
-  }, [query, executeSearch]);
-
-  const handleQueryChange = (value: string) => {
-    onQueryChange(value);
-  };
-
-  const handleClear = () => {
-    onQueryChange('');
-    focusRef.current?.focus();
-  };
+  }, [query, searchCatalogs]);
 
   // Infinite scroll for discover
   const discoverSentinelRef = useRef<HTMLDivElement>(null);
@@ -524,31 +507,6 @@ export function NuvioSearchPage({
 
   return (
     <div className="nuvio-search-page">
-      {/* Sticky Search Bar */}
-      <div className="nuvio-search-bar-sticky">
-        <div className="nuvio-search-bar-inner">
-          <svg className="nuvio-search-bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="11" cy="11" r="8" />
-            <path d="m21 21-4.3-4.3" />
-          </svg>
-          <input
-            ref={focusRef}
-            className="nuvio-search-bar-input"
-            type="text"
-            placeholder={t('searchPlaceholder')}
-            value={query}
-            onChange={(e) => handleQueryChange(e.target.value)}
-          />
-          {query && (
-            <button className="nuvio-search-bar-clear" onClick={handleClear}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M18 6L6 18M6 6l12 12" />
-              </svg>
-            </button>
-          )}
-        </div>
-      </div>
-
       {/* Content */}
       {!query ? (
         /* DISCOVER SECTION */
@@ -557,28 +515,7 @@ export function NuvioSearchPage({
             {initialCatalogKey && onBack && (
               <button
                 onClick={onBack}
-                style={{
-                  background: 'rgba(255, 255, 255, 0.05)',
-                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                  borderRadius: '20px',
-                  color: '#fff',
-                  fontSize: '0.8rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  padding: '6px 14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  transition: 'all 0.2s',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)';
-                  e.currentTarget.style.transform = 'translateX(-2px)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)';
-                  e.currentTarget.style.transform = 'none';
-                }}
+                className="nuvio-btn"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ width: '14px', height: '14px' }}>
                   <line x1="19" y1="12" x2="5" y2="12" />
@@ -590,59 +527,63 @@ export function NuvioSearchPage({
             <h2 className="nuvio-discover-title" style={{ margin: 0 }}>{t('discover')}</h2>
           </div>
 
-          {/* 3 Dropdown Filters */}
-          <div className="nuvio-discover-filters">
-            {/* Type Dropdown */}
-            <div className="nuvio-discover-filter-chip">
-              <select
-                className="nuvio-discover-filter-select"
-                value={selectedType || ''}
-                onChange={(e) => setSelectedType(e.target.value || null)}
-              >
-                {availableTypes.map(t => (
-                  <option key={t.key} value={t.key}>{i18n.t(TYPE_LABEL_KEYS[t.labelKey])}</option>
-                ))}
-              </select>
-              <svg className="nuvio-discover-filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </div>
+          {availableTypes.length > 0 && (
+            <div className="nuvio-discover-filters">
+              {/* Type Dropdown */}
+              <div className="nuvio-discover-filter-chip">
+                <select
+                  className="nuvio-discover-filter-select"
+                  aria-label={t('type')}
+                  value={selectedType || ''}
+                  onChange={(e) => setSelectedType(e.target.value || null)}
+                >
+                  {availableTypes.map(t => (
+                    <option key={t.key} value={t.key}>{i18n.t(TYPE_LABEL_KEYS[t.labelKey])}</option>
+                  ))}
+                </select>
+                <svg className="nuvio-discover-filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </div>
 
-            {/* Catalog Dropdown */}
-            <div className="nuvio-discover-filter-chip">
-              <select
-                className="nuvio-discover-filter-select"
-                value={selectedCatalogKey || ''}
-                onChange={(e) => setSelectedCatalogKey(e.target.value || null)}
-                disabled={availableCatalogs.length === 0}
-              >
-                {availableCatalogs.map(c => (
-                  <option key={c.key} value={c.key}>{c.catalogName}</option>
-                ))}
-              </select>
-              <svg className="nuvio-discover-filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </div>
+              {/* Catalog Dropdown */}
+              <div className="nuvio-discover-filter-chip">
+                <select
+                  className="nuvio-discover-filter-select"
+                  aria-label={t('catalog')}
+                  value={selectedCatalogKey || ''}
+                  onChange={(e) => setSelectedCatalogKey(e.target.value || null)}
+                  disabled={availableCatalogs.length === 0}
+                >
+                  {availableCatalogs.map(c => (
+                    <option key={c.key} value={c.key}>{c.catalogName}</option>
+                  ))}
+                </select>
+                <svg className="nuvio-discover-filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </div>
 
-            {/* Genre Dropdown */}
-            <div className="nuvio-discover-filter-chip">
-              <select
-                className="nuvio-discover-filter-select"
-                value={selectedGenre || ''}
-                onChange={(e) => setSelectedGenre(e.target.value || null)}
-                disabled={genreOptions.length === 0}
-              >
-                <option value="">{t('allGenres')}</option>
-                {genreOptions.map(g => (
-                  <option key={g} value={g}>{g}</option>
-                ))}
-              </select>
-              <svg className="nuvio-discover-filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
+              {/* Genre Dropdown */}
+              <div className="nuvio-discover-filter-chip">
+                <select
+                  className="nuvio-discover-filter-select"
+                  aria-label={t('allGenres')}
+                  value={selectedGenre || ''}
+                  onChange={(e) => setSelectedGenre(e.target.value || null)}
+                  disabled={genreOptions.length === 0}
+                >
+                  <option value="">{t('allGenres')}</option>
+                  {genreOptions.map(g => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                </select>
+                <svg className="nuvio-discover-filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Discover Results Grid */}
           {discoverLoading && discoverItems.length === 0 ? (
@@ -654,7 +595,9 @@ export function NuvioSearchPage({
             <>
               <div className="nuvio-discover-grid">
                 {discoverItems.map((item, idx) => (
-                  <div
+                  <button
+                    type="button"
+                    aria-label={item.name}
                     key={`${item.id}-${idx}`}
                     className="nuvio-discover-item"
                     onMouseEnter={(e) => onCardMouseEnter(item, e.currentTarget, e)}
@@ -675,7 +618,7 @@ export function NuvioSearchPage({
                     {item.releaseInfo && (
                       <div className="nuvio-discover-item-year">{item.releaseInfo}</div>
                     )}
-                  </div>
+                  </button>
                 ))}
               </div>
               <div ref={discoverSentinelRef} style={{ height: '1px' }} />
@@ -687,9 +630,12 @@ export function NuvioSearchPage({
             </>
           ) : (
             <div className="nuvio-discover-empty">
-              {addons.length === 0
-                ? t('noAddonsInstalled')
-                : t('noItemsFound')}
+              {addons.length === 0 ? t('noAddonsInstalled') : t('noItemsFound')}
+              {discoverCatalogs.length === 0 && (
+                <button type="button" className="nuvio-btn" onClick={onOpenAddons}>
+                  {i18n.t('stremio:manageAddons')}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -699,28 +645,7 @@ export function NuvioSearchPage({
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
             <button
               onClick={() => setSearchCatalogDetail(null)}
-              style={{
-                background: 'rgba(255, 255, 255, 0.05)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                borderRadius: '20px',
-                color: '#fff',
-                fontSize: '0.8rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                padding: '6px 14px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                transition: 'all 0.2s',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)';
-                e.currentTarget.style.transform = 'translateX(-2px)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)';
-                e.currentTarget.style.transform = 'none';
-              }}
+              className="nuvio-btn"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ width: '14px', height: '14px' }}>
                 <line x1="19" y1="12" x2="5" y2="12" />
@@ -742,7 +667,9 @@ export function NuvioSearchPage({
             <>
               <div className="nuvio-discover-grid">
                 {searchDetailItems.map((item, idx) => (
-                  <div
+                  <button
+                    type="button"
+                    aria-label={item.name}
                     key={`${item.id}-${idx}`}
                     className="nuvio-discover-item"
                     onMouseEnter={(e) => onCardMouseEnter(item, e.currentTarget, e)}
@@ -763,7 +690,7 @@ export function NuvioSearchPage({
                     {item.releaseInfo && (
                       <div className="nuvio-discover-item-year">{item.releaseInfo}</div>
                     )}
-                  </div>
+                  </button>
                 ))}
               </div>
               <div ref={searchDetailSentinelRef} style={{ height: '1px' }} />
@@ -803,9 +730,14 @@ export function NuvioSearchPage({
               {searchCatalogs.length === 0
                 ? t('addonsNoSearch')
                 : t('noResultsForSearch')}
+              {searchCatalogs.length === 0 && (
+                <button type="button" className="nuvio-btn" onClick={onOpenAddons}>
+                  {i18n.t('stremio:manageAddons')}
+                </button>
+              )}
             </div>
           ) : query.length === 1 ? (
-            <div className="nuvio-discover-empty" style={{ color: 'rgba(255,255,255,0.3)' }}>
+            <div className="nuvio-discover-empty">
               {t('typeAtLeast2Chars')}
             </div>
           ) : null}

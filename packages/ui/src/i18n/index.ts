@@ -1,31 +1,9 @@
-import i18n from 'i18next';
+/// <reference types="vite/client" />
+import i18n, { type BackendModule, type ResourceLanguage } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import en from './locales/en.json';
-import fr from './locales/fr.json';
-import ar from './locales/ar.json';
-import tr from './locales/tr.json';
-import es from './locales/es.json';
-import ptBR from './locales/pt-BR.json';
-import it from './locales/it.json';
-import de from './locales/de.json';
-import pl from './locales/pl.json';
-import sr from './locales/sr.json';
-import hr from './locales/hr.json';
-import bs from './locales/bs.json';
-import sq from './locales/sq.json';
-import ru from './locales/ru.json';
-import el from './locales/el.json';
-import nl from './locales/nl.json';
-import fa from './locales/fa.json';
-import hi from './locales/hi.json';
-import ur from './locales/ur.json';
-import zhCN from './locales/zh-CN.json';
-import zhTW from './locales/zh-TW.json';
-import vi from './locales/vi.json';
-import hu from './locales/hu.json';
-import uk from './locales/uk.json';
 
-/** Locale registry. Locales ship with app code (Vite bundles the JSON imports). */
+/** All locales ship with the app, including the on-demand dictionaries. */
 export const SUPPORTED_LOCALES: { code: string; label: string }[] = [
   { code: 'en', label: 'English' },
   { code: 'fr', label: 'Français' },
@@ -84,38 +62,38 @@ function getInitialLanguage(): string {
   return 'en';
 }
 
-i18n.use(initReactI18next).init({
-  resources: {
-    // `as any`: i18next's Resource type expects flat `{ [key: string]: string }` per namespace,
-    // but en.json is nested by namespace (`common`/`settings`/`nav`). The typed shape lives in
-    // i18next.d.ts (CustomTypeOptions) which is what t() key-checking uses at compile time.
-    // Do not "clean up"; typing it here would fight the runtime structure i18next actually wants.
-    en: en as any,
-    fr: fr as any,
-    ar: ar as any,
-    tr: tr as any,
-    es: es as any,
-    'pt-BR': ptBR as any,
-    it: it as any,
-    de: de as any,
-    pl: pl as any,
-    sr: sr as any,
-    hr: hr as any,
-    bs: bs as any,
-    sq: sq as any,
-    ru: ru as any,
-    el: el as any,
-    nl: nl as any,
-    fa: fa as any,
-    hi: hi as any,
-    ur: ur as any,
-    'zh-CN': zhCN as any,
-    'zh-TW': zhTW as any,
-    vi: vi as any,
-    hu: hu as any,
-    uk: uk as any,
+// i18next reads each namespace separately. Share a single local import across
+// all of them, including when settings hydration and startup request it together.
+const dictionaries = import.meta.glob<ResourceLanguage>(
+  ['./locales/*.json', '!./locales/en.json'],
+  { import: 'default' },
+);
+const imports = new Map<string, Promise<ResourceLanguage>>();
+const localeBackend: BackendModule = {
+  type: 'backend',
+  init() {},
+  read(language, namespace, callback) {
+    const load = dictionaries[`./locales/${language}.json`];
+    if (!load) return callback(null, {});
+    let dictionary = imports.get(language);
+    if (!dictionary) {
+      dictionary = load();
+      imports.set(language, dictionary);
+    }
+    dictionary.then(
+      data => callback(null, data[namespace]),
+      error => callback(error, false), // Use the bundled English fallback without delaying startup.
+    );
   },
-  lng: getInitialLanguage(),
+};
+
+const initialLanguage = getInitialLanguage();
+i18n.use(localeBackend).use(initReactI18next).init({
+  resources: { en },
+  partialBundledLanguages: true,
+  supportedLngs: SUPPORTED_LOCALES.map(({ code }) => code),
+  load: 'currentOnly',
+  lng: initialLanguage,
   fallbackLng: 'en',
   defaultNS: 'common',
   ns: Object.keys(en),
@@ -135,7 +113,7 @@ i18n.use(initReactI18next).init({
 
 // Keep the document lang (and an explicit LTR direction) in sync with the active locale.
 i18n.on('languageChanged', applyDocumentDirection);
-applyDocumentDirection(getInitialLanguage());
+applyDocumentDirection(initialLanguage);
 
 export default i18n;
 

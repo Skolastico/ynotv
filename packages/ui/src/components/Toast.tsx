@@ -1,7 +1,8 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import i18n from '../i18n';
 import { useToastStore } from '../stores/toastStore';
+import { SyncStatusToast } from './SyncStatusToast';
 import './Toast.css';
 
 function ToastItem({ id, message, type, count }: { id: number; message: string; type: 'error' | 'success'; count?: number }) {
@@ -17,7 +18,7 @@ function ToastItem({ id, message, type, count }: { id: number; message: string; 
   }, [id, removeToast]);
 
   return (
-    <div className={`toast ${type} ${isHiding ? 'hiding' : ''}`}>
+    <div className={`toast ${type} ${isHiding ? 'hiding' : ''}`} role={type === 'error' ? 'alert' : 'status'}>
       <span className="toast-icon">
         {type === 'error' ? (
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -38,7 +39,7 @@ function ToastItem({ id, message, type, count }: { id: number; message: string; 
           {i18n.t('common:errorCount', { count })}
         </span>
       )}
-      <button className="toast-close" onClick={handleClose}>
+      <button className="toast-close" aria-label={i18n.t('common:close')} onClick={handleClose}>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <line x1="18" y1="6" x2="6" y2="18" />
           <line x1="6" y1="6" x2="18" y2="18" />
@@ -48,16 +49,23 @@ function ToastItem({ id, message, type, count }: { id: number; message: string; 
   );
 }
 
-export function ToastContainer() {
+export function ToastContainer({ deferred = false }: { deferred?: boolean }) {
   const toasts = useToastStore((s) => s.toasts);
+  const deferToasts = useToastStore((s) => s.deferToasts);
 
-  if (toasts.length === 0) return null;
+  // Don't cover the release notes or lose any startup errors while they're open.
+  useLayoutEffect(() => {
+    if (deferred) return deferToasts();
+  }, [deferred, deferToasts]);
+
+  if (deferred) return null;
 
   return createPortal(
     <div className="toast-container">
       {toasts.map((t) => (
         <ToastItem key={t.id} id={t.id} message={t.message} type={t.type} count={t.count} />
       ))}
+      <SyncStatusToast />
     </div>,
     document.body
   );

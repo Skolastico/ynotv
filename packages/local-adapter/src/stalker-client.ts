@@ -154,6 +154,7 @@ export class StalkerClient {
     private deviceId2: string = '';
     private originalUrl: string = ''; // Store original URL for fallback attempts
     private fallbackUrls: string[] = []; // List of URLs to try
+    private posterOrigin?: string;
     private tokenRefreshPromise: Promise<void> | null = null; // Lock to prevent concurrent token refreshes
     // Learned page-numbering offset for get_ordered_list (0 = portal is 0-based, 1 = portal is
     // 1-based and coerces p=0 into page 1). null until the first fetch determines it.
@@ -368,15 +369,11 @@ export class StalkerClient {
             return '';
         }
 
-        // Already absolute URL
-        if (screenshotUri.match(/^https?:\/\//i)) {
-            return screenshotUri;
-        }
-
-        // Relative path - prepend base URL origin
+        // All generated portal fallbacks use the same origin. Parse it once
+        // for the whole catalogue instead of parsing a URL per poster.
         if (screenshotUri.startsWith('/')) {
-            const baseUrl = new URL(this.config.baseUrl);
-            return `${baseUrl.origin}${screenshotUri}`;
+            this.posterOrigin ??= new URL(this.config.baseUrl).origin;
+            return this.posterOrigin + screenshotUri;
         }
 
         return screenshotUri;
@@ -525,11 +522,8 @@ export class StalkerClient {
      * Process Stalker API response - extracts data from js/data wrapper
      */
     private processResponse<T>(raw: any, action: string): T {
-        // Debug logging for key actions
+        // Warn on empty results without serializing entire channel lists or EPGs.
         if (['get_genres', 'get_all_channels', 'get_categories', 'get_epg_info'].includes(action)) {
-            console.log(`[Stalker] Full response for ${action}:`, JSON.stringify(raw));
-
-            // Warn if we detect empty objects
             if (raw.js && typeof raw.js === 'object' && !Array.isArray(raw.js) && Object.keys(raw.js).length === 0) {
                 console.warn(`[Stalker] ⚠️ ${action} returned EMPTY OBJECT: {"js":{}}`);
             }
@@ -1547,49 +1541,12 @@ export class StalkerClient {
 
         console.log(`[Stalker] Fetched ${allItems.length} total items (before series filter, activeType=${activeType})`);
 
-        // Filter for series: discard items explicitly marked as movies or not series (only applied if we fell back to VOD endpoints)
-        const filteredSeries = allItems.filter((item: any) => {
-            if (activeType === 'series') {
-                return true;
-            }
-            
-            // If we are looking for items in a specific category (not '*'),
-            // keep all items returned for that category (since it has already been filtered as a Series category)
-            if (catId !== '*') {
-                return true;
-            }
-            
-            // If we are querying globally (category='*'), only keep items that are explicitly series
-            const isSeries = item.is_series;
-            return isSeries === "1" || isSeries === 1 || isSeries === true;
-        });
-
-        const uniqueIds = new Set(filteredSeries.map(item => item.id));
-        console.log(`[Stalker] Returning ${filteredSeries.length} series items. Unique IDs count: ${uniqueIds.size}`);
-
-        return filteredSeries.map(item => ({
-            stream_id: `${this.sourceId}_series_${item.id}`, // Required for Channel type
-            series_id: `${this.sourceId}_series_${item.id}`, // PRIMARY KEY for vodSeries table
-            name: item.name,
-            stream_icon: this.resolvePosterUrl(item.screenshot_uri),
-            cover: this.resolvePosterUrl(item.screenshot_uri), // Required for series
-            rating: item.rating_kinopoisk || item.rating_imdb || '',
-
-            // Metadata from provider
-            plot: item.description || '',
-            genre: item.genre || '',
-            cast: item.actors || '',
-            director: item.director || '',
-            year: item.year || '',
-            releaseDate: item.year ? `${item.year}-01-01` : '',
-
-            category_ids: categoryId ? [categoryId] : [],
-            added: item.added || item.time_added || item.added_time || '',
-            // Store movie_id for series navigation
-            direct_url: `stalker_series:${item.id}:${item.cmd || `/media/${item.id}.mpg`}`,
-            source_id: this.sourceId,
-            epg_channel_id: '', // Required for Channel type
-        }));
+        // Only a global VOD fallback mixes series and movies. Series endpoints
+        // and specific categories already contain the rows we want.
+        const series = activeType === 'vod' && catId === '*'
+            ? allItems.filter(item => this.isSeriesItem(item))
+            : allItems;
+        return series.map(item => this.mapSeries(item, categoryId ? [categoryId] : []));
     }
 
     async getSeasons(seriesId: string): Promise<Season[]> {
@@ -2368,7 +2325,7 @@ export class StalkerClient {
         const items = (result.endpoint === 'vod'
             ? result.items.filter(item => this.isSeriesItem(item))
             : result.items
-        ).map(item => this.mapSearchSeries(item, options.categoryId));
+        ).map(item => this.mapSeries(item, this.searchCategoryIds(item, options.categoryId, true)));
         return { ...result, items, total: this.reconcileTotal(result, items.length) };
     }
 
@@ -2817,14 +2774,16 @@ export class StalkerClient {
         } as Channel;
     }
 
-    /** Item → series, mirroring `getSeriesStreams` so a search hit is the same row shape. */
-    private mapSearchSeries(item: any, categoryId?: string): Channel {
+    /** Catalogue and search results use the same row shape. */
+    private mapSeries(item: any, categoryIds: string[]): Channel {
+        const id = `${this.sourceId}_series_${item.id}`;
+        const poster = this.resolvePosterUrl(item.screenshot_uri);
         return {
-            stream_id: `${this.sourceId}_series_${item.id}`,
-            series_id: `${this.sourceId}_series_${item.id}`,
+            stream_id: id,
+            series_id: id,
             name: item.name,
-            stream_icon: this.resolvePosterUrl(item.screenshot_uri),
-            cover: this.resolvePosterUrl(item.screenshot_uri),
+            stream_icon: poster,
+            cover: poster,
             rating: item.rating_kinopoisk || item.rating_imdb || '',
             plot: item.description || '',
             genre: item.genre || '',
@@ -2832,7 +2791,7 @@ export class StalkerClient {
             director: item.director || '',
             year: item.year || '',
             releaseDate: item.year ? `${item.year}-01-01` : '',
-            category_ids: this.searchCategoryIds(item, categoryId, true),
+            category_ids: categoryIds,
             added: item.added || item.time_added || item.added_time || '',
             direct_url: `stalker_series:${item.id}:${item.cmd || `/media/${item.id}.mpg`}`,
             source_id: this.sourceId,

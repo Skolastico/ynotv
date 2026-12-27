@@ -22,6 +22,18 @@ type TableListener = {
 // Simple Event Emitter for Live Queries
 class DbEvents {
     private listeners: TableListener[] = [];
+    private revision = 0;
+    private tableRevisions = new Map<string, number>();
+
+    // A cached read must also notice writes made while its view was unmounted.
+    getRevision(tables?: string | string[]): number {
+        if (!tables) return this.revision;
+        if (typeof tables === 'string') return this.tableRevisions.get(tables) ?? 0;
+        let latest = 0;
+        for (const name of tables) latest = Math.max(latest, this.tableRevisions.get(name) ?? 0);
+        return latest;
+    }
+
     // Sync gate: while gateDepth > 0, notify() calls are coalesced (one event
     // per affected table) and delivered when the last gate closes. Bulk syncs
     // (channels/EPG/VOD) open a gate so live queries don't re-run dozens of
@@ -81,6 +93,7 @@ class DbEvents {
             return;
         }
 
+        this.tableRevisions.set(tableName, ++this.revision);
         const event: DbEvent = { tableName, type, keys };
         
         // Only notify listeners that:
@@ -338,6 +351,20 @@ export class SqliteTable<T, TKey> {
         const db = await this.getDb();
         const results = await db.select<T[]>(`SELECT * FROM ${this.tableName} WHERE ${this.primaryKey} = $1`, [key]);
         return results[0] ? normalizeRow(results[0], this.tableName) : undefined;
+    }
+
+    // One bound parameter even for thousands of keys. As with get(), boolean,
+    // date and JSON fields are normalized. Missing keys are absent from the map.
+    async getMany(keys: Iterable<TKey>): Promise<Map<TKey, T>> {
+        const ids = [...new Set(keys)];
+        if (!ids.length) return new Map();
+        const rows = await this.whereRaw(
+            `${this.primaryKey} IN (SELECT value FROM json_each(?))`,
+            [JSON.stringify(ids)]
+        ).toArray();
+        const result = new Map<TKey, T>();
+        for (const row of rows) result.set(row[this.primaryKey as keyof T] as TKey, row);
+        return result;
     }
 
     select(columns: string[]) {

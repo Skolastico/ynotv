@@ -1,3 +1,18 @@
+.about-content .about-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.about-content .about-links {
+  flex-wrap: wrap;
+}
+
+.about-content .app-icon-card:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
 .changelog-content {
   scrollbar-width: thin;
   scrollbar-color: var(--surface-hover, rgba(255, 255, 255, 0.1)) transparent;
@@ -78,7 +93,7 @@
 
 .app-icon-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 135px), 1fr));
   gap: 12px;
   margin-top: 14px;
 }
@@ -164,7 +179,7 @@
   position: absolute;
   top: 6px;
   right: 6px;
-  font-size: 0.5625rem;
+  font-size: max(11px, 0.5625rem);
   font-weight: 700;
   text-transform: uppercase;
   padding: 2px 5px;
@@ -175,6 +190,8 @@
   pointer-events: none;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 }
+
+[data-theme="light"] .app-icon-badge { color: #fff; }
 
 .app-icon-check {
   position: absolute;

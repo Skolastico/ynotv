@@ -199,8 +199,8 @@ export function SportsHub({
 
   // Resize persistence state
   const [previewHeightPx, setPreviewHeightPx] = useState(() => {
-    const saved = localStorage.getItem('sportsPreviewHeight');
-    return saved ? parseInt(saved) : 400; // default 400px
+    const saved = Number(localStorage.getItem('sportsPreviewHeight'));
+    return Number.isFinite(saved) && saved > 0 ? saved : 400;
   });
 
   // Sidebar state and toggle removed since we transitioned to topbar navigation
@@ -495,24 +495,15 @@ export function SportsHub({
 
     const startY = e.clientY;
     
-    let startHeight = previewHeightPx;
-    if (previewRef.current) {
-      const currentHeight = parseInt(previewRef.current.style.height);
-      if (!isNaN(currentHeight)) {
-        startHeight = currentHeight;
-      } else {
-        startHeight = previewRef.current.getBoundingClientRect().height;
-      }
-    }
+    // The preference may be taller than the preview in a smaller window.
+    const startHeight = previewRef.current?.offsetHeight ?? previewHeightPx;
+    const scale = previewRef.current && startHeight ? previewRef.current.getBoundingClientRect().height / startHeight : 1;
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
       if (!isResizingRef.current || !previewRef.current) return;
       
-      const dy = moveEvent.clientY - startY;
-      let newHeight = startHeight + dy;
-      
-      // Clamp between 150px and windowHeight - 100px so we don't eat the entire app
-      newHeight = Math.max(150, Math.min(newHeight, window.innerHeight - 100));
+      const dy = (moveEvent.clientY - startY) / (scale || 1);
+      const newHeight = Math.max(90, Math.min(startHeight + dy, window.innerHeight));
 
       previewRef.current.style.height = `${newHeight}px`;
     };
@@ -525,10 +516,7 @@ export function SportsHub({
       document.removeEventListener('mouseup', handleMouseUp);
       
       if (previewRef.current) {
-        let finalHeight = parseInt(previewRef.current.style.height);
-        if (isNaN(finalHeight)) {
-           finalHeight = previewRef.current.getBoundingClientRect().height;
-        }
+        const finalHeight = previewRef.current.offsetHeight;
         setPreviewHeightPx(finalHeight);
         localStorage.setItem('sportsPreviewHeight', String(finalHeight));
       }
@@ -670,7 +658,8 @@ export function SportsHub({
         case 'worldcup':
           return <WorldCupTab onSearchChannels={handleSearchChannels} onPlayChannel={onPlayChannel} />;
         case 'leagues':
-          return <LeaguesTab onSearchChannels={handleSearchChannels} onPlayChannel={onPlayChannel} />;
+          return <LeaguesTab onSearchChannels={handleSearchChannels} onPlayChannel={onPlayChannel}
+            onConfigure={() => setActiveTab('settings')} />;
         case 'favorites':
           return (
             <FavoritesTab
@@ -698,8 +687,8 @@ export function SportsHub({
   return (
     <div className={`sports-hub ${previewEnabled ? 'with-preview' : ''}`}>
       {/* Top Navigation */}
-      <header className="sports-topbar">
-        <div className="sports-topbar-left">
+      <header className="sports-topbar page-tabs">
+        <div className="sports-topbar-left page-tabs-left">
           <div className="sports-brand">
             <svg className="sports-brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
@@ -709,13 +698,15 @@ export function SportsHub({
           </div>
         </div>
 
-        <div className="sports-topbar-center">
+        <div className="sports-topbar-center page-tabs-center">
           {((['live', 'upcoming', 'worldcup', 'leagues', 'favorites', 'news', 'leaders', 'settings'] as SportsTabId[]))
             .filter((tab) => tab !== 'worldcup' || showWorldCupTab)
             .map((tab) => (
               <button
                 key={tab}
                 className={`sports-topbar-item ${activeTab === tab ? 'active' : ''}`}
+                title={getTabLabel(tab)}
+                aria-pressed={activeTab === tab}
                 data-key={tab}
                 onClick={() => setActiveTab(tab)}
               >
@@ -725,11 +716,12 @@ export function SportsHub({
             ))}
         </div>
 
-        <div className="sports-topbar-right">
+        <div className="sports-topbar-right page-tabs-right">
           {onTogglePreview && (
             <button
               className={`sports-topbar-preview-toggle ${previewEnabled ? 'active' : ''}`}
               onClick={onTogglePreview}
+              aria-pressed={previewEnabled}
               title={previewEnabled ? i18n.t('sports:hideVideoPreview') : i18n.t('sports:showVideoPreview')}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -861,7 +853,7 @@ export function SportsHub({
               </div>
             </div>
           )}
-          <div className="sports-content">
+          <div className="sports-content" key={activeTab}>
             {renderContent()}
           </div>
         </div>

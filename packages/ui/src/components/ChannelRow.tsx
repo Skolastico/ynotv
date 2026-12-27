@@ -238,10 +238,12 @@ export const ChannelRow = memo(function ChannelRow({
         onContextMenu={handleChannelContextMenu}
         tabIndex={0}
         role="button"
+        aria-label={channelTitle}
         onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            onPlay();
+            if (!e.repeat) onPlay();
           }
         }}
       >

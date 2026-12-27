@@ -222,54 +222,18 @@ fn epg_coverage_cutoff() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-/// Programme end times per stream id for one source (`stream_id -> MAX(end)`).
-/// `None` means the stream has rows but no usable end time. Sources are gated
-/// independently, so only this source's programmes are read.
-fn load_stream_end_times(
-    conn: &rusqlite::Connection,
-    source_id: &str,
-) -> Result<HashMap<String, Option<String>>, String> {
-    let mut stmt = conn
-        .prepare("SELECT stream_id, MAX(end) FROM programs WHERE source_id = ?1 GROUP BY stream_id")
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map(rusqlite::params![source_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-        })
-        .map_err(|e| e.to_string())?;
-    let mut out = HashMap::new();
-    for row in rows {
-        let (stream_id, max_end) = row.map_err(|e| e.to_string())?;
-        out.insert(stream_id, max_end);
-    }
-    Ok(out)
-}
-
-/// The stream ids a gap-fill pass must leave alone: those whose guide has not
-/// run out yet, i.e. that still have a programme ending at or after `cutoff`.
-///
-/// "Has any programmes at all" is deliberately not the test. The gap-fill paths
-/// (`additional_epg_urls` and global EPG links) never re-visit a channel they
-/// consider filled, so an existence-only check freezes a channel's guide at the
-/// horizon of the sync that first filled it: a few days later every programme
-/// has ended, the channel shows "no programme information" for good, and the
-/// user has to apply an EPG override by hand to get it back. Treating those
-/// channels as needing EPG again lets the next sync extend the guide.
-fn covered_stream_ids(
-    end_times: &HashMap<String, Option<String>>,
-    cutoff: &str,
-) -> std::collections::HashSet<String> {
-    end_times
-        .iter()
-        .filter(|(_, max_end)| match max_end {
-            Some(end) => end.as_str() >= cutoff,
-            // Rows with no end time cannot be shown, so the channel still
-            // needs EPG.
-            None => false,
-        })
-        .map(|(stream_id, _)| stream_id.clone())
-        .collect()
-}
+/// Seek to the last end time in idx_programs_stream_source_end once per live
+/// channel, including during bulk sync when the source-only index is absent.
+/// A channel whose guide has expired must rejoin the gap-fill pool. Return
+/// 1 for current, 0 for expired or all-null ends, NULL for no rows at all.
+const EPG_COVERAGE_SQL: &str =
+    "SELECT c.stream_id, c.epg_channel_id, c.name, c.alias,
+            (SELECT COALESCE(p.end >= ?2, 0)
+               FROM programs p
+              WHERE p.stream_id = c.stream_id AND p.source_id = c.source_id
+              ORDER BY p.end DESC LIMIT 1)
+       FROM channels c
+      WHERE c.source_id = ?1";
 
 /// The name EPG matching should use for a channel.
 ///
@@ -373,11 +337,8 @@ fn load_alias_matchers(conn: &rusqlite::Connection) -> std::collections::HashSet
     out
 }
 
-/// Core needing-EPG mapping logic: given a source's channels, the set of
-/// stream ids whose guide data is still current, and the user override map,
-/// produce the channel mappings the parsers consume (override > epg_channel_id
-/// > name, mirroring the renderer's old JS filter). Pure function so the
-/// priority rules are unit-testable without a database.
+/// Consume the coverage query in one pass. Borrow the channel fields from
+/// SQLite so skipped rows allocate no strings or intermediate maps.
 ///
 /// A channel pinned to *this* feed is always in the pool, even when its guide
 /// still has data: it is this feed's to fill, and the wipe exemption that keeps
@@ -385,50 +346,51 @@ fn load_alias_matchers(conn: &rusqlite::Connection) -> std::collections::HashSet
 /// horizon at the first fill — the guide would only be extended once it had run
 /// dry, which is the "ran out of program" symptom this rule exists to avoid.
 fn build_needing_mappings(
-    channels: Vec<(String, Option<String>, String)>, // stream_id, epg_channel_id, name
-    covered: &std::collections::HashSet<String>,
+    mut rows: rusqlite::Rows<'_>,
+    alias_matchers: &std::collections::HashSet<String>,
     overrides: &HashMap<String, String>,
     pins: &HashMap<String, String>,
     feed_ref: Option<&str>,
-) -> Vec<ChannelMapping> {
-    let mut mappings = Vec::with_capacity(channels.len());
-    for (stream_id, epg_channel_id, name) in channels {
+) -> rusqlite::Result<(Vec<ChannelMapping>, usize)> {
+    let mut mappings = Vec::new();
+    let mut ran_out = 0;
+    while let Some(row) = rows.next()? {
+        let stream_id = row.get_ref(0)?.as_str()?;
+        let covered: Option<bool> = row.get(4)?;
+        if covered == Some(false) {
+            ran_out += 1;
+        }
         // Channel pinned to a specific feed: only that feed may fill it, so it
         // is left out of every other pass' needing pool. Without this a
         // higher-priority global EPG could overwrite the feed the user chose in
         // the channel editor (the override only pins the *id*, and ids are
         // shared across feeds).
-        let pin = pins.get(&stream_id);
-        let pinned_here = matches!(pin, Some(pin) if feed_ref == Some(pin.as_str()));
-        if let Some(pin) = pin {
+        if let Some(pin) = pins.get(stream_id) {
             if feed_ref != Some(pin.as_str()) {
                 continue;
             }
-        }
-        if !pinned_here && covered.contains(&stream_id) {
+        } else if covered == Some(true) {
             continue;
         }
+        let name = effective_match_name(
+            row.get_ref(2)?.as_str_or_null()?.unwrap_or_default(),
+            row.get_ref(3)?.as_str_or_null()?,
+            alias_matchers.contains(stream_id),
+        );
         // Override wins, then epg_channel_id, then name (empty strings are
         // falsy, exactly like the JS `a || b || c` chain).
-        let effective = overrides
-            .get(&stream_id)
-            .cloned()
-            .or_else(|| {
-                let id = epg_channel_id.as_deref().unwrap_or("");
-                if id.is_empty() { None } else { Some(id.to_string()) }
-            })
-            .or_else(|| {
-                if name.is_empty() { None } else { Some(name.clone()) }
-            });
+        let effective = overrides.get(stream_id).map(String::as_str)
+            .or(row.get_ref(1)?.as_str_or_null()?.filter(|id| !id.is_empty()))
+            .or_else(|| (!name.is_empty()).then_some(name.as_str()));
         if let Some(epg_channel_id) = effective {
             mappings.push(ChannelMapping {
-                epg_channel_id,
-                stream_id,
+                epg_channel_id: epg_channel_id.to_owned(),
+                stream_id: stream_id.to_owned(),
                 channel_name: name,
             });
         }
     }
-    mappings
+    Ok((mappings, ran_out))
 }
 
 /// Load the needing-EPG channel mappings for a set of source refs directly
@@ -501,48 +463,15 @@ pub fn load_channel_mappings_from_db(
 
     // One cutoff for the whole pass; every source is classified against it.
     let cutoff = epg_coverage_cutoff();
+    let mut stmt = conn.prepare(EPG_COVERAGE_SQL).map_err(|e| e.to_string())?;
 
     let mut configs = Vec::with_capacity(sources.len());
     for src in sources {
-        let channels: Vec<(String, Option<String>, String)> = {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT stream_id, epg_channel_id, name, alias FROM channels WHERE source_id = ?",
-                )
+        let rows = stmt.query(rusqlite::params![src.source_id, cutoff])
+            .map_err(|e| e.to_string())?;
+        let (channel_mappings, ran_out) =
+            build_needing_mappings(rows, &alias_matchers, &overrides, &pins, feed_ref)
                 .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map(rusqlite::params![src.source_id], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, Option<String>>(1)?,
-                        row.get::<_, Option<String>>(2)?,
-                        row.get::<_, Option<String>>(3)?,
-                    ))
-                })
-                .map_err(|e| e.to_string())?;
-            let mut out = Vec::new();
-            for row in rows {
-                let (stream_id, epg_channel_id, name, alias) = row.map_err(|e| e.to_string())?;
-                let flagged = alias_matchers.contains(&stream_id);
-                let name = effective_match_name(
-                    &name.unwrap_or_default(),
-                    alias.as_deref(),
-                    flagged,
-                );
-                out.push((stream_id, epg_channel_id, name));
-            }
-            out
-        };
-
-        let end_times = load_stream_end_times(&conn, &src.source_id)?;
-        let covered = covered_stream_ids(&end_times, &cutoff);
-        // Stream ids whose programmes have all ended. They rejoin the needing
-        // pool so the next sync extends their guide rather than freezing it at
-        // whatever horizon the first fill happened to reach.
-        let ran_out = end_times.len().saturating_sub(covered.len());
-
-        let channel_mappings =
-            build_needing_mappings(channels, &covered, &overrides, &pins, feed_ref);
 
         if channel_mappings.is_empty() {
             info!(
@@ -579,33 +508,36 @@ struct SourceParseStats {
 /// Normalize a channel name for fuzzy matching
 /// Removes common prefixes, suffixes, and special characters
 fn normalize_channel_name(name: &str) -> String {
-    let name = name.trim();
+    let mut name = name.trim();
 
-    // Remove common prefixes (case insensitive)
+    // Keep the original ordered, single pass over prefixes. They are all
+    // ASCII, so comparing bytes avoids allocating a lowercase name per test.
     let prefixes = [
         "prime:", "il:", "f:", "ss:", "##", "####",
         "[", "]", "(", ")", "{", "}",
     ];
-    let mut result = name.to_string();
-    for prefix in &prefixes {
-        if result.to_lowercase().starts_with(prefix) {
-            result = result[prefix.len()..].to_string();
+    for prefix in prefixes {
+        if name.as_bytes().get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+        {
+            name = &name[prefix.len()..];
         }
     }
 
-    // Remove superscript characters (ᴿᴬᵂ, ᴴᴰ, etc.)
-    let superscripts = ['\u{1d3f}', '\u{1d2c}', '\u{1d42}', '\u{1d34}', '\u{1d35}', '\u{2076}', '\u{2070}', '\u{1da0}', '\u{1d56}', '\u{02e2}'];
-    for ch in &superscripts {
-        result = result.replace(*ch, "");
+    // Strip superscripts (ᴿᴬᵂ, ᴴ, etc.) and punctuation together. Lowercase
+    // Unicode as a complete string to retain contextual forms such as final Σ.
+    let mut result = String::with_capacity(name.len());
+    result.extend(name.chars().filter(|&c| {
+        !matches!(c, '\u{1d3f}' | '\u{1d2c}' | '\u{1d42}' | '\u{1d34}' | '\u{1d35}'
+            | '\u{2076}' | '\u{2070}' | '\u{1da0}' | '\u{1d56}' | '\u{02e2}')
+            && (c.is_alphanumeric() || c == '+')
+    }));
+    if result.is_ascii() {
+        result.make_ascii_lowercase();
+        result
+    } else {
+        result.to_lowercase()
     }
-
-    // Keep only alphanumeric characters and '+'
-    result = result.chars()
-        .filter(|c| c.is_alphanumeric() || *c == '+')
-        .collect::<String>()
-        .to_lowercase();
-
-    result
 }
 
 /// Insert a `name -> id` entry plus its normalized form.
@@ -701,19 +633,20 @@ fn merge_with_display_names(
     let m3u_names: Vec<String> = channel_lookup.keys().cloned().collect();
 
     for m3u_name in m3u_names {
-        let normalized_m3u = normalize_channel_name(&m3u_name);
-
         // Check if this M3U name (or its normalized version) matches any EPG display name
         if let Some(epg_channel_id) = display_name_mapping.get(&m3u_name)
-            .or_else(|| display_name_mapping.get(&normalized_m3u))
+            .or_else(|| display_name_mapping.get(&normalize_channel_name(&m3u_name)))
         {
+            if epg_channel_id == &m3u_name {
+                continue;
+            }
             // Get the stream_ids for this M3U name
             if let Some(stream_ids) = channel_lookup.get(&m3u_name).cloned() {
                 // Also map the EPG channel ID to these stream_ids
                 channel_lookup
                     .entry(epg_channel_id.clone())
                     .or_default()
-                    .extend(stream_ids.clone());
+                    .extend(stream_ids);
             }
         }
     }
@@ -854,7 +787,6 @@ pub async fn stream_parse_epg<R: tauri::Runtime>(
     let (batch_tx, batch_rx) = mpsc::channel::<Vec<EpgProgram>>(CHANNEL_BUFFER);
 
     // Clone for parser task
-    let channel_lookup_clone = channel_lookup.clone();
     let source_id_clone = source_id.clone();
     let app_handle_clone = app_handle.clone();
     let db_clone = db.clone();
@@ -864,7 +796,7 @@ pub async fn stream_parse_epg<R: tauri::Runtime>(
     let parser_task = tokio::spawn(async move {
         parse_download_stream(
             response,
-            channel_lookup_clone,
+            channel_lookup,
             batch_tx,
             app_handle_clone,
             source_id_clone,
@@ -954,7 +886,7 @@ pub async fn stream_parse_epg_multi<R: tauri::Runtime>(
     // The needing-EPG channel mappings are computed here, from the main DB
     // (channels minus already-filled stream ids, overrides applied) — the
     // renderer no longer builds or ships the ~20k-row mapping payloads.
-    let source_configs =
+    let mut source_configs =
         load_channel_mappings_from_db(db, &sources, feed_ref.as_deref(), &unservable_feeds)
             .map_err(|e| anyhow::anyhow!(e))?;
     let source_count = source_configs.len();
@@ -976,8 +908,8 @@ pub async fn stream_parse_epg_multi<R: tauri::Runtime>(
     // inside the single pass, once the <channel> elements have been seen.
     let mut per_source_lookups: Vec<(String, HashMap<String, Vec<String>>, bool)> =
         Vec::with_capacity(source_configs.len());
-    for config in &source_configs {
-        let lookup = build_channel_lookup(config.channel_mappings.clone());
+    for config in &mut source_configs {
+        let lookup = build_channel_lookup(std::mem::take(&mut config.channel_mappings));
         info!(
             "[EPG] Source {} channel lookup has {} entries",
             config.source_id, lookup.len()
@@ -2991,7 +2923,7 @@ fn delete_programs_for_source_conn(
 /// the feed each is pinned to and the rows left for it. Read *after* the wipe,
 /// so the row counts are what survived rather than what was there before it.
 ///
-/// Counts programs per pinned channel through `idx_programs_stream` — the
+/// Counts programs per pinned channel through `idx_programs_stream_source_end` — the
 /// source index is dropped during a bulk EPG load, so counting by `source_id`
 /// here would add a full scan of `programs` to every wipe.
 pub(crate) fn pin_kept_programs_conn(
@@ -3179,7 +3111,7 @@ fn log_pin_kept_programs(db: &DvrDatabase, source_id: &str) {
 /// rebuilt once after it. Kept in sync with the schema in
 /// packages/ui/src/db/index.ts.
 ///
-/// `idx_programs_stream` is deliberately NOT dropped: the JS-side bulk EPG
+/// `idx_programs_stream_source_end` is deliberately NOT dropped: the JS-side bulk EPG
 /// alignment (per source, after its inserts) JOINs `programs` on stream_id,
 /// and the guide queries the same way — without it those go from indexed
 /// lookups to full scans of the ~2.5M-row table (measured: alignments ballooned
@@ -3198,7 +3130,7 @@ const PROGRAMS_INDEXES_TO_DROP: [&str; 3] = [
 /// another B-tree updated per row). With ~1.7M programs written per sync-all
 /// run, keeping 3 secondary indexes live (PK + 3 B-trees per row) vs the full
 /// set measurably cuts the serialized insert queue: the first bulk-load run
-/// collapsed summed insert_ms from 228s to 87s. `idx_programs_stream` stays
+/// collapsed summed insert_ms from 228s to 87s. `idx_programs_stream_source_end` stays
 /// live (see PROGRAMS_INDEXES_TO_DROP) because the per-source JS alignment
 /// and the guide both need it.
 ///
@@ -3216,7 +3148,7 @@ pub fn drop_programs_indexes(db: &DvrDatabase) -> Result<()> {
             .collect::<Vec<_>>()
             .join(";");
         conn.execute_batch(&sql)?;
-        info!("[EPG] Dropped {} secondary indexes on programs for bulk load (kept idx_programs_stream)", PROGRAMS_INDEXES_TO_DROP.len());
+        info!("[EPG] Dropped {} secondary indexes on programs for bulk load (kept idx_programs_stream_source_end)", PROGRAMS_INDEXES_TO_DROP.len());
         Ok(())
     })
 }
@@ -3230,7 +3162,7 @@ pub fn recreate_programs_indexes(db: &DvrDatabase) -> Result<()> {
         let _guard = EPG_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let conn = db.get_conn()?;
         conn.execute_batch(
-            "CREATE INDEX IF NOT EXISTS idx_programs_stream ON programs(stream_id);
+            "CREATE INDEX IF NOT EXISTS idx_programs_stream_source_end ON programs(stream_id, source_id, end);
              CREATE INDEX IF NOT EXISTS idx_programs_time ON programs(start, end);
              CREATE INDEX IF NOT EXISTS idx_programs_source ON programs(source_id);
              CREATE INDEX IF NOT EXISTS idx_programs_title ON programs(title COLLATE NOCASE);",
@@ -3928,7 +3860,7 @@ pub async fn cache_entire_epg_db<R: tauri::Runtime>(
     // side used to gate on this before calling; now Rust does it).
     // This pass IS the pinned feed for channels the user matched to this link.
     let feed_ref = format!("global_epg_{}", epg_link_id);
-    let sources = load_channel_mappings_from_db(db, &sources, Some(&feed_ref), &unservable_feeds)?;
+    let mut sources = load_channel_mappings_from_db(db, &sources, Some(&feed_ref), &unservable_feeds)?;
     if sources.is_empty() {
         info!(
             "[EPG Cache] No sources need EPG from {}; skipping download and cache refresh",
@@ -3948,8 +3880,8 @@ pub async fn cache_entire_epg_db<R: tauri::Runtime>(
     // matching happens inside the shared single pass.
     let mut per_source_lookups: Vec<(String, HashMap<String, Vec<String>>, bool)> =
         Vec::with_capacity(sources.len());
-    for config in &sources {
-        let lookup = build_channel_lookup(config.channel_mappings.clone());
+    for config in &mut sources {
+        let lookup = build_channel_lookup(std::mem::take(&mut config.channel_mappings));
         info!(
             "[EPG Cache] Source {} channel lookup has {} entries",
             config.source_id,
@@ -4834,19 +4766,63 @@ mod tests {
         );
     }
 
-    #[test]
-    fn gap_fill_gate_reopens_channels_whose_guide_ran_out() {
-        use tempfile::tempdir;
-
-        let dir = tempdir().expect("tempdir");
-        let conn = rusqlite::Connection::open(dir.path().join("gate.db")).expect("open");
+    fn coverage_db() -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
-            "CREATE TABLE programs (
+            "CREATE TABLE channels (
+                 stream_id TEXT PRIMARY KEY, source_id TEXT, epg_channel_id TEXT,
+                 name TEXT, alias TEXT
+             );
+             CREATE INDEX idx_channels_source ON channels(source_id);
+             CREATE TABLE programs (
                  id TEXT PRIMARY KEY, stream_id TEXT, title TEXT, subtitle TEXT,
                  description TEXT, start TEXT, end TEXT, source_id TEXT
-             );",
+             );
+             CREATE INDEX idx_programs_stream_source_end ON programs(stream_id, source_id, end);",
         )
         .expect("schema");
+        conn
+    }
+
+    fn fixture_mappings(
+        channels: Vec<(String, Option<String>, String)>,
+        covered: &std::collections::HashSet<String>,
+        overrides: &HashMap<String, String>,
+        pins: &HashMap<String, String>,
+        feed_ref: Option<&str>,
+    ) -> Vec<ChannelMapping> {
+        let conn = coverage_db();
+        for (stream_id, epg_id, name) in channels {
+            conn.execute(
+                "INSERT INTO channels VALUES (?1, 'src', ?2, ?3, NULL)",
+                rusqlite::params![stream_id, epg_id, name],
+            ).unwrap();
+            if covered.contains(&stream_id) {
+                conn.execute(
+                    "INSERT INTO programs (id, stream_id, end, source_id)
+                     VALUES (?1, ?1, '2999-01-01T00:00:00.000Z', 'src')",
+                    [&stream_id],
+                ).unwrap();
+            }
+        }
+        let mut stmt = conn.prepare(EPG_COVERAGE_SQL).unwrap();
+        let rows = stmt.query(rusqlite::params!["src", epg_coverage_cutoff()]).unwrap();
+        build_needing_mappings(rows, &Default::default(), overrides, pins, feed_ref).unwrap().0
+    }
+
+    #[test]
+    fn gap_fill_gate_reopens_channels_whose_guide_ran_out() {
+        let conn = coverage_db();
+        conn.execute_batch(
+            "INSERT INTO channels VALUES
+                 ('s1', 'src', 'ID1', 'One', NULL),
+                 ('s2', 'src', 'ID2', 'Two', 'Second'),
+                 ('s3', 'src', 'ID3', 'Three', NULL),
+                 ('s4', 'src', 'ID4', 'Four', NULL),
+                 ('s5', 'src', 'ID5', 'Five', NULL),
+                 ('s6', 'other', 'ID6', 'Six', NULL),
+                 ('s9', 'src', 'ID9', 'Nine', NULL);",
+        ).unwrap();
 
         let insert = |id: &str, stream_id: &str, end: Option<&str>, source: &str| {
             conn.execute(
@@ -4866,40 +4842,32 @@ mod tests {
         insert("p4", "s4", Some("2030-01-01T00:00:00.000Z"), "other");
 
         let cutoff = "2026-06-01T00:00:00.000Z";
-        let end_times = load_stream_end_times(&conn, "src").expect("end times");
-        assert_eq!(end_times.len(), 3, "only this source's stream ids are read");
-        let covered = covered_stream_ids(&end_times, cutoff);
-        assert_eq!(covered.len(), 1, "only s1 still has guide data");
-        assert!(covered.contains("s1"));
+        // The cutoff is inclusive. Insertion order, nulls and orphans do not
+        // affect a channel's maximum or the count of expired channels.
+        insert("p5", "s5", Some(cutoff), "src");
+        insert("p6", "s5", Some("2020-01-01T00:00:00.000Z"), "src");
+        insert("p7", "s5", None, "src");
+        insert("p8", "orphan", Some("2020-01-01T00:00:00.000Z"), "src");
+        for full_indexes in [false, true] {
+            if full_indexes {
+                conn.execute("CREATE INDEX idx_programs_source ON programs(source_id)", []).unwrap();
+            }
+            let mut stmt = conn.prepare(EPG_COVERAGE_SQL).unwrap();
+            let rows = stmt.query(["src", cutoff]).unwrap();
+            let (mappings, ran_out) = build_needing_mappings(
+                rows, &["s2".to_string()].into_iter().collect(), &HashMap::new(), &HashMap::new(), None,
+            ).unwrap();
+            let ids: Vec<&str> = mappings.iter().map(|m| m.stream_id.as_str()).collect();
+            assert_eq!(ids, vec!["s2", "s3", "s4", "s9"]);
+            assert_eq!(mappings[0].channel_name, "Second");
+            assert_eq!(ran_out, 2);
+        }
 
-        // The run-out channels come back, channels that never had programmes
-        // still need EPG, and the cutoff compares as a plain RFC 3339 string.
-        let channels = vec![
-            ("s1".to_string(), Some("ID1".to_string()), "One".to_string()),
-            ("s2".to_string(), Some("ID2".to_string()), "Two".to_string()),
-            ("s3".to_string(), Some("ID3".to_string()), "Three".to_string()),
-            ("s9".to_string(), Some("ID9".to_string()), "Nine".to_string()),
-        ];
-        let mappings =
-            build_needing_mappings(channels, &covered, &HashMap::new(), &HashMap::new(), None);
-        let ids: Vec<&str> = mappings.iter().map(|m| m.stream_id.as_str()).collect();
-        assert_eq!(ids, vec!["s2", "s3", "s9"]);
-
-        // The generated cutoff uses the stored timestamp format, so a future
-        // guide is always classed as covered and a past one never is.
         let now = epg_coverage_cutoff();
         assert_eq!(now.len(), 24, "RFC 3339 with millis: {}", now);
         assert!(now.ends_with('Z'));
-        let future = HashMap::from([(
-            "f".to_string(),
-            Some("2999-01-01T00:00:00.000Z".to_string()),
-        )]);
-        let past = HashMap::from([(
-            "p".to_string(),
-            Some("2000-01-01T00:00:00.000Z".to_string()),
-        )]);
-        assert!(covered_stream_ids(&future, &now).contains("f"));
-        assert!(covered_stream_ids(&past, &now).is_empty());
+        assert!("2000-01-01T00:00:00.000Z" < now.as_str());
+        assert!("2999-01-01T00:00:00.000Z" > now.as_str());
     }
 
     #[test]
@@ -4921,7 +4889,7 @@ mod tests {
             [("s7".to_string(), "OVERRIDE".to_string())].into_iter().collect();
 
         let mappings =
-            build_needing_mappings(channels, &with_upcoming, &overrides, &HashMap::new(), None);
+            fixture_mappings(channels, &with_upcoming, &overrides, &HashMap::new(), None);
 
         // s2 skipped (already filled); s6 skipped (no usable id); others kept.
         let ids: Vec<&str> = mappings.iter().map(|m| m.stream_id.as_str()).collect();
@@ -4971,7 +4939,7 @@ mod tests {
         .collect();
 
         let ids = |feed_ref: Option<&str>| -> Vec<String> {
-            build_needing_mappings(
+            fixture_mappings(
                 channels.clone(),
                 &covered,
                 &overrides,
@@ -5023,7 +4991,7 @@ mod tests {
         .collect();
 
         let ids = |feed_ref: Option<&str>| -> Vec<String> {
-            build_needing_mappings(channels.clone(), &covered, &HashMap::new(), &pins, feed_ref)
+            fixture_mappings(channels.clone(), &covered, &HashMap::new(), &pins, feed_ref)
                 .into_iter()
                 .map(|m| m.stream_id)
                 .collect()
@@ -5533,6 +5501,16 @@ mod tests {
             stream_id: "s1".into(),
             channel_name: name.into(),
         }]
+    }
+
+    #[test]
+    fn normalization_keeps_prefix_order_unicode_and_plus() {
+        assert_eq!(normalize_channel_name(" PRimE:iL:F:sS:######[](){}TV + 1ᴴ "), "tv+1");
+        assert_eq!(normalize_channel_name("IL:Prime:CNN"), "primecnn");
+        assert_eq!(normalize_channel_name(" RTP ᴿᴬᵂ⁶⁰ᶠᵖˢ Açores "), "rtpaçores");
+        assert_eq!(normalize_channel_name("ΣΟΣ"), "σος");
+        assert_eq!(normalize_channel_name("📺"), "");
+        assert_eq!(normalize_channel_name("新"), "新");
     }
 
     #[test]

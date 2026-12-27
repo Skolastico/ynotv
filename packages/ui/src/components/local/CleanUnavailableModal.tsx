@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from '../common/DialogSurface';
 import { invoke } from '@tauri-apps/api/core';
 import type { LibraryFolder, LocalEntry } from '../../services/local-library/types';
 import { removeLocalEntries } from '../../services/local-library/local-library';
@@ -124,12 +125,15 @@ export const CleanUnavailableModal: React.FC<CleanUnavailableModalProps> = ({
   const hasConnected = categorized.connectedMissingItems.length > 0;
   const totalCount = categorized.allTargetItems.length;
 
+  const dialogTitle = t('cleanUnavailableModalTitle', 'Clean Up Unavailable Media');
+
   return (
-    <div className="local-modal-overlay" onClick={onClose}>
-      <div
+    <div className="local-modal-overlay" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <DialogSurface
+        label={dialogTitle}
+        onDismiss={onClose}
         className="local-modal-content"
         style={{ maxWidth: '560px' }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="local-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -142,7 +146,7 @@ export const CleanUnavailableModal: React.FC<CleanUnavailableModalProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#ef4444',
+                color: 'var(--status-danger-text)',
               }}
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -154,21 +158,22 @@ export const CleanUnavailableModal: React.FC<CleanUnavailableModalProps> = ({
             </div>
             <div>
               <h2 className="local-modal-title" style={{ margin: 0, fontSize: '18px' }}>
-                {t('cleanUnavailableModalTitle', 'Clean Up Unavailable Media')}
+                {dialogTitle}
               </h2>
               <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--text-secondary, #9ca3af)' }}>
                 {t('cleanUnavailableModalSub', 'Remove missing files and deleted media from your library')}
               </p>
             </div>
           </div>
-          <button type="button" className="local-modal-close" onClick={onClose} aria-label="Close">
+          <button type="button" className="local-modal-close" onClick={onClose} aria-label={t('common:close', 'Close')}>
             ✕
           </button>
         </div>
 
-        <div className="local-modal-body" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div className="local-modal-body" tabIndex={0} role="region" aria-label={dialogTitle}
+          style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {checking ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '20px 0', justifyContent: 'center', color: '#9ca3af' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '20px 0', justifyContent: 'center', color: 'var(--text-secondary)' }}>
               <span className="spinner-small" />
               <span>{t('checking', 'Checking folders...')}</span>
             </div>
@@ -187,9 +192,10 @@ export const CleanUnavailableModal: React.FC<CleanUnavailableModalProps> = ({
                       fontSize: '12px',
                       fontWeight: 500,
                       cursor: 'pointer',
-                      background: scope === 'filtered' ? 'var(--accent-color, #3b82f6)' : 'transparent',
-                      color: scope === 'filtered' ? '#fff' : '#9ca3af',
+                      background: scope === 'filtered' ? 'var(--accent-color, #2563be)' : 'transparent',
+                      color: scope === 'filtered' ? '#fff' : 'var(--text-secondary)',
                     }}
+                    aria-pressed={scope === 'filtered'}
                     onClick={() => setScope('filtered')}
                   >
                     {activeFilter === 'movies'
@@ -206,9 +212,10 @@ export const CleanUnavailableModal: React.FC<CleanUnavailableModalProps> = ({
                       fontSize: '12px',
                       fontWeight: 500,
                       cursor: 'pointer',
-                      background: scope === 'all' ? 'var(--accent-color, #3b82f6)' : 'transparent',
-                      color: scope === 'all' ? '#fff' : '#9ca3af',
+                      background: scope === 'all' ? 'var(--accent-color, #2563be)' : 'transparent',
+                      color: scope === 'all' ? '#fff' : 'var(--text-secondary)',
                     }}
+                    aria-pressed={scope === 'all'}
                     onClick={() => setScope('all')}
                   >
                     {t('cleanScopeAll', 'Entire Library')}
@@ -230,11 +237,11 @@ export const CleanUnavailableModal: React.FC<CleanUnavailableModalProps> = ({
                 <div>
                   {t('cleanSummaryText', 'Found {{count}} unavailable items ready for cleanup:', { count: totalCount })}
                 </div>
-                <div style={{ display: 'flex', gap: '16px', marginTop: '8px', fontSize: '12px', color: '#9ca3af' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', marginTop: '8px', fontSize: '12px', color: 'var(--text-secondary)' }}>
                   {categorized.moviesCount > 0 && <span>🎬 {categorized.moviesCount} movies</span>}
                   {categorized.showsCount > 0 && <span>📺 {categorized.showsCount} episodes</span>}
                   {hasOffline && (
-                    <span style={{ color: '#eab308' }}>
+                    <span style={{ color: 'var(--status-warning-text)' }}>
                       ⚠️ {categorized.offlineDriveItems.length} on disconnected storage
                     </span>
                   )}
@@ -267,8 +274,8 @@ export const CleanUnavailableModal: React.FC<CleanUnavailableModalProps> = ({
                     <line x1="12" y1="9" x2="12" y2="13" />
                     <line x1="12" y1="17" x2="12.01" y2="17" />
                   </svg>
-                  <div style={{ fontSize: '12px', lineHeight: '1.5', color: '#fef08a' }}>
-                    <strong style={{ display: 'block', marginBottom: '2px', color: '#facc15' }}>
+                  <div style={{ fontSize: '12px', lineHeight: '1.5', color: 'var(--status-warning-text)' }}>
+                    <strong style={{ display: 'block', marginBottom: '2px', color: 'var(--status-warning-text)' }}>
                       {t('disconnectedDrivesWarningTitle', 'Disconnected Drives Detected')}
                     </strong>
                     {t(
@@ -284,7 +291,7 @@ export const CleanUnavailableModal: React.FC<CleanUnavailableModalProps> = ({
               )}
 
               {totalCount === 0 && (
-                <div style={{ textAlign: 'center', padding: '16px', color: '#9ca3af', fontSize: '13px' }}>
+                <div style={{ textAlign: 'center', padding: '16px', color: 'var(--text-secondary)', fontSize: '13px' }}>
                   {t('cleanNoItems', 'No unavailable items found.')}
                 </div>
               )}
@@ -315,7 +322,7 @@ export const CleanUnavailableModal: React.FC<CleanUnavailableModalProps> = ({
             <button
               type="button"
               className="local-btn local-btn--secondary"
-              style={{ borderColor: 'rgba(59, 130, 246, 0.5)', color: '#60a5fa' }}
+              style={{ borderColor: 'rgba(59, 130, 246, 0.5)', color: 'var(--text-accent)' }}
               onClick={handleCleanOnlyConnected}
             >
               {t('cleanSafeConnectedOnlyBtn', 'Clean Only Missing Files ({{count}})', {
@@ -329,7 +336,7 @@ export const CleanUnavailableModal: React.FC<CleanUnavailableModalProps> = ({
               type="button"
               className="local-btn"
               style={{
-                background: '#ef4444',
+                background: '#be2424',
                 color: '#fff',
                 border: 'none',
               }}
@@ -341,7 +348,7 @@ export const CleanUnavailableModal: React.FC<CleanUnavailableModalProps> = ({
             </button>
           )}
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 };

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from './common/DialogSurface';
 import { useSubtitleDebugStore } from '../stores/subtitleDebugStore';
 import { Bridge, type SupportBundle } from '../services/tauri-bridge';
 
@@ -9,7 +10,7 @@ interface SubtitleDiagnosticsModalProps {
 }
 
 export function SubtitleDiagnosticsModal({ isOpen, onClose }: SubtitleDiagnosticsModalProps) {
-  const { t } = useTranslation('subtitles');
+  const { t } = useTranslation(['subtitles', 'common']);
   const entries = useSubtitleDebugStore((s) => s.entries);
   const clearSubLogs = useSubtitleDebugStore((s) => s.clearSubLogs);
   const [copied, setCopied] = useState(false);
@@ -52,15 +53,6 @@ export function SubtitleDiagnosticsModal({ isOpen, onClose }: SubtitleDiagnostic
       jsBodyRef.current.scrollTop = jsBodyRef.current.scrollHeight;
     }
   }, [isOpen, entries]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -121,11 +113,11 @@ export function SubtitleDiagnosticsModal({ isOpen, onClose }: SubtitleDiagnostic
   const fullText = `=== App / JS log ===\n${jsText}\n\n=== MPV log (${mpvLogPath}) ===\n${mpvLog}`;
 
   return (
-    <div className="subtitle-diagnostics-overlay" onClick={onClose}>
-      <div className="subtitle-diagnostics" onClick={(e) => e.stopPropagation()}>
+    <div className="subtitle-diagnostics-overlay" onClick={e => { if (e.currentTarget === e.target) onClose(); }}>
+      <DialogSurface className="subtitle-diagnostics" label={t('diagnosticsTitle')} onDismiss={onClose}>
         <div className="subtitle-diagnostics-header">
           <h3>{t('diagnosticsTitle')}</h3>
-          <button className="subtitle-modal-close" onClick={onClose}>×</button>
+          <button className="subtitle-modal-close" aria-label={t('common:close')} onClick={onClose}>×</button>
         </div>
         <div className="subtitle-diagnostics-actions">
           <button className="subtitle-diagnostics-btn" onClick={() => copy(fullText)}>
@@ -158,6 +150,7 @@ export function SubtitleDiagnosticsModal({ isOpen, onClose }: SubtitleDiagnostic
         </div>
         <textarea
           ref={jsBodyRef}
+          aria-label={t('appJsLog', { count: entries.length })}
           className="subtitle-diagnostics-text subtitle-diagnostics-text-js"
           readOnly
           value={jsText}
@@ -165,12 +158,13 @@ export function SubtitleDiagnosticsModal({ isOpen, onClose }: SubtitleDiagnostic
         />
         <textarea
           ref={mpvBodyRef}
+          aria-label={t('mpvLog')}
           className="subtitle-diagnostics-text subtitle-diagnostics-text-mpv"
           readOnly
           value={mpvLog || t('mpvLogEmpty')}
           spellCheck={false}
         />
-      </div>
+      </DialogSurface>
     </div>
   );
 }

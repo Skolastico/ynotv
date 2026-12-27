@@ -24,6 +24,17 @@ describe('downloadStore folder organization', () => {
     vi.clearAllMocks();
   });
 
+  it('keeps resumable downloads and their progress when clearing history', () => {
+    const statuses = ['completed', 'paused', 'downloading', 'failed', 'queued', 'canceled'] as const;
+    const downloads = statuses.map((status, index) => ({
+      id: String(index), title: 'Episode', url: '', savePath: 'episode.mp4', status,
+      progress: 50, bytesWritten: 500, totalBytes: 1000, speedBytes: 0, addedAt: index,
+    }));
+    useDownloadStore.setState({ downloads });
+    useDownloadStore.getState().clearCompleted();
+    expect(useDownloadStore.getState().downloads).toEqual([downloads[1], downloads[2], downloads[4]]);
+  });
+
   it('routes movies to Movies subfolder when separateDownloadFolders is true', async () => {
     await useDownloadStore.getState().startDownload(
       'Inception (2010)',

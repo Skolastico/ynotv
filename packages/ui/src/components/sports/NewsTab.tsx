@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDate } from '../../utils/dateTime';
 import i18n from '../../i18n';
@@ -30,48 +30,51 @@ export function NewsTab({ }: NewsTabProps) {
     }
   }, [loaded, loadSettings]);
 
-  const loadNews = useCallback(async () => {
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
     if (!loaded) return;
+    let active = true;
     setLoading(true);
     setError(null);
-    try {
-      if (selectedLeague === 'all') {
-        const allNews: NewsArticle[] = [];
-        for (const leagueId of newsLeagues) {
-          const leagueNews = await getLeagueNews(leagueId, 10);
-          allNews.push(...leagueNews);
-        }
-        allNews.sort((a, b) => {
-          if (!a.published && !b.published) return 0;
-          if (!a.published) return 1;
-          if (!b.published) return -1;
-          return b.published.getTime() - a.published.getTime();
-        });
-        setNews(allNews.slice(0, 50));
-      } else {
-        const leagueNews = await getLeagueNews(selectedLeague, 30);
-        setNews(leagueNews);
+    async function loadNews() {
+      if (selectedLeague !== 'all') return getLeagueNews(selectedLeague, 30);
+      const allNews: NewsArticle[] = [];
+      for (const leagueId of newsLeagues) {
+        if (!active) break;
+        allNews.push(...await getLeagueNews(leagueId, 10));
       }
-    } catch (err) {
-      console.error('[NewsTab] Failed to load:', err);
-      setError(i18n.t('sports:failedLoadNews'));
-    } finally {
-      setLoading(false);
+      return allNews.sort((a, b) => (b.published?.getTime() ?? 0) - (a.published?.getTime() ?? 0)).slice(0, 50);
     }
-  }, [selectedLeague, newsLeagues, loaded]);
+    loadNews()
+      .then(items => { if (active) setNews(items); })
+      .catch(err => {
+        if (!active) return;
+        console.error('[NewsTab] Failed to load:', err);
+        setError(i18n.t('sports:failedLoadNews'));
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [selectedLeague, newsLeagues, loaded, revision]);
 
-  useEffect(() => {
-    loadNews();
-  }, [loadNews]);
+  return (
+    <div className="sports-tab-content">
+      <div className="news-header">
+        <h2>{i18n.t('sports:news')}</h2>
+        <select
+          className="news-league-select"
+          aria-label={i18n.t('sports:selectLeague')}
+          value={selectedLeague}
+          onChange={(e) => setSelectedLeague(e.target.value)}
+        >
+          <option value="all">{i18n.t('sports:allLeagues')}</option>
+          {leagues.map(league => (
+            <option key={league.id} value={league.id}>{league.name}</option>
+          ))}
+        </select>
+      </div>
 
-  if (loading && news.length === 0) {
-    return (
-      <div className="sports-tab-content">
-        <div className="news-header">
-          <h2>{i18n.t('sports:news')}</h2>
-          <div className="skeleton skeleton-badge skeleton-shimmer" style={{ width: '120px', height: '36px' }} />
-        </div>
-        <div className="skeleton-grid">
+      {loading ? (
+        <div className="skeleton-grid" aria-busy="true">
           {Array.from({ length: 6 }, (_, i) => (
             <div key={i} className="skeleton-news-card">
               <div className="skeleton skeleton-image skeleton-shimmer" />
@@ -83,36 +86,12 @@ export function NewsTab({ }: NewsTabProps) {
             </div>
           ))}
         </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="sports-error">
-        <p>{error}</p>
-        <button className="sports-btn" onClick={loadNews}>{i18n.t('common:retry')}</button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="sports-tab-content">
-      <div className="news-header">
-        <h2>{i18n.t('sports:news')}</h2>
-        <select
-          className="news-league-select"
-          value={selectedLeague}
-          onChange={(e) => setSelectedLeague(e.target.value)}
-        >
-          <option value="all">{i18n.t('sports:allLeagues')}</option>
-          {leagues.map(league => (
-            <option key={league.id} value={league.id}>{league.name}</option>
-          ))}
-        </select>
-      </div>
-
-      {news.length === 0 ? (
+      ) : error ? (
+        <div className="sports-error" role="alert">
+          <p>{error}</p>
+          <button className="sports-btn" onClick={() => setRevision(value => value + 1)}>{i18n.t('common:retry')}</button>
+        </div>
+      ) : news.length === 0 ? (
         <div className="sports-empty">
           <h3>{i18n.t('sports:noNewsAvailable')}</h3>
           <p>{i18n.t('sports:noNewsCheckBack')}</p>

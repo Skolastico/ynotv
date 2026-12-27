@@ -96,6 +96,7 @@ export function PopoutTab({
             </span>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
               <input
+                aria-label={i18n.t('settings:playback.playerPathLabel')}
                 type="text"
                 value={externalPlayerPath}
                 onChange={(e) => onExternalPlayerPathChange(e.target.value)}
@@ -130,6 +131,7 @@ export function PopoutTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:playback.reusePlayer')}
                 type="checkbox"
                 checked={externalPlayerReuse}
                 onChange={(e) => onExternalPlayerReuseChange(e.target.checked)}
@@ -161,6 +163,7 @@ export function PopoutTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:playback.stopMain')}
                 type="checkbox"
                 checked={popoutStopMain}
                 onChange={(e) => onPopoutStopMainChange(e.target.checked)}
@@ -178,6 +181,7 @@ export function PopoutTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:playback.alwaysOnTop')}
                 type="checkbox"
                 checked={popoutAlwaysOnTop}
                 onChange={(e) => onPopoutAlwaysOnTopChange(e.target.checked)}
@@ -206,6 +210,7 @@ export function PopoutTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:playback.hwdecLabel')}
                 type="checkbox"
                 checked={popoutHwdecEnabled ?? true}
                 disabled={isPopoutHwdecOverridden}
@@ -224,6 +229,7 @@ export function PopoutTab({
             </div>
             <label className="toggle-switch">
               <input
+                aria-label={i18n.t('settings:playback.extraParams')}
                 type="checkbox"
                 checked={popoutMpvParamsEnabled}
                 onChange={(e) => onPopoutMpvParamsEnabledChange(e.target.checked)}
@@ -243,6 +249,7 @@ export function PopoutTab({
                 </div>
 
                 <textarea
+                  aria-label={i18n.t('settings:playback.extraParamsLabel')}
                   className="mpv-params-input"
                   value={localParams}
                   onChange={(e) => handleParamsChange(e.target.value)}

@@ -68,7 +68,10 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 8px;
-  width: 280px;
+  width: min(280px, 100vw / var(--app-zoom, 1) - 16px);
+  max-height: calc(100vh / var(--app-zoom, 1) - 50px);
+  box-sizing: border-box;
+  -webkit-app-region: no-drag;
   background: rgba(24, 20, 37, 0.95);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -77,7 +80,9 @@
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.6), 
               0 0 0 1px rgba(0, 0, 0, 0.2);
   z-index: 10000;
-  overflow: hidden;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
   animation: slideDownIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -419,7 +424,11 @@
   background: rgba(24, 20, 37, 0.97);
   border: 1px solid rgba(167, 139, 250, 0.25);
   border-radius: 16px;
-  padding: 28px 32px;
+  padding: clamp(14px, 4vmin, 28px);
+  box-sizing: border-box;
+  max-height: calc(100% - 20px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   max-width: 380px;
   width: 90%;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
@@ -487,6 +496,7 @@
 
 .cast-enable-dialog-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   justify-content: center;
 }
@@ -532,5 +542,17 @@
 
 .cast-enable-dialog-confirm:active {
   transform: translateY(0);
+}
+
+@container title-window (width < 500px) {
+  .cast-button-container {
+    position: static;
+  }
+}
+
+@media (max-height: 460px) {
+  .cast-enable-dialog-icon {
+    display: none;
+  }
 }
 

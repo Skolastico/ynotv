@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { SettingsSubTabs } from './SettingsSubTabs';
 import { useTranslation } from 'react-i18next';
 import { useSettingsStore, DEFAULT_CONTROLLER_MAPPINGS, DEFAULT_CONTROLLER_CHORDS } from '../../stores/settingsStore';
 import {
@@ -392,6 +393,7 @@ export function ControllersTab() {
           </div>
           <label className="toggle-switch">
             <input
+              aria-label={i18n.t('settings:controllers.enableNavigation')}
               type="checkbox"
               checked={controllerEnabled}
               onChange={(e) => setControllerEnabled(e.target.checked)}
@@ -407,6 +409,7 @@ export function ControllersTab() {
           </div>
           <label className="toggle-switch">
             <input
+              aria-label={i18n.t('settings:controllers.backgroundListening')}
               type="checkbox"
               checked={controllerBackgroundListening}
               onChange={(e) => setControllerBackgroundListening(e.target.checked)}
@@ -483,6 +486,7 @@ export function ControllersTab() {
           </div>
           <div className="deadzone-slider-control">
             <input
+              aria-label={i18n.t('settings:controllers.deadzoneLabel', { percent: Math.round(controllerDeadzone * 100) })}
               type="range"
               min="0.10"
               max="0.80"
@@ -507,6 +511,7 @@ export function ControllersTab() {
           </div>
           <div className="deadzone-slider-control">
             <input
+              aria-label={i18n.t('settings:controllers.repeatDelayLabel', { ms: controllerRepeatDelayMs })}
               type="range"
               min="100"
               max="1000"
@@ -527,6 +532,7 @@ export function ControllersTab() {
           </div>
           <div className="deadzone-slider-control">
             <input
+              aria-label={i18n.t('settings:controllers.repeatSpeedLabel')}
               type="range"
               min="40"
               max="500"
@@ -596,6 +602,7 @@ export function ControllersTab() {
           </div>
           <label className="toggle-switch">
             <input
+              aria-label={i18n.t('settings:controllers.remote.enableServer')}
               type="checkbox"
               checked={remoteControlEnabled}
               onChange={(e) => setRemoteControlEnabled(e.target.checked)}
@@ -761,7 +768,7 @@ export function ControllersTab() {
         <div className="mapping-grid">
           {BUTTON_CONFIG.map((btn) => (
             <div key={btn.id} className="mapping-card">
-              <div className="mapping-label-box">
+              <div className="mapping-label-box" id={`controller-button-${btn.id}`}>
                 <span className="mapping-group">
                   {i18n.t(`settings:controllers.mapping.groups.${btn.group}`, {
                     defaultValue: btn.group,
@@ -775,6 +782,7 @@ export function ControllersTab() {
               </div>
               <select
                 className="mapping-select"
+                aria-labelledby={`controller-button-${btn.id}`}
                 value={
                   (controllerMappings[btn.id] || DEFAULT_CONTROLLER_MAPPINGS[btn.id]) === 'toggle_guide'
                     ? 'toggle_livetv'
@@ -805,26 +813,17 @@ export function ControllersTab() {
         </div>
         <p className="section-description">{i18n.t('settings:controllers.chords.description')}</p>
 
-        <div className="settings-tabs" style={{ marginBottom: 14, padding: '0 4px' }}>
-          {CHORD_MODIFIERS.map((mod) => (
-            <button
-              key={mod.id}
-              className={`settings-tab ${chordTab === mod.id ? 'active' : ''}`}
-              onClick={() => setChordTab(mod.id)}
-            >
-              {i18n.t(`settings:controllers.chords.modifiers.${mod.id}`, {
-                defaultValue: mod.id,
-              })}
-            </button>
-          ))}
-        </div>
-
-        <div className="mapping-grid">
+        <SettingsSubTabs label={i18n.t('settings:controllers.chords.title')}
+          active={chordTab} onChange={setChordTab} panelClassName="mapping-grid"
+          items={CHORD_MODIFIERS.map(mod => ({
+            id: mod.id,
+            label: i18n.t(`settings:controllers.chords.modifiers.${mod.id}`, { defaultValue: mod.id }),
+          }))}>
           {CHORD_BASE_BUTTONS.map((base) => {
             const chordKey = `${chordTab}+${base.id}`;
             return (
               <div key={chordKey} className="mapping-card chord-card">
-                <div className="mapping-label-box">
+                <div className="mapping-label-box" id={`controller-chord-${chordKey}`}>
                   <span className="mapping-group">
                     {i18n.t(`settings:controllers.chords.modifiers.${chordTab}`, {
                       defaultValue: chordTab,
@@ -839,6 +838,7 @@ export function ControllersTab() {
                 </div>
                 <select
                   className="mapping-select"
+                  aria-labelledby={`controller-chord-${chordKey}`}
                   value={controllerChords[chordKey] || DEFAULT_CONTROLLER_CHORDS[chordKey] || 'none'}
                   onChange={(e) => handleChordChange(chordTab, base.id, e.target.value)}
                 >
@@ -853,7 +853,7 @@ export function ControllersTab() {
               </div>
             );
           })}
-        </div>
+        </SettingsSubTabs>
       </div>
 
       {/* Keyboard as Controller — bind keyboard keys to pretend to be controller buttons */}

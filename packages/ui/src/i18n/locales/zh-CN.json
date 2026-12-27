@@ -1504,6 +1504,7 @@
       "disclaimer": "免责声明：ynoTV 是独立的开源桌面客户端，与 Nuvio 无关联或未经其认可。您的登录凭据仅用于直接连接 Nuvio 的服务器进行同步——ynoTV 绝不存储或传输它们。",
       "syncedAt": "已同步：{{time}}",
       "profileNamePlaceholder": "个人资料名称",
+      "profileColor": "个人资料颜色",
       "deleteProfileConfirm": "确定要删除个人资料\"{{name}}\"吗？这将删除此个人资料的所有同步数据。",
       "deleteProfileTooltip": "删除个人资料数据",
       "tmdbTokenPlaceholder": "eyJhbGciOiJIUzI1Ni...",
@@ -2921,6 +2922,21 @@
     "matches": "比赛",
     "searchEpgForTeam": "搜索 {{home}} 对 {{away}} 的 EPG",
     "searchEpgForQuery": "搜索 {{query}} 的 EPG",
+    "alerts": {
+      "follow": "关注比赛",
+      "unfollow": "取消关注",
+      "following": "已关注的比赛",
+      "started": "比赛开始",
+      "goal": "进球",
+      "points": "比分更新",
+      "correction": "比分更正",
+      "period": "第 {{period}} 节",
+      "break": "休息",
+      "resumed": "比赛继续",
+      "finished": "比赛结束",
+      "postponed": "已延期",
+      "cancelled": "已取消"
+    },
     "gameCardAria": "{{away}} 对 {{home}}，{{status}}",
     "statusScheduled": "已安排",
     "league": "联赛",
@@ -3914,6 +3930,7 @@
     "logoLockedHint": "徽标已锁定 — 更改 EPG 匹配、源或自动匹配将保留此徽标。"
   },
   "live": {
+    "groupPickerDescription": "选择一个分组，在其他小组件旁显示该组的频道和正在播出的节目。",
     "active": "活跃",
     "clickPlusToSelect": "点击 + 选择频道",
     "current": "当前",

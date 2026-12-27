@@ -4,20 +4,25 @@
 
 /* Library / Cloud view switcher */
 .nuvio-library-view-tabs {
+  flex-wrap: wrap;
+  max-width: 100%;
+  box-sizing: border-box;
   display: inline-flex;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: var(--surface-color);
+  border: 1px solid var(--surface-border);
   border-radius: 8px;
   padding: 4px;
   gap: 2px;
-  margin-bottom: 16px;
+  margin-bottom: clamp(6px, 1.65cqi, 16px);
 }
 
 .nuvio-library-view-tab {
   background: transparent;
   border: none;
-  color: rgba(255, 255, 255, 0.55);
-  padding: 6px 16px;
+  color: var(--text-secondary);
+  padding: 6px clamp(8px, 2cqi, 16px);
+  min-height: 32px;
+  overflow-wrap: anywhere;
   font-size: 0.82rem;
   font-weight: 600;
   border-radius: 6px;
@@ -27,12 +32,13 @@
 }
 
 .nuvio-library-view-tab:hover {
-  color: #fff;
+  color: var(--text-primary);
 }
 
 .nuvio-library-view-tab.active {
   background: var(--accent-primary, #00d4ff);
-  color: #000;
+  color: var(--bg-secondary, #111);
+  color: contrast-color(var(--accent-primary));
   box-shadow: 0 2px 8px color-mix(in srgb, var(--accent-primary, #00d4ff) 30%, transparent);
 }
 
@@ -60,11 +66,14 @@
 }
 
 .nuvio-cloud-chip {
+  max-width: 100%;
+  min-height: 30px;
+  overflow-wrap: anywhere;
   background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--surface-border);
   border-radius: 16px;
   padding: 5px 12px;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--text-secondary);
   font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
@@ -73,14 +82,15 @@
 }
 
 .nuvio-cloud-chip:hover {
-  color: #fff;
+  color: var(--text-primary);
   background: rgba(255, 255, 255, 0.1);
 }
 
 .nuvio-cloud-chip.active {
   background: var(--accent-primary, #00d4ff);
   border-color: var(--accent-primary, #00d4ff);
-  color: #000;
+  color: var(--bg-secondary);
+  color: contrast-color(var(--accent-primary));
   box-shadow: 0 0 10px color-mix(in srgb, var(--accent-primary, #00d4ff) 30%, transparent);
 }
 
@@ -99,8 +109,8 @@
   height: 32px;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.7);
+  border: 1px solid var(--surface-border);
+  color: var(--text-secondary);
   cursor: pointer;
   transition: all 0.15s ease;
   flex-shrink: 0;
@@ -108,7 +118,7 @@
 
 .nuvio-cloud-refresh-btn:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  color: var(--text-primary);
 }
 
 .nuvio-cloud-refresh-btn:disabled {
@@ -143,18 +153,18 @@
   left: 12px;
   width: 15px;
   height: 15px;
-  color: rgba(255, 255, 255, 0.35);
+  color: var(--text-secondary);
   pointer-events: none;
 }
 
 .nuvio-cloud-search {
   width: 100%;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--surface-color);
+  border: 1px solid var(--surface-border);
   border-radius: 8px;
   padding: 9px 34px 9px 34px;
   font-size: 0.82rem;
-  color: #fff;
+  color: var(--text-primary);
   outline: none;
   box-sizing: border-box;
   transition: border-color 0.2s, background-color 0.2s;
@@ -162,11 +172,11 @@
 
 .nuvio-cloud-search:focus {
   border-color: var(--accent-primary, #00d4ff);
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--surface-color);
 }
 
 .nuvio-cloud-search::placeholder {
-  color: rgba(255, 255, 255, 0.35);
+  color: var(--text-secondary);
 }
 
 .nuvio-cloud-search-clear {
@@ -174,8 +184,11 @@
   right: 6px;
   background: none;
   border: none;
-  color: rgba(255, 255, 255, 0.4);
+  color: var(--text-secondary);
   cursor: pointer;
+  min-width: 26px;
+  min-height: 26px;
+  justify-content: center;
   padding: 4px;
   border-radius: 50%;
   display: flex;
@@ -185,7 +198,7 @@
 
 .nuvio-cloud-search-clear:hover {
   background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  color: var(--text-primary);
 }
 
 .nuvio-cloud-search-clear svg {
@@ -200,9 +213,17 @@
   gap: 8px;
 }
 
+button.nuvio-cloud-file-row,
+button.nuvio-cloud-row {
+  width: 100%;
+  text-align: start;
+  color: inherit;
+  font: inherit;
+}
+
 .nuvio-cloud-row {
   background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--surface-border);
   border-radius: 10px;
   padding: 12px 14px;
   cursor: pointer;
@@ -248,7 +269,7 @@
 .nuvio-cloud-row-title {
   font-size: 0.88rem;
   font-weight: 600;
-  color: #fff;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -256,7 +277,7 @@
 
 .nuvio-cloud-row-sub {
   font-size: 0.74rem;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -264,7 +285,7 @@
 
 .nuvio-cloud-row-status {
   font-size: 0.7rem;
-  color: rgba(255, 255, 255, 0.4);
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -278,7 +299,8 @@
   height: 34px;
   border-radius: 50%;
   background: var(--accent-primary, #00d4ff);
-  color: #000;
+  color: var(--bg-secondary);
+  color: contrast-color(var(--accent-primary));
   flex-shrink: 0;
   box-shadow: 0 0 12px color-mix(in srgb, var(--accent-primary, #00d4ff) 35%, transparent);
 }
@@ -324,8 +346,8 @@
   height: 32px;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.7);
+  border: 1px solid var(--surface-border);
+  color: var(--text-secondary);
   cursor: pointer;
   flex-shrink: 0;
   transition: all 0.15s ease;
@@ -333,7 +355,7 @@
 
 .nuvio-cloud-back-btn:hover {
   background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  color: var(--text-primary);
 }
 
 .nuvio-cloud-back-btn svg {
@@ -348,7 +370,7 @@
 .nuvio-cloud-file-picker-title {
   font-size: 0.95rem;
   font-weight: 600;
-  color: #fff;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -356,7 +378,7 @@
 
 .nuvio-cloud-file-picker-sub {
   font-size: 0.72rem;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--text-secondary);
 }
 
 .nuvio-cloud-file-list {
@@ -370,7 +392,7 @@
   align-items: center;
   gap: 10px;
   background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--surface-border);
   border-radius: 8px;
   padding: 11px 12px;
   cursor: pointer;
@@ -394,7 +416,7 @@
   min-width: 0;
   font-size: 0.82rem;
   font-weight: 600;
-  color: #fff;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -402,7 +424,7 @@
 
 .nuvio-cloud-file-size {
   font-size: 0.72rem;
-  color: rgba(255, 255, 255, 0.45);
+  color: var(--text-secondary);
   flex-shrink: 0;
 }
 
@@ -420,10 +442,11 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 48px 20px;
+  padding: clamp(12px, 5vh, 48px) 16px;
+  overflow-wrap: anywhere;
   text-align: center;
   background: rgba(255, 255, 255, 0.01);
-  border: 1px dashed rgba(255, 255, 255, 0.08);
+  border: 1px dashed var(--surface-border);
   border-radius: 12px;
 }
 
@@ -434,12 +457,12 @@
 .nuvio-cloud-empty-title {
   font-size: 0.95rem;
   font-weight: 600;
-  color: #fff;
+  color: var(--text-primary);
 }
 
 .nuvio-cloud-empty-message {
   font-size: 0.78rem;
-  color: rgba(255, 255, 255, 0.45);
+  color: var(--text-secondary);
   max-width: 420px;
   line-height: 1.5;
 }
@@ -458,17 +481,17 @@
 .nuvio-cloud-error-title {
   font-size: 0.82rem;
   font-weight: 600;
-  color: #ff7b7b;
+  color: color-mix(in srgb, var(--status-error, #ef4444) 57%, var(--text-primary));
 }
 
 .nuvio-cloud-error-message {
   font-size: 0.74rem;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--text-secondary);
 }
 
 .nuvio-cloud-connected-hint {
   font-size: 0.7rem;
-  color: rgba(255, 255, 255, 0.3);
+  color: var(--text-secondary);
   text-align: center;
   padding-top: 6px;
 }

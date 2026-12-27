@@ -4,6 +4,48 @@ import './SplitPlayButton.css';
 
 export type VodPlayerMode = 'embedded' | 'popout' | 'external';
 
+/** The embedded, trailer and default-player menus share one keyboard contract. */
+function usePlayerMenu(ref: React.RefObject<HTMLDivElement | null>, open: boolean, setOpen: (open: boolean) => void) {
+  useEffect(() => {
+    const container = ref.current;
+    if (!open || !container) return;
+    const trigger = container.querySelector<HTMLButtonElement>('[aria-expanded="true"]');
+    const menu = container.querySelector<HTMLElement>('[role="menu"]');
+    const closeOutside = (event: Event) => {
+      if (!container.contains(event.target as Node)) setOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        trigger?.focus();
+        return;
+      }
+      if (!menu || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+      const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+      if (!items.length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const index = items.findIndex(item => item === document.activeElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+        : event.key === 'ArrowUp' ? (index <= 0 ? items.length - 1 : index - 1)
+        : (index + 1) % items.length;
+      items[next].focus();
+    };
+    document.addEventListener('mousedown', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    document.addEventListener('keydown', handleKeyDown, true);
+    menu?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    return () => {
+      document.removeEventListener('mousedown', closeOutside);
+      document.removeEventListener('focusin', closeOutside);
+      document.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [open, ref, setOpen]);
+}
+
 export interface SplitPlayButtonProps {
   /** Callback triggered when playing. Passes selected or current target player mode. */
   onPlay: (mode?: VodPlayerMode) => void;
@@ -38,28 +80,7 @@ export function SplitPlayButton({
   const { t } = useTranslation('player');
 
   // Close dropdown on click outside
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsOpen(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen]);
+  usePlayerMenu(containerRef, isOpen, setIsOpen);
 
   const handleMainClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -306,23 +327,7 @@ export function TrailerSplitButton({
   const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('player');
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen]);
+  usePlayerMenu(containerRef, isOpen, setIsOpen);
 
   const sourceLabels: Record<TrailerSource, string> = {
     source: t('source'),
@@ -490,28 +495,7 @@ export function SetPlayerDropdown({
   const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('player');
 
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsOpen(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen]);
+  usePlayerMenu(containerRef, isOpen, setIsOpen);
 
   const handleOptionSelect = useCallback((mode: VodPlayerMode, e: React.MouseEvent) => {
     e.stopPropagation();

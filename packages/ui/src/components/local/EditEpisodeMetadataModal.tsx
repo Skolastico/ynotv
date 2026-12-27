@@ -1,5 +1,6 @@
 import { useState, memo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from '../common/DialogSurface';
 import { extractEpisodeNumber } from '../../services/local-library/local-library';
 import type { LocalEntry } from '../../services/local-library/types';
 
@@ -45,23 +46,26 @@ export const EditEpisodeMetadataModal = memo(function EditEpisodeMetadataModal({
     });
   };
 
+  const dialogTitle = t('editEpisodeMetadataTitle', 'Edit episode metadata');
+
   return (
-    <div className="local-modal-overlay" onClick={onClose}>
-      <div
+    <div className="local-modal-overlay" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <DialogSurface
+        label={dialogTitle}
+        onDismiss={onClose}
         className="local-modal-content"
         style={{ maxWidth: '460px' }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="local-modal-header">
           <div>
             <h3 className="local-modal-title">
-              {t('editEpisodeMetadataTitle', 'Edit episode metadata')}
+              {dialogTitle}
             </h3>
             <p className="local-modal-subtitle" title={entry.filename}>
               {entry.filename}
             </p>
           </div>
-          <button type="button" className="local-modal-close" onClick={onClose}>
+          <button type="button" className="local-modal-close" onClick={onClose} aria-label={t('common:close', 'Close')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -78,6 +82,7 @@ export const EditEpisodeMetadataModal = memo(function EditEpisodeMetadataModal({
                 min={0}
                 value={season}
                 onChange={(e) => setSeason(e.target.value)}
+                aria-label={t('editEpisodeSeasonPlaceholder', 'Auto')}
                 placeholder={t('editEpisodeSeasonPlaceholder', 'Auto')}
               />
             </label>
@@ -112,7 +117,7 @@ export const EditEpisodeMetadataModal = memo(function EditEpisodeMetadataModal({
             {t('common:save', 'Save')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 });

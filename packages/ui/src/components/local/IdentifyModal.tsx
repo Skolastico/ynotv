@@ -1,5 +1,6 @@
 import { useState, useEffect, memo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DialogSurface } from '../common/DialogSurface';
 import type { IdentifyResolution, LocalEntry } from '../../services/local-library/types';
 import { useActiveTmdbToken } from '../../hooks/useTmdbLists';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -172,21 +173,24 @@ export const IdentifyModal = memo(function IdentifyModal({
     onClose();
   };
 
+  const dialogTitle = target.length > 1
+    ? t('identifyBatchTitle', 'Identify {{count}} files', { count: target.length })
+    : t('identifyTitle', 'What is this title?');
+
   return (
     // No overlay-click-to-close: dismissing mid-queue would discard the
     // remaining review items, and users often mis-click around the modal.
     <div className="local-modal-overlay">
-      <div
+      <DialogSurface
+        label={dialogTitle}
+        onDismiss={onClose}
         className="local-modal-content"
         style={{ maxWidth: '620px' }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="local-modal-header">
           <div>
             <h3 className="local-modal-title">
-              {target.length > 1
-                ? t('identifyBatchTitle', 'Identify {{count}} files', { count: target.length })
-                : t('identifyTitle', 'What is this title?')}
+              {dialogTitle}
             </h3>
             <p className="local-modal-subtitle">
               {target.length > 1
@@ -194,7 +198,7 @@ export const IdentifyModal = memo(function IdentifyModal({
                 : head.filename}
             </p>
           </div>
-          <button type="button" className="local-modal-close" onClick={onClose}>
+          <button type="button" className="local-modal-close" onClick={onClose} aria-label={t('common:close', 'Close')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -204,10 +208,11 @@ export const IdentifyModal = memo(function IdentifyModal({
 
         <div className="local-modal-body">
           {/* Type Toggle: Movie / Series */}
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
             <button
               type="button"
               className={`local-btn ${kind === 'movie' ? 'local-btn--primary' : 'local-btn--secondary'}`}
+              aria-pressed={kind === 'movie'}
               onClick={() => setKind('movie')}
             >
               {t('movie', 'Movie')}
@@ -215,6 +220,7 @@ export const IdentifyModal = memo(function IdentifyModal({
             <button
               type="button"
               className={`local-btn ${kind === 'tv' ? 'local-btn--primary' : 'local-btn--secondary'}`}
+              aria-pressed={kind === 'tv'}
               onClick={() => setKind('tv')}
             >
               {t('series', 'Series')}
@@ -228,6 +234,7 @@ export const IdentifyModal = memo(function IdentifyModal({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              aria-label={t('searchTmdb', 'Search TMDB...')}
               placeholder={t('searchTmdb', 'Search TMDB...')}
               className="local-toolbar__search-input"
               style={{ height: '42px', borderRadius: '12px', paddingLeft: '38px' }}
@@ -242,25 +249,27 @@ export const IdentifyModal = memo(function IdentifyModal({
 
           {/* Candidates List */}
           {!tmdbToken ? (
-            <p style={{ color: '#ef4444', fontSize: '13px', background: 'rgba(239,68,68,0.1)', padding: '12px', borderRadius: '10px' }}>
+            <p style={{ color: 'var(--status-danger-text)', fontSize: '13px', background: 'rgba(239,68,68,0.1)', padding: '12px', borderRadius: '10px' }}>
               {t('addTmdbKeyPrompt', 'Add a TMDB API Key in Settings to search and identify titles.')}
             </p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '45vh', overflowY: 'auto' }}>
               {loading && results.length === 0 && (
-                <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>
+                <p style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '24px' }}>
                   {t('searching', 'Searching...')}
                 </p>
               )}
 
               {!loading && results.length === 0 && query.trim() && (
-                <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>
+                <p style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '24px' }}>
                   {t('noMatchesFound', 'No matches found. Try another search query.')}
                 </p>
               )}
 
               {results.map((c) => (
-                <div
+                <button
+                  type="button"
+                  disabled={picking != null}
                   key={c.tmdbId}
                   onClick={() => handlePick(c)}
                   style={{
@@ -271,6 +280,7 @@ export const IdentifyModal = memo(function IdentifyModal({
                     borderRadius: '12px',
                     background: 'var(--surface-color, rgba(40,40,40,0.5))',
                     border: '1px solid var(--surface-border, rgba(255,255,255,0.08))',
+                    textAlign: 'left',
                     cursor: picking != null ? 'wait' : 'pointer',
                     transition: 'background 0.15s ease',
                   }}
@@ -296,7 +306,7 @@ export const IdentifyModal = memo(function IdentifyModal({
                         {c.title}
                       </span>
                       {c.year && (
-                        <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                        <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                           ({c.year})
                         </span>
                       )}
@@ -312,7 +322,7 @@ export const IdentifyModal = memo(function IdentifyModal({
                       </p>
                     )}
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -324,7 +334,7 @@ export const IdentifyModal = memo(function IdentifyModal({
           <button
             type="button"
             className="local-btn local-btn--secondary"
-            style={{ color: '#ef4444' }}
+            style={{ color: 'var(--status-danger-text)' }}
             onClick={() => onRemove(target.map((e) => e.id))}
             disabled={picking != null}
             title={t('reviewRemoveRow', 'Remove this item from the library')}
@@ -345,11 +355,11 @@ export const IdentifyModal = memo(function IdentifyModal({
             {t('skip', 'Skip')}
           </button>
           <span style={{ flex: 1 }} />
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+          <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
             {t('identifyFooterHint', 'Skip keeps the item but stops matching it')}
           </span>
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 });

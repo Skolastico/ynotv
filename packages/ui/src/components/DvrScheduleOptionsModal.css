@@ -30,11 +30,13 @@
   border-radius: 16px;
   width: 100%;
   max-width: 480px;
+  max-height: 100%;
+  overflow-wrap: anywhere;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6), 0 0 1px 1px rgba(255, 255, 255, 0.05);
   display: flex;
   flex-direction: column;
   animation: dvrScaleIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  overflow: hidden;
+  overflow: auto;
 }
 
 /* Header */
@@ -112,6 +114,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-height: 68px;
   max-height: calc(85vh - 130px);
   overflow-y: auto;
 }
@@ -324,6 +327,7 @@
 
 .dvr-options-padding-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
@@ -463,6 +467,7 @@
 /* Footer */
 .dvr-options-modal-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
@@ -525,4 +530,15 @@
     transform: scale(1) translateY(0);
     opacity: 1;
   }
+}
+
+@media (max-height: 520px) {
+  .dvr-options-modal-header, .dvr-options-modal-footer { padding: 10px 14px; }
+  .dvr-options-modal-body { padding: 10px 14px; max-height: none; }
+}
+
+[data-theme="light"] .dvr-options-duration-tag,
+[data-theme="light"] .dvr-options-badge-channel,
+[data-theme="light"] .dvr-options-preset-btn.active {
+  color: #004e9c;
 }

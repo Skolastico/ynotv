@@ -1,0 +1,20 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="66dp" android:gravity="center_vertical"
+    android:baselineAligned="false" android:paddingStart="15dp" android:paddingEnd="14dp">
+    <LinearLayout style="@style/Column" android:layout_width="74dp" android:gravity="center_vertical">
+        <TextView android:id="@+id/event_time" style="@style/Label" android:fontFamily="sans-serif-medium"
+            android:textSize="17sp"/>
+        <TextView android:id="@+id/event_state" style="@style/Label.Caption" android:textSize="13sp"
+            android:layout_marginTop="2dp"/>
+    </LinearLayout>
+    <LinearLayout style="@style/Column" android:layout_width="0dp" android:layout_weight="1"
+        android:gravity="center_vertical">
+        <TextView android:id="@+id/event_title" style="@style/Label" android:textSize="17sp"
+            android:fontFamily="sans-serif-medium"/>
+        <TextView android:id="@+id/event_info" style="@style/Label.Caption" android:layout_marginTop="3dp"/>
+    </LinearLayout>
+    <TextView android:id="@+id/event_score" style="@style/Label" android:textSize="18sp"
+        android:textStyle="bold" android:layout_marginStart="10dp"/>
+    <TextView style="@style/Label.Caption" android:text="@string/forward" android:textSize="24sp"
+        android:layout_marginStart="15dp" android:importantForAccessibility="no"/>
+</LinearLayout>

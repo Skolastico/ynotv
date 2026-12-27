@@ -1,5 +1,6 @@
 import { useMemo, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from '../common/DialogSurface';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { matchesSearch } from '../../utils/searchNormalization';
 import type { SourceWithCategories } from '../../hooks/useChannels';
@@ -149,6 +150,7 @@ export function DefaultCategoryModal({
         key={id}
         type="button"
         className={`default-cat-row ${selected ? 'selected' : ''}`}
+        aria-pressed={selected}
         onClick={() => {
           onSelect(id);
           onClose();
@@ -162,8 +164,8 @@ export function DefaultCategoryModal({
   };
 
   const modal = (
-    <div className="default-cat-overlay" onClick={onClose}>
-      <div className="default-cat-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="default-cat-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <DialogSurface className="default-cat-modal" label={t('settings:livetv.channels.defaultCategory')} onDismiss={onClose}>
         <div className="default-cat-header">
           <h3>{t('settings:livetv.channels.defaultCategory')}</h3>
           <button className="default-cat-close" onClick={onClose} aria-label={t('common:close')}>
@@ -177,7 +179,8 @@ export function DefaultCategoryModal({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('settings:livetv.channels.searchCategories')}
-            autoFocus
+            aria-label={t('settings:livetv.channels.searchCategories')}
+            data-dialog-initial-focus
           />
         </div>
 
@@ -187,6 +190,7 @@ export function DefaultCategoryModal({
               key={s.id}
               type="button"
               className={`default-cat-row ${current === s.id ? 'selected' : ''}`}
+              aria-pressed={current === s.id}
               onClick={() => {
                 onSelect(s.id);
                 onClose();
@@ -218,6 +222,7 @@ export function DefaultCategoryModal({
                 <button
                   type="button"
                   className={`default-cat-source-header ${isExpanded ? 'expanded' : ''}`}
+                  aria-expanded={isExpanded}
                   onClick={() => toggleSource(src.sourceId)}
                 >
                   <span className="default-cat-source-chevron">{isExpanded ? '▾' : '▸'}</span>
@@ -239,7 +244,7 @@ export function DefaultCategoryModal({
             <div className="default-cat-empty">{t('settings:livetv.channels.noCategoriesFound')}</div>
           )}
         </div>
-      </div>
+      </DialogSurface>
     </div>
   );
 

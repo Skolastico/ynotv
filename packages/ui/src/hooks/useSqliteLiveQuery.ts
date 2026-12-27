@@ -1,134 +1,97 @@
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { dbEvents } from '../db/sqlite-adapter';
 
-interface CacheEntry<T> {
-    result: T;
-    timestamp: number;
-    depsKey: string;
+interface CacheEntry {
+    result: unknown;
+    expires: number;
+    revision: number;
 }
 
-// Global cache for live query results
-const queryCache = new Map<string, CacheEntry<any>>();
+// A category can hold thousands of rows. Don't retain every previously opened
+// category (including expired entries) for the lifetime of the process.
+const queryCache = new Map<string, CacheEntry>();
+const MAX_CACHE_ENTRIES = 12;
 
-// Mimics useLiveQuery from dexie-react-hooks with optional staleTime and table filtering
+function cacheResult(key: string, entry: CacheEntry) {
+    const now = Date.now();
+    for (const [id, cached] of queryCache) {
+        if (cached.expires <= now) queryCache.delete(id);
+    }
+    queryCache.delete(key);
+    if (queryCache.size >= MAX_CACHE_ENTRIES) {
+        const oldest = queryCache.keys().next().value;
+        if (oldest !== undefined) queryCache.delete(oldest);
+    }
+    queryCache.set(key, entry);
+}
+
+// The signal lets multi-batch queries stop between SQLite calls when the user
+// scrolls or changes views. A completed obsolete request can never win a race.
 export function useLiveQuery<T>(
-    querier: () => Promise<T> | T, 
-    deps: any[] = [], 
+    querier: (signal: AbortSignal) => Promise<T> | T,
+    deps: any[] = [],
     defaultResult?: T,
-    staleTime: number = 0, // Time in milliseconds to consider data fresh (0 = no caching)
-    tableName?: string | string[] // Optional: only listen to changes on this table (or these tables)
+    staleTime = 0,
+    tableName?: string | string[]
 ): T | undefined {
     const [result, setResult] = useState<T | undefined>(defaultResult);
-    const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const pendingUpdateRef = useRef(false);
     const hasRunInitialQuery = useRef(false);
 
-    // Generate cache key from querier function and deps
-    const getCacheKey = useCallback(() => {
-        const depsKey = JSON.stringify(deps);
-        return `${querier.toString().slice(0, 100)}_${depsKey}`;
-    }, [deps, querier]);
-
     useEffect(() => {
-        let isMounted = true;
-        const cacheKey = getCacheKey();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let active: AbortController | undefined;
+        // Most queries don't cache. In particular don't serialize the entire
+        // list of EPG ids (or the function body) just to discard the key.
+        const cacheKey = staleTime > 0
+            ? `${querier.toString()}_${JSON.stringify([tableName, deps])}`
+            : undefined;
 
         const runQuery = async () => {
+            active?.abort();
+            active = new AbortController();
+            const { signal } = active;
+            const revision = dbEvents.getRevision(tableName);
             try {
-                const res = querier();
-                let val: T;
-                if (res instanceof Promise) {
-                    val = await res;
-                } else {
-                    val = res;
-                }
-                
-                if (isMounted) {
-                    setResult(val);
-                    
-                    // Update cache
-                    if (staleTime > 0) {
-                        queryCache.set(cacheKey, {
-                            result: val,
-                            timestamp: Date.now(),
-                            depsKey: JSON.stringify(deps)
-                        });
-                    }
+                const value = await querier(signal);
+                if (signal.aborted) return;
+                setResult(value);
+                if (cacheKey && revision === dbEvents.getRevision(tableName)) {
+                    cacheResult(cacheKey, { result: value, expires: Date.now() + staleTime, revision });
                 }
             } catch (err) {
-                console.error('useLiveQuery error:', err);
-                // Don't update result on error, keep previous value
+                if (!signal.aborted) console.error('useLiveQuery error:', err);
             }
         };
 
-        // Always run on first mount or when deps change
-        if (!hasRunInitialQuery.current) {
-            hasRunInitialQuery.current = true;
-            
-            // Check cache first if staleTime is set
-            if (staleTime > 0) {
-                const cached = queryCache.get(cacheKey);
-                if (cached && (Date.now() - cached.timestamp) < staleTime) {
-                    // Use cached result immediately
-                    setResult(cached.result);
-                    // Don't run query - cache is fresh
-                    return () => {
-                        isMounted = false;
-                        if (debounceTimerRef.current) {
-                            clearTimeout(debounceTimerRef.current);
-                        }
-                    };
-                }
-            }
-            
-            runQuery();
+        // Preserve the mount-only cache policy. Cache hits must still subscribe
+        // to DB events, including the first sync after a view is re-opened.
+        const cached = !hasRunInitialQuery.current && cacheKey ? queryCache.get(cacheKey) : undefined;
+        hasRunInitialQuery.current = true;
+        if (cached && cached.expires > Date.now() && cached.revision === dbEvents.getRevision(tableName)) {
+            setResult(cached.result as T);
         } else {
-            // Deps changed - always re-run
-            runQuery();
+            void runQuery();
         }
 
-        // Debounced update function for DB changes
         const debouncedUpdate = () => {
-            pendingUpdateRef.current = true;
-
-            if (debounceTimerRef.current) {
-                clearTimeout(debounceTimerRef.current);
-            }
-
-            debounceTimerRef.current = setTimeout(() => {
-                if (pendingUpdateRef.current && isMounted) {
-                    pendingUpdateRef.current = false;
-                    // Always run query on DB events - staleTime only applies to init/deps changes
-                    // Database changes should always refresh the UI
-                    runQuery();
-                }
-            }, 50); // 50ms debounce - batch rapid DB events
+            clearTimeout(timer);
+            timer = setTimeout(runQuery, 50);
         };
-
-        // Subscribe to DB events - only for our table(s) if specified
         const unsubscribers = tableName
-            ? (Array.isArray(tableName) ? tableName : [tableName]).map((name) =>
-                dbEvents.subscribe(name, () => {
-                    debouncedUpdate();
-                })
-            )
-            : [dbEvents.subscribe(() => {
-                debouncedUpdate();
-            })];
+            ? (Array.isArray(tableName) ? tableName : [tableName]).map(name =>
+                dbEvents.subscribe(name, debouncedUpdate))
+            : [dbEvents.subscribe(debouncedUpdate)];
 
         return () => {
-            isMounted = false;
-            if (debounceTimerRef.current) {
-                clearTimeout(debounceTimerRef.current);
-            }
-            unsubscribers.forEach((unsubscribe) => unsubscribe());
+            active?.abort();
+            clearTimeout(timer);
+            unsubscribers.forEach(unsubscribe => unsubscribe());
         };
     }, deps);
 
     return result;
 }
 
-// Clear the cache (useful when switching users, clearing data, etc.)
 export function clearLiveQueryCache(): void {
     queryCache.clear();
 }

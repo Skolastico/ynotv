@@ -1504,6 +1504,7 @@
       "disclaimer": "ڈس کلیمر: ynoTV ایک آزاد اوپن سورس ڈیسک ٹاپ کلائنٹ ہے اور نیوویو سے منسلک یا اس کی توثیق شدہ نہیں ہے۔ آپ کے لاگ ان کریڈینشل صرف نیوویو کے سرورز سے براہ راست منسلک ہونے کے لیے استعمال ہوتے ہیں — ynoTV انہیں کبھی محفوظ یا منتقل نہیں کرتا۔",
       "syncedAt": "سنک شدہ: {{time}}",
       "profileNamePlaceholder": "پروفائل کا نام",
+      "profileColor": "پروفائل کا رنگ",
       "deleteProfileConfirm": "کیا آپ واقعی پروفائل \"{{name}}\" حذف کرنا چاہتے ہیں؟ اس سے اس پروفائل کا تمام سنک شدہ ڈیٹا حذف ہو جائے گا۔",
       "deleteProfileTooltip": "پروفائل ڈیٹا حذف کریں",
       "tmdbTokenPlaceholder": "eyJhbGciOiJIUzI1Ni...",
@@ -2921,6 +2922,21 @@
     "matches": "میچز",
     "searchEpgForTeam": "{{home}} بمقابلہ {{away}} کے لیے ای پی جی تلاش کریں",
     "searchEpgForQuery": "{{query}} کے لیے ای پی جی تلاش کریں",
+    "alerts": {
+      "follow": "میچ فالو کریں",
+      "unfollow": "فالو کرنا چھوڑیں",
+      "following": "فالو کیے گئے میچ",
+      "started": "میچ شروع",
+      "goal": "گول",
+      "points": "اسکور تبدیل",
+      "correction": "اسکور کی تصحیح",
+      "period": "مرحلہ {{period}}",
+      "break": "وقفہ",
+      "resumed": "کھیل دوبارہ شروع",
+      "finished": "حتمی اسکور",
+      "postponed": "ملتوی",
+      "cancelled": "منسوخ"
+    },
     "gameCardAria": "{{away}} بمقابلہ {{home}}، {{status}}",
     "statusScheduled": "طے شدہ",
     "league": "لیگ",
@@ -3914,6 +3930,7 @@
     "logoLockedHint": "لوگو مقفل ہے — EPG میچ، سورس، یا خودکار میچ تبدیل کرنے پر یہ لوگو برقرار رہے گا۔"
   },
   "live": {
+    "groupPickerDescription": "اپنے دوسرے ویجٹس کے ساتھ کسی گروپ کے چینلز اور موجودہ پروگرام دکھانے کے لیے وہ گروپ منتخب کریں۔",
     "active": "فعال",
     "clickPlusToSelect": "چینل منتخب کرنے کے لیے + پر کلک کریں",
     "current": "موجودہ",

@@ -212,16 +212,16 @@ export const LocalMovieCard = memo(function LocalMovieCard({
           <>
             {/* Play Button Hover Overlay */}
             <div className="local-card__hover-overlay">
-              <div
+              <button
+                type="button"
                 className="local-card__play-btn"
                 onClick={handlePlayClick}
-                role="button"
                 title={t('play', 'Play')}
               >
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                   <polygon points="5 3 19 12 5 21 5 3" />
                 </svg>
-              </div>
+              </button>
             </div>
 
             {/* Quick Action Buttons */}
@@ -296,6 +296,7 @@ export const LocalMovieCard = memo(function LocalMovieCard({
               <button
                 type="button"
                 className={`local-card__action-btn ${confirmDelete ? 'danger' : ''}`}
+                onBlur={() => setConfirmDelete(false)}
                 onClick={handleDelete}
                 title={confirmDelete ? t('confirmRemove', 'Click again to remove') : t('common:remove', 'Remove')}
               >
@@ -316,14 +317,15 @@ export const LocalMovieCard = memo(function LocalMovieCard({
         )}
       </div>
 
-      <div className="local-card__info" onClick={handleCardClick} style={{ cursor: 'pointer' }}>
-        <h4 className="local-card__title" title={entry.title}>
+      <button type="button" className="local-card__info" onClick={handleCardClick}
+        aria-pressed={selectMode ? isSelected : undefined}>
+        <span className="local-card__title" title={entry.title}>
           {entry.title}
-        </h4>
-        <p className="local-card__subtitle">
+        </span>
+        <span className="local-card__subtitle">
           {entry.year || entry.resolution || 'Local'}
-        </p>
-      </div>
+        </span>
+      </button>
     </div>
   );
 });

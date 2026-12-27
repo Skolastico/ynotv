@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from '../common/DialogSurface';
 import { useLiveQuery } from '../../hooks/useSqliteLiveQuery';
 import { db, type StoredCategory, updateCategoriesBatch, type CategoryFolder } from '../../db';
 import { useCategorySortOrder } from '../../stores/uiStore';
@@ -421,10 +422,13 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
 
             // Add native categories
             for (const cat of dbCategories) {
-                const resolved = resolveName(cat.category_id, cat.category_name, cat.alias || null);
+                // Some providers supply numeric IDs. DnD and the channel
+                // manager use string keys for both native and linked rows.
+                const id = String(cat.category_id);
+                const resolved = resolveName(id, cat.category_name, cat.alias || null);
                 list.push({
                     type: 'native',
-                    id: cat.category_id,
+                    id,
                     name: resolved.name,
                     sourceName: cat.category_name,
                     aliasName: resolved.aliasName,
@@ -932,10 +936,11 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
 
     const modalContent = (
         <div className="category-manager-overlay">
-            <div className="category-manager-modal" onClick={e => e.stopPropagation()}>
+            <DialogSurface className="category-manager-modal" onDismiss={onClose}
+                label={i18n.t('settings:categoryManager.manageTitle', { name: sourceName })}>
                 <div className="category-manager-header">
                     <h2>{i18n.t('settings:categoryManager.manageTitle', { name: sourceName })}</h2>
-                    <button className="close-btn" onClick={onClose}>✕</button>
+                    <button className="close-btn" aria-label={i18n.t('common:close')} onClick={onClose}>✕</button>
                 </div>
 
                 <div className="category-manager-stats" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1039,6 +1044,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                     <div className="divider-vertical"></div>
                     <button
                         onClick={() => setHideUnselected(!hideUnselected)}
+                        aria-pressed={hideUnselected}
                         className={hideUnselected ? 'active-toggle' : ''}
                     >
                         {hideUnselected ? '👁 ' + i18n.t('common:showAll') : '👁‍🗨 ' + i18n.t('settings:categoryManager.hideUnselected')}
@@ -1076,6 +1082,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                 <div className="category-search">
                     <input
                         type="text"
+                        aria-label={i18n.t('settings:categoryManager.searchPlaceholder')}
                         placeholder={i18n.t('settings:categoryManager.searchPlaceholder')}
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
@@ -1386,6 +1393,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                         {i18n.t('common:saveChanges')}
                     </button>
                 </div>
+            </DialogSurface>
 
                 {managingCategory && (
                     <ChannelManager
@@ -1403,18 +1411,19 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                     const activeMoveCount = activeMoveIds.length;
 
                     return (
-                        <div className="cm-folder-modal-overlay" onClick={() => setIsFolderModalOpen(false)}>
-                            <div className="cm-folder-modal" onClick={e => e.stopPropagation()}>
+                        <div className="cm-folder-modal-overlay" onClick={e => { if (e.target === e.currentTarget) setIsFolderModalOpen(false); }}>
+                            <DialogSurface className="cm-folder-modal"
+                                onDismiss={() => setIsFolderModalOpen(false)} label={activeMoveCount > 0 ? i18n.t('settings:categoryManager.moveCategoriesToFolder', { count: activeMoveCount }) : i18n.t('settings:categoryManager.foldersInSource', { name: sourceName })}>
                                 <div className="cm-folder-modal-header">
                                     <h3>
                                         <FolderIcon size={18} />
                                         <span>{activeMoveCount > 0 ? i18n.t('settings:categoryManager.moveCategoriesToFolder', { count: activeMoveCount }) : i18n.t('settings:categoryManager.foldersInSource', { name: sourceName })}</span>
                                     </h3>
-                                    <button className="close-btn" onClick={() => setIsFolderModalOpen(false)}>✕</button>
+                                    <button className="close-btn" aria-label={i18n.t('common:close')} onClick={() => setIsFolderModalOpen(false)}>✕</button>
                                 </div>
 
                                 <div className="cm-folder-modal-body">
-                                    <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'rgba(255,255,255,0.6)', marginBottom: '4px' }}>
+                                    <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>
                                         {activeMoveCount > 0 ? i18n.t('settings:categoryManager.selectDestFolder') : i18n.t('settings:categoryManager.currentSourceFolders')}
                                     </div>
 
@@ -1452,14 +1461,14 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                                         <FolderIcon size={16} />
                                                         <span style={{ fontWeight: 600 }}>{f.name}</span>
                                                     </div>
-                                                    <span style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.5)' }}>
+                                                    <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                                                         {i18n.t('settings:categoryManager.categoryCount', { count })}
                                                     </span>
                                                 </button>
                                             );
                                         })
                                     ) : (
-                                        <div style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.4)', fontStyle: 'italic', padding: '6px 0' }}>
+                                        <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontStyle: 'italic', padding: '6px 0' }}>
                                             {i18n.t('settings:categoryManager.noFoldersYet')}
                                         </div>
                                     )}
@@ -1473,6 +1482,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                             <input
                                                 type="text"
                                                 className="cm-folder-create-input"
+                                                aria-label={i18n.t('settings:categoryManager.folderNamePlaceholder')}
                                                 placeholder={i18n.t('settings:categoryManager.folderNamePlaceholder')}
                                                 value={newFolderName}
                                                 onChange={e => setNewFolderName(e.target.value)}
@@ -1486,7 +1496,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                                         setIsFolderModalOpen(false);
                                                     }
                                                 }}
-                                                autoFocus
+                                                data-dialog-initial-focus
                                             />
                                             <button
                                                 className="save-btn"
@@ -1511,7 +1521,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                 <div className="category-manager-footer" style={{ padding: '12px 20px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
                                     <button className="cancel-btn" onClick={() => setIsFolderModalOpen(false)}>{i18n.t('common:close')}</button>
                                 </div>
-                            </div>
+                            </DialogSurface>
                         </div>
                     );
                 })()}
@@ -1544,14 +1554,15 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                     };
 
                     return (
-                        <div className="cm-folder-modal-overlay" onClick={handleCancel}>
-                            <div className="cm-folder-modal" style={{ maxWidth: '420px' }} onClick={e => e.stopPropagation()}>
+                        <div className="cm-folder-modal-overlay" onClick={e => { if (e.target === e.currentTarget) handleCancel(); }}>
+                            <DialogSurface className="cm-folder-modal" style={{ maxWidth: '420px' }}
+                                onDismiss={handleCancel} label={i18n.t('settings:categoryManager.createNewFolder')}>
                                 <div className="cm-folder-modal-header">
                                     <h3>
                                         <FolderIcon size={18} />
                                         <span>{i18n.t('settings:categoryManager.createNewFolder')}</span>
                                     </h3>
-                                    <button className="close-btn" onClick={handleCancel}>✕</button>
+                                    <button className="close-btn" aria-label={i18n.t('common:close')} onClick={handleCancel}>✕</button>
                                 </div>
 
                                 <div className="cm-folder-modal-body" style={{ gap: '16px' }}>
@@ -1563,6 +1574,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                         type="text"
                                         className="cm-folder-create-input"
                                         style={{ width: '100%', boxSizing: 'border-box', fontSize: '0.9rem', padding: '10px 14px' }}
+                                        aria-label={i18n.t('settings:categoryManager.folderNamePlaceholder')}
                                         placeholder={i18n.t('settings:categoryManager.folderNamePlaceholder')}
                                         value={createOnlyFolderName}
                                         onChange={e => setCreateOnlyFolderName(e.target.value)}
@@ -1571,7 +1583,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                                 await handleCreate();
                                             }
                                         }}
-                                        autoFocus
+                                        data-dialog-initial-focus
                                     />
                                 </div>
 
@@ -1586,7 +1598,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                         {i18n.t('settings:categoryManager.createFolder')}
                                     </button>
                                 </div>
-                            </div>
+                            </DialogSurface>
                         </div>
                     );
                 })()}
@@ -1641,18 +1653,19 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                     };
 
                     return (
-                        <div className="cm-folder-modal-overlay" onClick={handleCloseBulkModal}>
-                            <div className="cm-folder-modal cm-bulk-modal" style={{ maxWidth: '840px' }} onClick={e => e.stopPropagation()}>
+                        <div className="cm-folder-modal-overlay" onClick={e => { if (e.target === e.currentTarget) handleCloseBulkModal(); }}>
+                            <DialogSurface className="cm-folder-modal cm-bulk-modal" style={{ maxWidth: '840px' }}
+                                onDismiss={handleCloseBulkModal} label={i18n.t('settings:categoryManager.bulkEditPre') + bulkFolderTarget.name}>
                                 <div className="cm-folder-modal-header">
                                     <h3>
                                         <FolderIcon size={18} />
                                         <span>{i18n.t('settings:categoryManager.bulkEditPre')}<strong>{bulkFolderTarget.name}</strong></span>
                                     </h3>
-                                    <button className="close-btn" onClick={handleCloseBulkModal}>✕</button>
+                                    <button className="close-btn" aria-label={i18n.t('common:close')} onClick={handleCloseBulkModal}>✕</button>
                                 </div>
 
                                 <div className="cm-folder-modal-body">
-                                    <div className="cm-bulk-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', height: '55vh' }}>
+                                    <div className="cm-bulk-grid">
                                         
                                         {/* Left Column: Categories currently in this folder */}
                                         <div className="cm-bulk-col" style={{ display: 'flex', flexDirection: 'column', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', padding: '12px', overflow: 'hidden' }}>
@@ -1678,6 +1691,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                                 type="text"
                                                 className="cm-folder-create-input"
                                                 style={{ marginBottom: '8px', padding: '6px 10px', fontSize: '0.8rem' }}
+                                                aria-label={i18n.t('settings:categoryManager.filterInFolder')}
                                                 placeholder={i18n.t('settings:categoryManager.filterInFolder')}
                                                 value={bulkLeftSearch}
                                                 onChange={e => setBulkLeftSearch(e.target.value)}
@@ -1704,7 +1718,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                                         </SortableContext>
                                                     </DndContext>
                                                 ) : (
-                                                    <div style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.4)', fontStyle: 'italic', padding: '12px 0', textAlign: 'center' }}>
+                                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontStyle: 'italic', padding: '12px 0', textAlign: 'center' }}>
                                                         {i18n.t('settings:categoryManager.noCategoriesInFolder')}
                                                     </div>
                                                 )}
@@ -1735,6 +1749,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                                 type="text"
                                                 className="cm-folder-create-input"
                                                 style={{ marginBottom: '8px', padding: '6px 10px', fontSize: '0.8rem' }}
+                                                aria-label={i18n.t('settings:categoryManager.filterAvailableRoot')}
                                                 placeholder={i18n.t('settings:categoryManager.filterAvailableRoot')}
                                                 value={bulkRightSearch}
                                                 onChange={e => setBulkRightSearch(e.target.value)}
@@ -1756,7 +1771,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                                         </div>
                                                     ))
                                                 ) : (
-                                                    <div style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.4)', fontStyle: 'italic', padding: '12px 0', textAlign: 'center' }}>
+                                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontStyle: 'italic', padding: '12px 0', textAlign: 'center' }}>
                                                         {i18n.t('settings:categoryManager.noAvailableRoot')}
                                                     </div>
                                                 )}
@@ -1769,21 +1784,22 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                 <div className="category-manager-footer" style={{ padding: '12px 20px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'flex-end' }}>
                                     <button className="save-btn" style={{ padding: '6px 20px' }} onClick={handleCloseBulkModal}>{i18n.t('common:done')}</button>
                                 </div>
-                            </div>
+                            </DialogSurface>
                         </div>
                     );
                 })()}
 
                 {/* Custom Rename Folder Modal */}
                 {renamingFolder && (
-                    <div className="cm-folder-modal-overlay" onClick={() => setRenamingFolder(null)}>
-                        <div className="cm-folder-modal" style={{ maxWidth: '420px' }} onClick={e => e.stopPropagation()}>
+                    <div className="cm-folder-modal-overlay" onClick={e => { if (e.target === e.currentTarget) setRenamingFolder(null); }}>
+                        <DialogSurface className="cm-folder-modal" style={{ maxWidth: '420px' }}
+                            onDismiss={() => setRenamingFolder(null)} label={i18n.t('settings:categoryManager.renameFolderTitle')}>
                             <div className="cm-folder-modal-header">
                                 <h3>
                                     <PencilIcon size={18} />
                                     <span>{i18n.t('settings:categoryManager.renameFolderTitle')}</span>
                                 </h3>
-                                <button className="close-btn" onClick={() => setRenamingFolder(null)}>✕</button>
+                                <button className="close-btn" aria-label={i18n.t('common:close')} onClick={() => setRenamingFolder(null)}>✕</button>
                             </div>
 
                             <div className="cm-folder-modal-body" style={{ gap: '16px' }}>
@@ -1795,6 +1811,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                     type="text"
                                     className="cm-folder-create-input"
                                     style={{ width: '100%', boxSizing: 'border-box', fontSize: '0.9rem', padding: '10px 14px' }}
+                                    aria-label={i18n.t('settings:categoryManager.renameFolderTitle')}
                                     value={renameInput}
                                     onChange={e => setRenameInput(e.target.value)}
                                     onKeyDown={async e => {
@@ -1803,7 +1820,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                             setRenamingFolder(null);
                                         }
                                     }}
-                                    autoFocus
+                                    data-dialog-initial-focus
                                 />
                             </div>
 
@@ -1822,20 +1839,21 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                     {i18n.t('settings:categoryManager.saveName')}
                                 </button>
                             </div>
-                        </div>
+                        </DialogSurface>
                     </div>
                 )}
 
                 {/* Custom Delete Folder Confirmation Modal */}
                 {deletingFolderTarget && (
-                    <div className="cm-folder-modal-overlay" onClick={() => setDeletingFolderTarget(null)}>
-                        <div className="cm-folder-modal" style={{ maxWidth: '440px' }} onClick={e => e.stopPropagation()}>
+                    <div className="cm-folder-modal-overlay" onClick={e => { if (e.target === e.currentTarget) setDeletingFolderTarget(null); }}>
+                        <DialogSurface className="cm-folder-modal" style={{ maxWidth: '440px' }}
+                            onDismiss={() => setDeletingFolderTarget(null)} label={i18n.t('settings:categoryManager.deleteFolderTitle')}>
                             <div className="cm-folder-modal-header">
                                 <h3>
                                     <span style={{ color: '#ff4b4b' }}>⚠️</span>
                                     <span>{i18n.t('settings:categoryManager.deleteFolderTitle')}</span>
                                 </h3>
-                                <button className="close-btn" onClick={() => setDeletingFolderTarget(null)}>✕</button>
+                                <button className="close-btn" aria-label={i18n.t('common:close')} onClick={() => setDeletingFolderTarget(null)}>✕</button>
                             </div>
 
                             <div className="cm-folder-modal-body" style={{ gap: '12px' }}>
@@ -1848,7 +1866,7 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                             </div>
 
                             <div className="category-manager-footer" style={{ padding: '12px 20px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                                <button className="cancel-btn" onClick={() => setDeletingFolderTarget(null)}>{i18n.t('common:cancel')}</button>
+                                <button className="cancel-btn" data-dialog-initial-focus onClick={() => setDeletingFolderTarget(null)}>{i18n.t('common:cancel')}</button>
                                 <button
                                     className="save-btn"
                                     style={{ padding: '6px 18px', background: '#ff4b4b', borderColor: '#ff4b4b', color: '#fff' }}
@@ -1856,15 +1874,13 @@ export function CategoryManager({ sourceId, sourceName, onClose, onChange, initi
                                         await deleteCategoryFolder(deletingFolderTarget.folder_id);
                                         setDeletingFolderTarget(null);
                                     }}
-                                    autoFocus
                                 >
                                     {i18n.t('settings:categoryManager.deleteFolderTitle')}
                                 </button>
                             </div>
-                        </div>
+                        </DialogSurface>
                     </div>
                 )}
-            </div>
         </div>
     );
 

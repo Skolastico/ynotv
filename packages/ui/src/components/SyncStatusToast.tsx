@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   useChannelSyncing,
   useVodSyncing,
@@ -58,10 +57,10 @@ export function SyncStatusToast() {
     ? Math.min(100, Math.max(0, Math.round((syncProgress.done / syncProgress.total) * 100)))
     : null;
 
-  return createPortal(
+  return (
     <div className="sync-toast">
       <span className="sync-toast__spinner" />
-      <span className="sync-toast__body">
+      <span className="sync-toast__body" role="status">
         <span className="sync-toast__message">{message}</span>
         <span className="sync-toast__note">{i18n.t('common:syncPerformanceNote')}</span>
         {pct !== null && (
@@ -79,7 +78,6 @@ export function SyncStatusToast() {
           <line x1="6" y1="6" x2="18" y2="18" />
         </svg>
       </button>
-    </div>,
-    document.body,
+    </div>
   );
 }

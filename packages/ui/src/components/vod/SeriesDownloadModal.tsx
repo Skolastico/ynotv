@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { DialogSurface } from '../common/DialogSurface';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import './SeriesDownloadModal.css';
@@ -36,20 +37,6 @@ export function SeriesDownloadModal({
     }
   }, [isOpen]);
 
-  // Handle escape key
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCancel();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onCancel]);
-
   const handleConfirm = useCallback(() => {
     onConfirm(organizeByFolder);
   }, [onConfirm, organizeByFolder]);
@@ -84,8 +71,8 @@ export function SeriesDownloadModal({
     : t('organizeBySeasonSubAll', { title: seriesTitle });
 
   return createPortal(
-    <div className="series-download-modal-overlay" onClick={onCancel}>
-      <div className="series-download-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+    <div className="series-download-modal-overlay" onClick={e => { if (e.target === e.currentTarget) onCancel(); }}>
+      <DialogSurface className="series-download-modal" label={modalTitle} onDismiss={onCancel}>
         {/* Header */}
         <div className="series-download-modal__header">
           <h3 className="series-download-modal__title">
@@ -119,40 +106,38 @@ export function SeriesDownloadModal({
           </div>
 
           {/* Option 1: Organize by folder */}
-          <div
-            className={`series-download-modal__option-card ${organizeByFolder ? 'active' : ''}`}
-            onClick={() => setOrganizeByFolder(true)}
-          >
-            <div className="series-download-modal__radio-outer">
-              <div className="series-download-modal__radio-inner" />
-            </div>
-            <div className="series-download-modal__option-text">
-              <div className="series-download-modal__option-title">
+          <label className={`series-download-modal__option-card ${organizeByFolder ? 'active' : ''}`}>
+            <input type="radio" name="series-folders" checked={organizeByFolder}
+              onChange={() => setOrganizeByFolder(true)} />
+            <span className="series-download-modal__radio-outer">
+              <span className="series-download-modal__radio-inner" />
+            </span>
+            <span className="series-download-modal__option-text">
+              <span className="series-download-modal__option-title">
                 {t('organizeBySeasonOpt')}
-              </div>
-              <div className="series-download-modal__option-desc">
+              </span>
+              <span className="series-download-modal__option-desc">
                 {organizeSubtitle}
-              </div>
-            </div>
-          </div>
+              </span>
+            </span>
+          </label>
 
           {/* Option 2: Save to root */}
-          <div
-            className={`series-download-modal__option-card ${!organizeByFolder ? 'active' : ''}`}
-            onClick={() => setOrganizeByFolder(false)}
-          >
-            <div className="series-download-modal__radio-outer">
-              <div className="series-download-modal__radio-inner" />
-            </div>
-            <div className="series-download-modal__option-text">
-              <div className="series-download-modal__option-title">
+          <label className={`series-download-modal__option-card ${!organizeByFolder ? 'active' : ''}`}>
+            <input type="radio" name="series-folders" checked={!organizeByFolder}
+              onChange={() => setOrganizeByFolder(false)} />
+            <span className="series-download-modal__radio-outer">
+              <span className="series-download-modal__radio-inner" />
+            </span>
+            <span className="series-download-modal__option-text">
+              <span className="series-download-modal__option-title">
                 {t('saveToRootOpt')}
-              </div>
-              <div className="series-download-modal__option-desc">
+              </span>
+              <span className="series-download-modal__option-desc">
                 {t('saveToRootSub')}
-              </div>
-            </div>
-          </div>
+              </span>
+            </span>
+          </label>
 
           {/* Destination Preview */}
           <div className="series-download-modal__preview">
@@ -177,7 +162,7 @@ export function SeriesDownloadModal({
             {t('startDownload')}
           </button>
         </div>
-      </div>
+      </DialogSurface>
     </div>,
     document.body
   );

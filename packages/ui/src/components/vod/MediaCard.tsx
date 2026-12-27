@@ -127,6 +127,7 @@ export const MediaCard = memo(function MediaCard({ item, type, onClick, onRemove
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      if (e.target !== e.currentTarget) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         onClick?.(item);
@@ -143,8 +144,8 @@ export const MediaCard = memo(function MediaCard({ item, type, onClick, onRemove
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       tabIndex={0}
-      role="button"
-      aria-label={`${effItem.name}${year ? ` (${year})` : ''}`}
+      role="group"
+      aria-label={`${displayTitle}${year ? ` (${year})` : ''}`}
       style={style}
     >
       <div className="media-card__poster" title={displayTitle || undefined}>
@@ -181,16 +182,16 @@ export const MediaCard = memo(function MediaCard({ item, type, onClick, onRemove
 
         {/* Hover overlay */}
         <div className="media-card__overlay">
-          <div
-            className={`media-card__play-icon${onPlayDirect ? ' media-card__play-icon--playable' : ''}`}
-            onClick={onPlayDirect ? handleDirectPlay : undefined}
-            title={onPlayDirect ? i18n.t('vod:play') : undefined}
-            role={onPlayDirect ? 'button' : undefined}
-          >
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M8 5v14l11-7z" />
-            </svg>
-          </div>
+          {onPlayDirect ? (
+            <button type="button" className="media-card__play-icon media-card__play-icon--playable"
+              onClick={handleDirectPlay} title={i18n.t('vod:play')} aria-label={i18n.t('vod:play') + ' · ' + displayTitle}>
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
+            </button>
+          ) : (
+            <span className="media-card__play-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
+            </span>
+          )}
         </div>
         
         {/* Remove button for recently watched */}
@@ -212,6 +213,7 @@ export const MediaCard = memo(function MediaCard({ item, type, onClick, onRemove
           <button
             className={`media-card__fav-btn ${isFavorited ? 'favorited' : ''}`}
             onClick={handleToggleFav}
+            aria-pressed={isFavorited}
             aria-label={isFavorited ? i18n.t('vod:removeFavorite') : i18n.t('vod:addFavorite')}
             title={isFavorited ? i18n.t('vod:removeFavorite') : i18n.t('vod:addFavorite')}
           >

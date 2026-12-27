@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useToolbarDisclosure } from '../hooks/useToolbarDisclosure';
+import { DialogSurface } from './common/DialogSurface';
+import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { translateNativeError } from '../i18n';
@@ -46,20 +48,7 @@ export function CastButton({ castEnabled, onCastCurrentStream, onCastEnabledChan
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showEnableDialog, setShowEnableDialog] = useState(false);
 
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  // Close dropdown on click outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, []);
+  const disclosure = useToolbarDisclosure<HTMLDivElement>(isOpen, setIsOpen);
 
   // Listen to Tauri events for device discovery and connection status
   useEffect(() => {
@@ -136,9 +125,11 @@ export function CastButton({ castEnabled, onCastCurrentStream, onCastEnabledChan
 
   if (!castEnabled) {
     return (
-      <div className="cast-button-container" ref={containerRef}>
+      <div className="cast-button-container" {...disclosure}>
         <button
           className="title-bar-cast-btn disabled"
+          aria-haspopup="dialog"
+          aria-expanded={showEnableDialog}
           onClick={() => setShowEnableDialog(true)}
           title={t('disabledTitle')}
         >
@@ -161,8 +152,11 @@ export function CastButton({ castEnabled, onCastCurrentStream, onCastEnabledChan
         </button>
 
         {showEnableDialog && createPortal(
-          <div className="cast-enable-dialog-overlay" onClick={() => setShowEnableDialog(false)}>
-            <div className="cast-enable-dialog" onClick={(e) => e.stopPropagation()}>
+          <div className="cast-enable-dialog-overlay" onClick={(event) => {
+            if (event.currentTarget === event.target) setShowEnableDialog(false);
+          }}>
+            <DialogSurface className="cast-enable-dialog" label={t('disabledHeading')}
+              onDismiss={() => setShowEnableDialog(false)}>
               <div className="cast-enable-dialog-icon">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M2 5h18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-6" />
@@ -199,7 +193,7 @@ export function CastButton({ castEnabled, onCastCurrentStream, onCastEnabledChan
                   {t('enable')}
                 </button>
               </div>
-            </div>
+            </DialogSurface>
           </div>,
           document.body
         )}
@@ -208,9 +202,10 @@ export function CastButton({ castEnabled, onCastCurrentStream, onCastEnabledChan
   }
 
   return (
-    <div className="cast-button-container" ref={containerRef}>
+    <div className="cast-button-container" {...disclosure}>
       <button
         className={`title-bar-cast-btn ${status.connected ? 'connected' : ''} ${isOpen ? 'active' : ''}`}
+        aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
         title={status.connected ? t('castingTo', { device: status.deviceName }) : t('googleCast')}
       >

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogSurface } from './common/DialogSurface';
 import './EpgEditorModal.css';
 import { db, updateChannelsBatch } from '../db';
 import type { StoredChannel, StoredCategory } from '../db';
@@ -549,6 +550,7 @@ function ProgramRow({
             <div className="full-width">
               <input
                 className="epg-editor-input"
+                aria-label={t('titlePlaceholder')}
                 placeholder={t('titlePlaceholder')}
                 value={title}
                 onChange={e => setTitle(e.target.value)}
@@ -557,6 +559,7 @@ function ProgramRow({
             <div className="full-width">
               <input
                 className="epg-editor-input"
+                aria-label={t('subtitleOptional')}
                 placeholder={t('subtitleOptional')}
                 value={subtitle}
                 onChange={e => setSubtitle(e.target.value)}
@@ -565,6 +568,7 @@ function ProgramRow({
             <div className="full-width">
               <textarea
                 className="epg-editor-textarea"
+                aria-label={t('descriptionOptional')}
                 placeholder={t('descriptionOptional')}
                 value={desc}
                 rows={2}
@@ -576,6 +580,7 @@ function ProgramRow({
               <input
                 type="datetime-local"
                 className="epg-editor-input"
+                aria-label={t('start')}
                 value={start}
                 onChange={e => setStart(e.target.value)}
               />
@@ -585,6 +590,7 @@ function ProgramRow({
               <input
                 type="datetime-local"
                 className="epg-editor-input"
+                aria-label={t('end')}
                 value={end}
                 onChange={e => setEnd(e.target.value)}
               />
@@ -643,6 +649,12 @@ export function EpgEditorModal({
   );
   const [channel, setChannel] = useState<StoredChannel | undefined>(initialChannel);
   const resolvedSourceId = channel?.source_id ?? sourceId;
+
+  // Opening a channel replaces the focused list row with its editing panel.
+  useEffect(() => {
+    const tab = overlayRef.current?.querySelector<HTMLButtonElement>('.epg-editor-tab.active');
+    if (tab && document.activeElement === document.body) tab.focus();
+  }, [activeTab]);
 
   const epgLogoDisplay = useSettingsStore((s) => s.epgLogoDisplay);
   const sourceLogoDisplayOverrides = useSettingsStore((s) => s.sourceLogoDisplayOverrides);
@@ -1189,21 +1201,6 @@ export function EpgEditorModal({
 
     return () => clearTimeout(tid);
   }, [searchQuery, searchScope, searchMode, activeTab, resolvedSourceId]);
-
-  // ── Close on Escape ──
-  useEffect(() => {
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        if (showResetConfirm) {
-          setShowResetConfirm(false);
-          return;
-        }
-        onClose();
-      }
-    }
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [onClose, showResetConfirm]);
 
   /**
    * Edit the channel's own name. A name typed here is meant to *match*, so
@@ -2063,7 +2060,7 @@ export function EpgEditorModal({
 
   return createPortal(
     <div className="epg-editor-overlay" ref={overlayRef}>
-      <div className="epg-editor-modal" onClick={e => e.stopPropagation()}>
+      <DialogSurface className="epg-editor-modal" label={t('editorTitle')} onDismiss={onClose}>
 
         {/* Header */}
         <div className="epg-editor-header">
@@ -2123,6 +2120,7 @@ export function EpgEditorModal({
           {tabs.map(t => (
             <button
               key={t.key}
+              aria-pressed={activeTab === t.key}
               className={`epg-editor-tab${activeTab === t.key ? ' active' : ''}`}
               onClick={() => setActiveTab(t.key)}
             >
@@ -2134,7 +2132,7 @@ export function EpgEditorModal({
         </div>
 
         {/* Body */}
-        <div className="epg-editor-body">
+        <div key={activeTab} className="epg-editor-body">
 
           {/* ═══ CHANNEL TAB ═══ */}
           {activeTab === 'channel' && channel && (
@@ -2167,6 +2165,7 @@ export function EpgEditorModal({
                     <label className="epg-editor-label">{t('tvgIdLabel')}</label>
                     <input
                       className="epg-editor-input"
+                      aria-label={t('tvgIdLabel')}
                       value={tvgId}
                       onChange={e => setTvgId(e.target.value)}
                       placeholder={t('tvgIdPlaceholder')}
@@ -2204,6 +2203,7 @@ export function EpgEditorModal({
                         <div className="epg-editor-match-name-control">
                           <input
                             className="epg-editor-input epg-editor-match-name-input"
+                            aria-label={t('matchNameLabel')}
                             value={matchNameDraft}
                             onChange={e => handleMatchNameChange(e.target.value)}
                             placeholder={t('matchNameCustomPlaceholder', { provider: providerName })}
@@ -2369,6 +2369,7 @@ export function EpgEditorModal({
                         </div>
                         <input
                           className="epg-editor-input"
+                          aria-label={t('logoUrlLabel')}
                           value={logoUrl}
                           onChange={e => {
                             const val = e.target.value;
@@ -2463,6 +2464,7 @@ export function EpgEditorModal({
                       <div className="epg-editor-timeshift-row" style={{ marginLeft: 'auto' }}>
                         <input
                           type="number"
+                          aria-label={t('timeOffsetLabel')}
                           step="0.5"
                           min="-24"
                           max="24"
@@ -2593,24 +2595,24 @@ export function EpgEditorModal({
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                     <div style={{ gridColumn: '1/-1' }}>
-                      <label className="epg-editor-label">{t('titleRequired')}</label>
-                      <input className="epg-editor-input" value={newTitle} onChange={e => setNewTitle(e.target.value)} placeholder={t('programTitlePlaceholder')} />
+                      <label htmlFor="epg-newTitle" className="epg-editor-label">{t('titleRequired')}</label>
+                      <input id="epg-newTitle" className="epg-editor-input" value={newTitle} onChange={e => setNewTitle(e.target.value)} placeholder={t('programTitlePlaceholder')} />
                     </div>
                     <div style={{ gridColumn: '1/-1' }}>
-                      <label className="epg-editor-label">{t('subtitle')}</label>
-                      <input className="epg-editor-input" value={newSubtitle} onChange={e => setNewSubtitle(e.target.value)} placeholder={t('optionalSubtitle')} />
+                      <label htmlFor="epg-newSubtitle" className="epg-editor-label">{t('subtitle')}</label>
+                      <input id="epg-newSubtitle" className="epg-editor-input" value={newSubtitle} onChange={e => setNewSubtitle(e.target.value)} placeholder={t('optionalSubtitle')} />
                     </div>
                     <div style={{ gridColumn: '1/-1' }}>
-                      <label className="epg-editor-label">{t('description')}</label>
-                      <textarea className="epg-editor-textarea" value={newDesc} rows={2} onChange={e => setNewDesc(e.target.value)} placeholder={t('optionalDescription')} />
+                      <label htmlFor="epg-newDesc" className="epg-editor-label">{t('description')}</label>
+                      <textarea id="epg-newDesc" className="epg-editor-textarea" value={newDesc} rows={2} onChange={e => setNewDesc(e.target.value)} placeholder={t('optionalDescription')} />
                     </div>
                     <div>
-                      <label className="epg-editor-label">{t('startRequired')}</label>
-                      <input type="datetime-local" className="epg-editor-input" value={newStart} onChange={e => setNewStart(e.target.value)} />
+                      <label htmlFor="epg-newStart" className="epg-editor-label">{t('startRequired')}</label>
+                      <input type="datetime-local" id="epg-newStart" className="epg-editor-input" value={newStart} onChange={e => setNewStart(e.target.value)} />
                     </div>
                     <div>
-                      <label className="epg-editor-label">{t('endRequired')}</label>
-                      <input type="datetime-local" className="epg-editor-input" value={newEnd} onChange={e => setNewEnd(e.target.value)} />
+                      <label htmlFor="epg-newEnd" className="epg-editor-label">{t('endRequired')}</label>
+                      <input type="datetime-local" id="epg-newEnd" className="epg-editor-input" value={newEnd} onChange={e => setNewEnd(e.target.value)} />
                     </div>
                     <div style={{ gridColumn: '1/-1', display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
                       <button
@@ -2680,6 +2682,7 @@ export function EpgEditorModal({
                     <span className="epg-search-icon"><SearchSvg size={14} /></span>
                     <input
                       className="epg-editor-input"
+                      aria-label={t('searchPlaceholder')}
                       placeholder={t('searchPlaceholder')}
                       value={searchQuery}
                       onChange={e => setSearchQuery(e.target.value)}
@@ -2867,6 +2870,7 @@ export function EpgEditorModal({
               <div className="epg-source-filter">
                 <input
                   className="epg-editor-input"
+                  aria-label={listTabLabel}
                   placeholder={t('filterChannels', {
                     source: channelList ? `${channelListName ?? ''} ` : (resolvedSourceId ? `${sourceName ?? ''} ` : ''),
                   })}
@@ -2895,7 +2899,7 @@ export function EpgEditorModal({
                     getKey={ch => ch.stream_id}
                     renderItem={ch => (
                       <div style={{ paddingBottom: 5 }}>
-                        <div
+                        <button
                           className="epg-source-channel-row"
                           onClick={() => handleOpenSourceChannel(ch)}
                           title={t('clickToEdit')}
@@ -2921,7 +2925,7 @@ export function EpgEditorModal({
                           <span style={{ color: 'var(--text-secondary,#666)', display: 'inline-flex', alignItems: 'center' }}>
                             <ChevronRightSvg size={13} />
                           </span>
-                        </div>
+                        </button>
                       </div>
                     )}
                   />
@@ -2953,6 +2957,7 @@ export function EpgEditorModal({
                     <label className="epg-editor-label">{t('sourceLabel')}</label>
                     <select
                       className="epg-editor-input"
+                      aria-label={t('sourceLabel')}
                       value={automatchSourceId}
                       onChange={e => setAutomatchSourceId(e.target.value)}
                       disabled={(automatchChannelScope === 'all' && automatchEpgScope === 'all') || automatchRunning}
@@ -3044,6 +3049,7 @@ export function EpgEditorModal({
                     >
                       <input
                         type="checkbox"
+                        aria-label={t('enabledOnlyLabel')}
                         checked={enabledOnly}
                         onChange={e => setEpgAutomatchEnabledOnly(e.target.checked)}
                         disabled={automatchRunning}
@@ -3093,7 +3099,7 @@ export function EpgEditorModal({
 
                   {/* Threshold slider */}
                   <div className="epg-editor-field" style={{ margin: 0 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                       <label className="epg-editor-label" style={{ margin: 0 }}>
                         {t('minMatchThreshold')}
                       </label>
@@ -3103,6 +3109,7 @@ export function EpgEditorModal({
                     </div>
                     <input
                       type="range"
+                      aria-label={t('minMatchThreshold')}
                       min={10}
                       max={100}
                       step={5}
@@ -3123,6 +3130,7 @@ export function EpgEditorModal({
                     >
                       <input
                         type="checkbox"
+                        aria-label={t('cleanNamesLabel')}
                         checked={epgAutomatchCleanNames}
                         onChange={e => setEpgAutomatchCleanNames(e.target.checked)}
                         disabled={automatchRunning}
@@ -3139,6 +3147,7 @@ export function EpgEditorModal({
                         </label>
                         <input
                           className="epg-editor-input"
+                          aria-label={t('stripTagsLabel')}
                           value={stripTagsInput}
                           onChange={e => {
                             setStripTagsInput(e.target.value);
@@ -3470,6 +3479,7 @@ export function EpgEditorModal({
                   className="epg-editor-input epg-matches-search"
                   value={matchFilter}
                   onChange={e => setMatchFilter(e.target.value)}
+                  aria-label={t('searchPlaceholder')}
                   placeholder={t('searchPlaceholder')}
                 />
                 <div className="epg-matches-toggles" role="group" aria-label={t('matchesFilterLabel')}>
@@ -3659,12 +3669,12 @@ export function EpgEditorModal({
             </button>
           )}
         </div>
-      </div>
+      </DialogSurface>
 
       {/* Reset Confirmation Modal Overlay */}
       {showResetConfirm && channel && (
-        <div className="epg-confirm-overlay" onClick={() => setShowResetConfirm(false)}>
-          <div className="epg-confirm-modal" onClick={e => e.stopPropagation()}>
+        <div className="epg-confirm-overlay" onClick={e => { if (e.target === e.currentTarget) setShowResetConfirm(false); }}>
+          <DialogSurface className="epg-confirm-modal" label={t('resetChannel')} onDismiss={() => setShowResetConfirm(false)}>
             <h3 className="epg-confirm-title">
               <WarningSvg size={18} style={{ color: 'var(--status-danger, #ef4444)' }} />
               <span>{t('resetChannel')}</span>
@@ -3688,7 +3698,7 @@ export function EpgEditorModal({
                 {t('yesReset')}
               </button>
             </div>
-          </div>
+          </DialogSurface>
         </div>
       )}
     </div>,

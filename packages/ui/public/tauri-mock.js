@@ -141,7 +141,8 @@
         let rows = channels;
         const p = params || [];
         if (sql.includes(' in (')) {
-          const ids = p.map(String);
+          const ids = sql.includes('stream_id in (select value from json_each(?))')
+            ? JSON.parse(p[0]).map(String) : p.map(String);
           rows = rows.filter((c) => ids.includes(String(c.stream_id)));
         } else if (sql.includes('source_id =')) {
           rows = rows.filter((c) => String(c.source_id) === String(p[0]));
@@ -191,6 +192,8 @@
   const invokeHandlers = {
     get_settings: async () => ({ settings: store.data.settings }),
     load_settings: async () => ({ settings: store.data.settings }),
+    get_calendar_episodes: async () => [],
+    get_tracked_shows: async () => [],
     'plugin:store|load': async () => 1,
     'plugin:store|get': async (args) => (args && args.key in store.data ? [store.data[args.key], true] : [null, false]),
     'plugin:store|keys': async () => Object.keys(store.data),

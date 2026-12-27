@@ -53,6 +53,7 @@ export interface XtreamAuthResponse {
 export class XtreamClient {
   private config: XtreamConfig;
   private sourceId: string;
+  private readonly streamPrefixes: Partial<Record<'live' | 'movie' | 'series', string>> = {};
 
   constructor(config: XtreamConfig, sourceId: string) {
     // Normalize base URL (remove trailing slash)
@@ -169,20 +170,17 @@ export class XtreamClient {
     // Tauri Environment
     if ((window as any).__TAURI__) {
       try {
-        console.log('[Xtream] Fetching (Tauri):', url);
         const response = await tauriFetch(url, {
           method: 'GET',
           headers
         });
-        console.log('[Xtream] Response status:', response.status);
         if (!response.ok) {
           const text = await response.text();
           console.error('[Xtream] Error response body:', text);
           throw new Error(`Xtream API error: ${response.status} ${response.statusText}`);
         }
-        const json = await response.json();
-        console.log('[Xtream] Success, data length:', JSON.stringify(json).length);
-        return json;
+        // A catalogue can be tens of MB. Avoid serializing it again for logging.
+        return await response.json();
       } catch (e: any) {
         console.error('[Xtream] Tauri fetch failed:', e);
         throw new Error(`Tauri fetch failed: ${e.message || e}`);
@@ -606,10 +604,16 @@ export class XtreamClient {
   // ===========================================================================
 
   buildStreamUrl(type: 'live' | 'movie' | 'series', streamId: string | number, extension?: string | null): string {
-    const { baseUrl, username, password } = this.config;
+    // Every row in a catalogue shares the same encoded URL prefix.
+    let prefix = this.streamPrefixes[type];
+    if (!prefix) {
+      const { baseUrl, username, password } = this.config;
+      prefix = `${baseUrl}/${type}/${encodeURIComponent(username)}/${encodeURIComponent(password)}/`;
+      this.streamPrefixes[type] = prefix;
+    }
     // Default extension: 'mp4' for VOD content, 'ts' for live
     const ext = extension || (type === 'live' ? 'ts' : 'mp4');
-    return `${baseUrl}/${type}/${encodeURIComponent(username)}/${encodeURIComponent(password)}/${streamId}.${ext}`;
+    return `${prefix}${streamId}.${ext}`;
   }
 
   buildTimeshiftUrl(streamId: string | number, duration: number, startTime: string, extension = 'ts'): string {

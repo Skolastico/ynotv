@@ -1,6 +1,7 @@
 /* LocalDetail.css - Full page detail view for Local Movies & Series */
 
 .local-detail {
+  container: local-detail / inline-size;
   position: absolute;
   inset: 0;
   background: var(--bg-primary, #141414);
@@ -88,7 +89,7 @@
   background: rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.15);
-  color: var(--text-primary, #ffffff);
+  color: #fff;
   padding: 8px 16px;
   border-radius: 9999px;
   font-size: 13px;
@@ -152,12 +153,13 @@
 
 .local-detail__logo-img {
   max-height: 80px;
-  max-width: 320px;
+  max-width: min(320px, 100%);
   object-fit: contain;
   margin-bottom: 4px;
 }
 
 .local-detail__title {
+  overflow-wrap: anywhere;
   font-size: 32px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -288,7 +290,7 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
   font-size: 12px;
-  color: var(--text-muted, rgba(255, 255, 255, 0.5));
+  color: var(--text-secondary);
   max-width: 800px;
   word-break: break-all;
 }
@@ -308,6 +310,7 @@
 
 .local-detail__episodes-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -437,7 +440,7 @@
   padding: 2px 7px;
   font-size: 11px;
   font-weight: 700;
-  color: var(--text-primary, #ffffff);
+  color: #fff;
   z-index: 2;
 }
 
@@ -491,8 +494,15 @@
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
 }
 
+.local-detail__ep-rating-badge + .local-detail__ep-watched-badge {
+  top: 34px;
+}
+
 /* Play Hover Overlay */
 .local-detail__ep-play-overlay {
+  border: none;
+  padding: 0;
+  cursor: pointer;
   position: absolute;
   inset: 0;
   display: flex;
@@ -504,7 +514,7 @@
   transition: opacity 0.15s ease;
 }
 
-.local-detail__episode-card:hover .local-detail__ep-play-overlay {
+.local-detail__episode-card:is(:hover, :focus-within) .local-detail__ep-play-overlay {
   opacity: 1;
 }
 
@@ -577,7 +587,7 @@
 .local-detail__ep-overview {
   font-size: 11.5px;
   line-height: 1.45;
-  color: var(--text-muted, rgba(255, 255, 255, 0.5));
+  color: var(--text-secondary);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -595,7 +605,7 @@
   transition: opacity 0.15s ease;
 }
 
-.local-detail__episode-card:hover .local-detail__ep-actions {
+.local-detail__episode-card:is(:hover, :focus-within) .local-detail__ep-actions {
   opacity: 1;
 }
 
@@ -671,7 +681,7 @@
 
 .local-detail__cast-char {
   font-size: 11px;
-  color: var(--text-muted, rgba(255, 255, 255, 0.5));
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -691,7 +701,7 @@
   min-width: 190px;
   padding: 6px;
   border-radius: 12px;
-  background: rgba(28, 28, 30, 0.98);
+  background: var(--bg-secondary, #1a1a1a);
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(16px);
@@ -772,5 +782,51 @@
   margin: 14px 0 0 0;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--text-muted, rgba(255, 255, 255, 0.5));
+  color: var(--text-secondary);
+}
+
+@media (hover: none) {
+  .local-detail__ep-actions {
+    opacity: 1;
+  }
+}
+
+[data-theme="light"] .local-detail__backdrop-gradient {
+  background: linear-gradient(to bottom, rgb(255 255 255 / 70%), var(--bg-primary));
+}
+
+[data-theme="light"] :is(.local-detail__play-btn, .local-detail__ep-play-circle,
+  .local-detail__season-tab.active) {
+  color: #fff;
+}
+
+[data-theme="light"] :is(.local-detail__path-box, .local-detail__action-btn) {
+  background: var(--surface-color);
+  border-color: var(--surface-border);
+}
+
+[data-theme="light"] .local-detail__badge--rating {
+  color: var(--status-warning-text);
+}
+
+@container local-detail (max-width: 700px) {
+  .local-detail__content {
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .local-detail__poster-wrap {
+    width: min(30%, 150px);
+    align-self: center;
+  }
+
+  .local-detail__hero {
+    padding: 60px 16px 20px;
+    min-height: 0;
+    justify-content: flex-start;
+  }
+
+  .local-detail__episodes-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  }
 }

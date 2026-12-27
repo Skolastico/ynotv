@@ -225,11 +225,14 @@ async function tryLoadWithFallbacks(
   primaryUrl: string,
   isLive: boolean,
   userAgent?: string,
-  onError?: (msg: string) => void
+  isCurrent: () => boolean = () => true,
+  useLiveTuning = isLive
 ): Promise<{ success: boolean; url: string; error?: string }> {
   logInfo('[Playback] Setting User-Agent:', userAgent || '(using default)');
 
-  if (userAgent) {
+  // On Windows let the native command apply the header together with this
+  // tune. A superseded portal lookup cannot change the active stream's header.
+  if (userAgent && !navigator.platform.startsWith('Win')) {
     try {
       await Bridge.setProperty('user-agent', userAgent);
     } catch (e) {
@@ -238,7 +241,8 @@ async function tryLoadWithFallbacks(
   }
 
   logInfo('[Playback] Loading URL:', primaryUrl);
-  const result = await Bridge.loadVideo(primaryUrl, userAgent);
+  if (!isCurrent()) return { success: false, url: primaryUrl };
+  const result = await Bridge.loadVideo(primaryUrl, userAgent, useLiveTuning);
 
   if (result.success) {
     logInfo('[Playback] Successfully loaded:', primaryUrl);
@@ -255,6 +259,7 @@ async function tryLoadWithFallbacks(
 
   for (const fallbackUrl of fallbacks) {
     logInfo('[Playback] Trying fallback:', fallbackUrl);
+    if (!isCurrent()) break;
     const fallbackResult = await Bridge.loadVideo(fallbackUrl, userAgent);
     if (fallbackResult.success) {
       logInfo('[Playback] Fallback succeeded:', fallbackUrl);
@@ -437,6 +442,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   const {
     mpvReady, playing, volume, muted, position, duration, error,
     pausedForCache, coreIdle,
+    pendingLiveClock,
     volumeDraggingRef, seekingRef,
     setError, setPlaying, setPosition, setVolume, setDuration,
     setIgnoreHttpErrors, isIgnoringHttpErrors,
@@ -773,9 +779,10 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   const intentionallyStoppedRef = useRef(false);
   // Tracks whether we're currently playing a stalker_portal VOD over HLS (.m3u8).
   const isStalkerVodRef = useRef(false);
-  // Cleanup autoSelectTimer on unmount
+  // Invalidate pending channel requests and auto-selection on unmount.
   useEffect(() => {
     return () => {
+      ++playChannelSeqRef.current;
       if (autoSelectTimerRef.current) {
         clearInterval(autoSelectTimerRef.current);
       }
@@ -800,11 +807,13 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
 
   // Refs to track current values for interval callbacks
   const positionRef = useRef(position);
+  const activeClockRef = useRef(false);
   const durationRef = useRef(duration);
   
   useEffect(() => {
     positionRef.current = position;
-  }, [position]);
+    activeClockRef.current = playing && !coreIdle && !pausedForCache;
+  }, [position, playing, coreIdle, pausedForCache]);
   
   useEffect(() => {
     durationRef.current = duration;
@@ -1011,7 +1020,13 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   const handleLoadStream = useCallback(async (
     channel: StoredChannel,
     options: { recoveryMode?: boolean } = {}
-  ): Promise<boolean> => {
+  ): Promise<boolean | undefined> => {
+    // A portal lookup or an old retry can finish after the next zap. Only
+    // the current request may load a URL, update the UI or save metadata.
+    const seq = playChannelSeqRef.current;
+    const isCurrent = () => seq === playChannelSeqRef.current &&
+      currentChannelRef.current?.stream_id === channel.stream_id &&
+      currentChannelRef.current?.source_id === channel.source_id;
     // Clear error immediately - stale errors from old channel will be ignored
     setError(null);
 
@@ -1048,26 +1063,18 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       try {
         resolved = await resolvePlayUrl(channel.source_id, channel.direct_url);
       } catch (e) {
+        if (!isCurrent()) return;
         logError('Stalker resolution failed:', e);
         setError(i18n.t('player:failedToResolveStalkerLink'));
         return false;
       }
 
+      if (!isCurrent()) return;
       logInfo('[Playback] Resolved URL:', resolved.url);
       logInfo('[Playback] User-Agent:', resolved.userAgent || '(default)');
       logInfo('[Playback] Source:', resolved.sourceName || channel.source_id);
 
-      let sourceData: { type?: string } | undefined;
-      if (window.storage && channel.source_id) {
-        try {
-          const srcResult = await window.storage.getSource(channel.source_id);
-          sourceData = srcResult?.data;
-        } catch (e) {
-          logWarn('Failed to look up source type for error suppression:', e);
-        }
-      }
-
-      const isStalker = sourceData?.type === 'stalker';
+      const isStalker = resolved.sourceType === 'stalker';
       const isLocal = isLocalUrl(resolved.url);
       const isTrailer = channel.source_id === 'trailer' || isYouTubeUrl(resolved.url) || isYouTubeUrl(channel.direct_url);
       setIgnoreHttpErrors(isStalker || isLocal || isTrailer);
@@ -1080,8 +1087,11 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         resolved.url,
         true,
         resolved.userAgent,
-        (msg) => setError(msg)
+        isCurrent,
+        // Let recovery use the player's full analysis window for slow tracks.
+        !options.recoveryMode && !isTrailer
       );
+      if (!isCurrent()) return;
 
       if (!result.success) {
         setIgnoreHttpErrors(false);
@@ -1131,12 +1141,12 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         notifyMainLoaded?.(channel.name, result.url, resolved.sourceName ?? null);
 
         import('../services/video-metadata').then(({ captureAndSaveMetadata }) => {
-          captureAndSaveMetadata(channel.stream_id, channel.source_id).catch(console.error);
+          captureAndSaveMetadata(channel.stream_id, channel.source_id, isCurrent).catch(console.error);
         });
         return true;
       }
     } finally {
-      setLoadInFlight(false);
+      if (isCurrent()) setLoadInFlight(false);
     }
   }, [notifyMainLoaded, resetHealthTracking, setIgnoreHttpErrors, suppressStatusUpdates]);
 
@@ -1237,6 +1247,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         // Reload the stream
         handleLoadStream(channel, { recoveryMode: true })
           .then((loaded) => {
+            if (loaded === undefined) return;
             const failedDuringLoad = retryFailedDuringLoadRef.current;
             retryFailedDuringLoadRef.current = false;
             if (loaded && !failedDuringLoad) {
@@ -1279,6 +1290,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
    * Switch to a failover backup channel.
    */
   const handleFailover = useCallback(async (nextChannel: StoredChannel): Promise<boolean> => {
+    const seq = playChannelSeqRef.current;
     const dying = currentChannelRef.current;
     if (!dying || failoverSwitchingRef.current) return false;
 
@@ -1325,6 +1337,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     // Load the backup channel (reuse existing path — this sets currentChannel)
     try {
       const loaded = await handleLoadStream(nextChannel, { recoveryMode: true });
+      if (loaded === undefined) return false;
       const failedDuringSwitch = failoverFailedDuringSwitchRef.current;
       failoverFailedDuringSwitchRef.current = false;
       const usable = loaded && !failedDuringSwitch;
@@ -1345,7 +1358,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       setFailoverState(null);
       return false;
     } finally {
-      failoverSwitchingRef.current = false;
+      if (seq === playChannelSeqRef.current) failoverSwitchingRef.current = false;
     }
   }, [handleLoadStream, resetHealthTracking]);
 
@@ -1389,6 +1402,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       return;
     }
     streamFailureHandlingRef.current = true;
+    const seq = playChannelSeqRef.current;
 
     try {
       if (!failoverActiveRef.current) {
@@ -1406,13 +1420,14 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       // later backups are still available.
       while (currentChannelRef.current && failoverCycleStartStreamIdRef.current) {
         const candidates = await getFailoverCandidatesAfter(failoverCycleStartStreamIdRef.current);
+        if (seq !== playChannelSeqRef.current) return;
         const nextChannel = candidates.find(
           candidate => !failoverAttemptedStreamIdsRef.current.has(candidate.stream_id)
         );
         if (!nextChannel) break;
 
         const loaded = await handleFailover(nextChannel);
-        if (loaded) return;
+        if (loaded || seq !== playChannelSeqRef.current) return;
       }
 
       // Failover groups are circular: when the tail of the group is exhausted,
@@ -1424,6 +1439,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       const primary = await getPrimaryChannelForGroup(
         failoverCycleStartStreamIdRef.current ?? currentChannelRef.current.stream_id
       );
+      if (seq !== playChannelSeqRef.current) return;
       if (primary) {
         logWarn('[Failover] End of group reached, rotating back to primary');
         failoverCycleStartStreamIdRef.current = primary.stream_id;
@@ -1433,19 +1449,20 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         setFailoverState(null);
 
         const loadedPrimary = await handleFailover(primary);
-        if (loadedPrimary) return;
+        if (loadedPrimary || seq !== playChannelSeqRef.current) return;
 
         // If the primary fails immediately, continue through the rest of the
         // fresh cycle instead of falling into retry on the last backup.
         while (currentChannelRef.current && failoverCycleStartStreamIdRef.current) {
           const candidates = await getFailoverCandidatesAfter(failoverCycleStartStreamIdRef.current);
+          if (seq !== playChannelSeqRef.current) return;
           const nextChannel = candidates.find(
             candidate => !failoverAttemptedStreamIdsRef.current.has(candidate.stream_id)
           );
           if (!nextChannel) break;
 
           const loaded = await handleFailover(nextChannel);
-          if (loaded) return;
+          if (loaded || seq !== playChannelSeqRef.current) return;
         }
 
         logWarn('[Failover] All backups exhausted, falling back to retry on current stream');
@@ -1471,7 +1488,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       }
       startRetryCountdown();
     } finally {
-      streamFailureHandlingRef.current = false;
+      if (seq === playChannelSeqRef.current) streamFailureHandlingRef.current = false;
     }
   }, [handleFailover, startRetryCountdown, clearWatchdog, setError]);
 
@@ -1709,7 +1726,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   }, [vodInfo?.type, vodInfo?.recordingStatus, currentChannel?.stream_id]);
 
   // ── Watchdog interval ──────────────────────────────────────────────────────
-  // Runs every 2 seconds while a Live TV channel is active. If position hasn't
+  // Runs once per second while a Live TV channel is active. If position hasn't
   // advanced in STALL_THRESHOLD_MS, treats it as a stalled/dead stream.
   useEffect(() => {
     // Only run for Live TV
@@ -1720,6 +1737,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
 
     resetHealthTracking();
 
+    let disposed = false;
     const watchdog = setInterval(async () => {
       const now = Date.now();
       if (
@@ -1741,6 +1759,20 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         return;
       }
 
+      // mpv already pushes this clock. Only ask for a detailed cache and
+      // decoder snapshot when the active stream isn't making progress.
+      // A replacement stream or backward seek can restart at a lower PTS.
+      const livePosition = pendingLiveClock.current?.position ?? positionRef.current;
+      if (activeClockRef.current && Math.abs(livePosition - lastHealthPositionRef.current) > 0.25) {
+        lastHealthPositionRef.current = lastPositionRef.current = livePosition;
+        lastHealthActivityTimeRef.current = lastPositionTimeRef.current = now;
+        bufferStarvedSinceRef.current = null;
+        retryAttemptRef.current = 0;
+        recoveryArmedRef.current = true;
+        return;
+      }
+
+      const seq = playChannelSeqRef.current;
       healthCheckInFlightRef.current = true;
 
       try {
@@ -1762,10 +1794,11 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
           Bridge.getProperty('idle-active'),
         ]);
 
+        if (disposed || seq !== playChannelSeqRef.current || userPausedRef.current) return;
         const getValue = (result: PromiseSettledResult<any>) =>
           result.status === 'fulfilled' ? result.value : null;
 
-        const sampledPosition = mpvNumber(getValue(timePosResult)) ?? positionRef.current;
+        const sampledPosition = mpvNumber(getValue(timePosResult)) ?? pendingLiveClock.current?.position ?? positionRef.current;
         const pausedForCache = mpvBoolean(getValue(pausedForCacheResult)) === true;
         const bufferingState = mpvNumber(getValue(bufferingStateResult));
         const cacheState = mpvObject(getValue(cacheStateResult));
@@ -1821,7 +1854,9 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
           return;
         }
 
-        if (eofReached || ((coreIdle || idleActive) && !madeProgress)) {
+        // mpv also reports core-idle while filling the cache. Let the
+        // starvation timeout handle a temporary underrun before reconnecting.
+        if (eofReached || ((idleActive || (coreIdle && !buffering)) && !madeProgress)) {
           logWarn('[Health] MPV reported idle/eof during live playback, triggering failover/retry');
           handleStreamDied();
           return;
@@ -1851,13 +1886,13 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       } catch (e) {
         logWarn('[Health] MPV health check failed:', e);
       } finally {
-        healthCheckInFlightRef.current = false;
+        if (!disposed && seq === playChannelSeqRef.current) healthCheckInFlightRef.current = false;
       }
     }, HEALTH_POLL_INTERVAL_MS);
 
     watchdogIntervalRef.current = watchdog;
 
-    return () => { clearInterval(watchdog); watchdogIntervalRef.current = null; };
+    return () => { disposed = true; clearInterval(watchdog); watchdogIntervalRef.current = null; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentChannel?.stream_id, !!vodInfo, !!catchupInfo, resetHealthTracking]);
 
@@ -2511,6 +2546,8 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   }, [playing, startAutoSelectPolling]);
 
   const handlePlayCatchup = useCallback(async (channel: StoredChannel, programTitle: string, startTimeMs: number, durationMinutes: number, programDesc?: string) => {
+    ++playChannelSeqRef.current;
+    setLoadInFlight(false);
     const startPaddingMs = catchupStartPaddingRef.current * 60_000;
     const endPaddingMs = catchupEndPaddingRef.current * 60_000;
     const adjustedStartTimeMs = startTimeMs - startPaddingMs;
@@ -2647,6 +2684,8 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   }, [handlePlayCatchup, clearPendingSeeks]);
 
   const handlePlayVod = useCallback(async (info: VodPlayInfo, onCloseView?: () => void) => {
+    ++playChannelSeqRef.current;
+    setLoadInFlight(false);
     setError(null);
     setCatchupInfo(null);
     clearPendingSeeks();
@@ -2972,6 +3011,8 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   }, []);
 
   const handlePlayRecording = useCallback(async (recording: import('../db').DvrRecording, onCloseView?: () => void) => {
+    ++playChannelSeqRef.current;
+    setLoadInFlight(false);
     setError(null);
     clearPendingSeeks();
 
@@ -3072,6 +3113,8 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   }, [clearPendingSeeks, suppressStatusUpdates]);
 
   const handleStop = useCallback(async () => {
+    ++playChannelSeqRef.current;
+    setLoadInFlight(false);
     // Save progress before stopping if playing VOD and initial seek is not pending
     if (isInitialSeekPendingRef.current) {
       console.log('[Playback] Initial seek was still pending on stop, skipping progress save');
