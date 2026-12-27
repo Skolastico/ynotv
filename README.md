@@ -12,7 +12,7 @@ A feature-rich, open source IPTV player for Windows built on [Tauri v2](https://
 
 ## Skolastico edition
 
-This fork of ynoTV 2.5.7 adds a native [Android TV app](android-tv/README.md), [PC to TV account transfer](docs/tv-link.md), [playback optimizations](docs/efficiency.md) and live game alerts. The upstream download links below refer to the original project.
+This fork of ynoTV 2.5.7 adds a native [Android TV app](android-tv/README.md), [PC to TV account transfer](docs/tv-link.md), [playback optimizations](docs/efficiency.md) and [live game alerts](docs/match-alerts.md). The upstream download links below refer to the original project.
 
 ### Follow a game while watching another channel
 

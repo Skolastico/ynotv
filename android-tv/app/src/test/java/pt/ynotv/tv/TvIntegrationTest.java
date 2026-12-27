@@ -140,8 +140,7 @@ public class TvIntegrationTest {
     private final AtomicInteger liveScore = new AtomicInteger(1);
 
     private MockResponse schedule(HttpUrl url) {
-        String dates = url.queryParameter("dates");
-        LocalDate board = LocalDate.parse(dates.substring(dates.length() - 8), DateTimeFormatter.BASIC_ISO_DATE);
+        LocalDate board = LocalDate.parse(url.queryParameter("dates"), DateTimeFormatter.BASIC_ISO_DATE);
         if (!url.encodedPath().contains("/por.1/")) return json("{\"events\":[]}");
         // Synthetic names, scores and broadcasts are exclusive to this test.
         String[] home = {"River United", "Sporting Hills", "North City", "Westport", "Kingsbridge", "South Town"};

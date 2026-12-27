@@ -6,7 +6,8 @@
 
 import type { ESPNEvent, SportsEvent } from './types';
 import { SPORT_CONFIG, DEFAULT_LIVE_LEAGUES, DEFAULT_UPCOMING_LEAGUES } from './config';
-import { fetchJson, buildScoreboardUrl, buildDateRangeUrl } from './client';
+import { fetchJson, buildScoreboardUrl } from './client';
+import { scoreboardDate } from './matchAlerts';
 import { mapESPNEvent } from './mappers';
 import { isEventLiveOrPastStart } from './utils';
 
@@ -248,12 +249,26 @@ async function fetchSportUpcomingScores(sportKey: string, now: Date, endDate: Da
   if (!config) return [];
 
   try {
-    const url = buildDateRangeUrl(config.sport, config.league, now, endDate);
-    const data = await fetchJson<{ events: ESPNEvent[] }>(url);
-
-    if (data?.events) {
-      return data.events.map(e => mapESPNEvent(e, sportKey));
+    // Scoreboard date ranges currently fail for several leagues. Iterate the
+    // provider's calendar days, with at most one active request per league.
+    // UTC arithmetic on date labels avoids DST gaps and duplicate days.
+    const first = scoreboardDate(now.getTime());
+    const last = scoreboardDate(endDate.getTime());
+    const day = new Date(Date.UTC(+first.slice(0, 4), +first.slice(4, 6) - 1, +first.slice(6)));
+    const base = buildScoreboardUrl(config.sport, config.league);
+    const games = new Map<string, SportsEvent>();
+    for (let date = first; date <= last; date = day.toISOString().slice(0, 10).replace(/-/g, '')) {
+      // useUpcomingSports retains the compact events. Avoid caching weeks
+      // of the provider's raw scoreboard responses in the HTTP client too.
+      const data = await fetchJson<{ events: ESPNEvent[] }>(base + '?dates=' + date,
+        { ttlMs: 0, timeoutMs: 10_000, suppressWarns: true });
+      if (!data) break;
+      for (const raw of data.events ?? []) {
+        if (raw.status?.type?.state === 'pre') games.set(raw.id, mapESPNEvent(raw, sportKey));
+      }
+      day.setUTCDate(day.getUTCDate() + 1);
     }
+    return [...games.values()];
   } catch (err) {
     console.error('[ESPN API] Error fetching upcoming', sportKey, err);
   }

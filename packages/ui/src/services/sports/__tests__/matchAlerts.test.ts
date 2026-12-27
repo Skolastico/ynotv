@@ -72,12 +72,25 @@ describe('game alerts', () => {
     const start = Date.now();
     const base = followGame(fixture());
     request.mockResolvedValue(feed(1));
-    expect(scoreboardDate(start)).toBe('20260307-20260308');
+    expect(scoreboardDate(start)).toBe('20260307');
     const result = await fetchFollowed([base, { ...base, id: '43' },
       { ...base, league: 'nba', start: start + 3600000, live: false },
       { ...base, league: 'nfl', start: start - 86400000 }], start);
     expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0]).toBe('soccer/por.1?dates=20260307');
     expect([...result.keys()]).toEqual(['soccer-por.1/42']);
+  });
+
+  it('lists upcoming games across Eastern midnight and DST without requesting ranges or duplicating games', async () => {
+    const { getUpcomingEvents } = await import('../scores');
+    const upcoming = feed(0, 'pre');
+    upcoming.events[0].date = '2026-03-08T17:00:00Z';
+    request.mockResolvedValue(upcoming);
+    const result = await getUpcomingEvents(1, ['nba']);
+    expect(result.map(e => e.id)).toEqual(['42']);
+    expect(request.mock.calls.map(call => call[0])).toEqual([
+      'basketball/nba?dates=20260307', 'basketball/nba?dates=20260308',
+    ]);
   });
 
   it('persists selections, recovers from missing data, deduplicates changes and stops after the final', async () => {

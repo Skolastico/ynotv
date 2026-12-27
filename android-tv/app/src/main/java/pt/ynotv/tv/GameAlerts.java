@@ -81,11 +81,9 @@ final class GameAlerts {
         long due() { return live ? 0 : start - 60_000L; }
 
         String date() {
-            Instant time = Instant.ofEpochMilli(start);
-            String first = time.atZone(ZoneId.of("America/New_York")).toLocalDate()
+            // ESPN groups late fixtures under the Eastern day they started.
+            return Instant.ofEpochMilli(start).atZone(ZoneId.of("America/New_York")).toLocalDate()
                     .format(DateTimeFormatter.BASIC_ISO_DATE);
-            String last = time.atZone(ZoneId.of("UTC")).toLocalDate().format(DateTimeFormatter.BASIC_ISO_DATE);
-            return first.equals(last) ? first : first + "-" + last;
         }
 
         String change(SportsEvent event) {

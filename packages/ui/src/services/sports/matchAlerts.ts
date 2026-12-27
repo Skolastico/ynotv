@@ -79,16 +79,14 @@ export function compareGame(prev: FollowedGame, event: SportsEvent): {
   return { game };
 }
 
-// ESPN scoreboards use the US Eastern calendar. Include UTC as well for
-// late games listed on the following international date.
+// The provider lists late games under the Eastern date even after UTC midnight.
+// Its scoreboard rejects ranges for some leagues, so request one day.
 let eastern: Intl.DateTimeFormat | undefined;
 export function scoreboardDate(start: number) {
   eastern ??= new Intl.DateTimeFormat('sv-SE', {
     year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'America/New_York',
   });
-  const first = eastern.format(start).replace(/-/g, '');
-  const last = new Date(start).toISOString().slice(0, 10).replace(/-/g, '');
-  return first === last ? first : first + '-' + last;
+  return eastern.format(start).replace(/-/g, '');
 }
 
 export async function fetchFollowed(games: FollowedGame[], now: number): Promise<Map<string, SportsEvent>> {

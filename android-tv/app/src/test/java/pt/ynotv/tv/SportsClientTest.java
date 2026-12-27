@@ -64,6 +64,17 @@ public class SportsClientTest {
         assertEquals(Collections.singletonList(LEAGUE), League.selected(Collections.singleton("soccer-por.1")));
     }
 
+    @Test public void aLateGameUsesOneEasternDateAndCorrectionsAreNotGoals() throws Exception {
+        String live = MATCH.replace("2026-12-27T15:00Z", "2026-12-27T01:00Z")
+                .replace("STATUS_FINAL", "STATUS_IN_PROGRESS").replace("\"post\"", "\"in\"");
+        SportsEvent event = parse(live, LEAGUE).get(0);
+        GameAlerts.Follow follow = new GameAlerts.Follow(event, null);
+        assertEquals("20261226", follow.date());
+        assertEquals("", follow.change(event));
+        assertEquals("Score corrected", follow.change(parse(live.replace("\"2\"", "\"1\""), LEAGUE).get(0)));
+        assertEquals("Final", follow.change(parse(MATCH, LEAGUE).get(0)));
+    }
+
     @Test public void scoresFollowHomeAwayOrderAndNetworksAreUnique() throws Exception {
         SportsEvent match = parse(MATCH, LEAGUE).get(0);
         assertEquals("Green vs Blue", match.name);

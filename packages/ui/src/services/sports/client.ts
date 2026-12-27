@@ -27,7 +27,7 @@ export async function fetchJson<T>(url: string, options?: FetchOptions): Promise
 
   // 1. Return cached data if still valid
   const cached = responseCache.get(targetUrl);
-  if (cached && cached.expiry > now) {
+  if (ttl > 0 && cached && cached.expiry > now) {
     return cached.data as T;
   }
 
