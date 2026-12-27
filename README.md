@@ -1,22 +1,64 @@
-# <img src="packages/app/src-tauri/icons/64x64.png" width="36" height="36" alt=""> ynoTV
+# <img src="packages/app/src-tauri/icons/64x64.png" width="36" height="36" alt=""> ynoTV · Skolastico edition
 
-Watch live TV on **Windows** and **Android TV** with your own M3U playlist, Xtream Codes account or Stalker portal. No channels or subscriptions are included.
+An open-source IPTV player for **Windows and Android TV**. Set up your accounts on your PC, choose one on your TV and follow live scores while watching another channel.
 
-**[Download the latest release](https://github.com/Skolastico/ynotv/releases/latest)** · [What's new](CHANGELOG.md)
+Bring your own M3U playlist, Xtream Codes account or Stalker portal (MAC address). No channels or subscriptions are included.
+
+**[Download the latest release](https://github.com/Skolastico/ynotv/releases/latest)** · [Release notes](CHANGELOG.md)
 
 | Device | File to download | Guide |
 | --- | --- | --- |
 | Windows x64 | `*-windows-x64-setup.exe` | [Install and verify](docs/windows.md) |
 | Android TV or Google TV (Android 6+) | `*-android-tv.apk` | [Install on TV](android-tv/README.md#install-and-try-it) |
 
-Both apps check this fork for updates and ask before installing.
+## What Skolastico added
 
-## Watch one game, follow another
+This fork builds on [tbeezy’s ynoTV 2.5.7](https://github.com/tbeezy/ynotv/tree/6ebb41cb755fc1ecfd47fe4ef54369469429e8c8). The original Windows app already had live scores, a score overlay and casting.
 
-[Follow a match](docs/match-alerts.md) to see score changes over the channel you're watching. On Windows, select the bell in **Sports**. On TV, choose **Follow game** in **Sports calendar**.
+- **[Native Android TV app](android-tv/README.md)** — Watch directly on the TV with the PC switched off. Use the remote to browse favorites, recent channels and the now-and-next guide. Pick a game in the sports calendar to find a channel in your library.
+- **[PC-to-TV account transfer](android-tv/README.md#receive-accounts-from-windows)** — Pair once on your local network. Choose **Send now** or **Automatic** for each Xtream, Stalker or online M3U source. The TV saves it without switching away from what’s playing.
+- **[Alerts for individual games](docs/match-alerts.md)** — Select the bell in **Sports** on Windows or **Follow game** on TV. Get a brief alert for goals, points and the final score over another stream. Coverage depends on the competition.
+- **Windows navigation** — The main menu adapts to narrow windows. Settings use grouped tabs, and the release dialog shows three highlights with the full history available in **About**.
+- **Startup, search and channel switching** — Windows loads screens on demand, searches large guides in batches and keeps your latest channel choice when requests finish out of order.
+- **Playback and memory** — Both apps skip redraws for hidden controls. Windows limits how much live video it reads ahead when timeshift is off. Android TV uses a smaller buffer on low-memory devices.
 
-## Set up your TV from your PC
+Install this edition once on each device. Both apps check **Skolastico/ynotv** for updates and ask before installing.
 
-[Pair your TV](android-tv/README.md#receive-accounts-from-windows) and send accounts manually or automatically. Choose the setting for each account. Your TV saves incoming accounts without interrupting playback.
+| Windows · Following a game | Android TV · Channel guide |
+| :---: | :---: |
+| ![Windows Sports view with the bell enabled for Boston at Chicago](docs/screenshots/windows-sports.png) | ![Android TV channel list with favorites and current and next programs](docs/screenshots/android-tv-guide.png) |
 
-Fork of [tbeezy/ynotv](https://github.com/tbeezy/ynotv) · [Credits](docs/credits.md) · [AGPL-3.0](LICENSE)
+*Screenshots use demo data.* [More Windows screenshots](docs/windows.md#screenshots-from-the-original-windows-app)
+
+## Windows features from the original ynoTV
+
+| Feature | What you can do |
+| --- | --- |
+| **Live TV and guide** | Preview channels in the program grid, search across multiple guides, rewind with timeshift and watch catch-up where supported. |
+| **Multiview and playback** | Watch up to four streams in a 2×2 grid, use picture-in-picture, cast to a TV or choose embedded mpv, a pop-out window or an external player. |
+| **Recording and reminders** | Record live TV, schedule DVR recordings and switch to a show when it starts using the watchlist and TV calendar. |
+| **Sports** | Check live scores and stats, link teams to channels and set backup streams. |
+| **Playlists and reliability** | Combine sources, edit groups, logos and guide mappings, export M3U playlists, check stream health and switch to a backup when a channel stalls. |
+| **Movies and series** | Browse VOD and local libraries, resume playback and find subtitles with OpenSubtitles or SubSource. |
+| **Integrations** | Connect Stremio, Nuvio or Jellyfin, track viewing with Trakt or Simkl, and share playback status on Discord. |
+| **Controls and appearance** | Customize keyboard shortcuts, use a gamepad or phone remote, and choose from 24 languages and 40+ themes. |
+
+The Android TV app focuses on live TV and sports. DVR, multiview and the VOD library are Windows features.
+
+<details>
+<summary><strong>Performance measurements</strong> · Search, channel switching and memory</summary>
+
+These tests compare successive development builds. Each row has its own baseline.
+
+| Test | Earlier build | After the change |
+| --- | ---: | ---: |
+| [Windows search](docs/performance-windows.md) across 7,500 channels and 7,500 programs | 7.91 s | 1.55 s |
+| [Local Full HD MPEG-TS channel switch](docs/tv-link.md) with timeshift on | 857 ms | 605 ms |
+| [Public HLS switch](docs/tv-link.md) between Full HD and 4K | 507 ms | 521.5 ms |
+| [4K player RAM](docs/efficiency.md) with a full buffer, Performance profile and timeshift off | 251.0 MiB | 233.3 MiB |
+
+Local channel switching improved, while the public HLS test was slightly slower. Results vary with hardware, stream format and provider. The linked test reports are in Portuguese.
+
+</details>
+
+[Windows guide](docs/windows.md) · [Android TV guide](android-tv/README.md) · [Credits](docs/credits.md) · [AGPL-3.0](LICENSE)
