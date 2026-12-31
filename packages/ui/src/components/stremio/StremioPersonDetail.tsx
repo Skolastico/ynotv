@@ -26,6 +26,8 @@ export interface PersonCredit {
   media_type: 'movie' | 'tv';
   title?: string;
   name?: string;
+  original_name?: string;
+  original_title?: string;
   poster_path?: string | null;
   backdrop_path?: string | null;
   release_date?: string;
@@ -130,7 +132,8 @@ function creditToStremioMeta(c: PersonCredit): StremioMeta {
   return {
     id: `tmdb:${c.id}`,
     type: isTV ? 'series' : 'movie',
-    name: c.title || c.name || '',
+    name: c.title || c.name || c.original_title || c.original_name || '',
+    originalName: c.original_title || c.original_name,
     poster: c.poster_path ? `https://image.tmdb.org/t/p/w342${c.poster_path}` : undefined,
     background: c.backdrop_path ? `https://image.tmdb.org/t/p/original${c.backdrop_path}` : undefined,
     description: '',

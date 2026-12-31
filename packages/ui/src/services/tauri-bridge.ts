@@ -1,3 +1,4 @@
+import { isLocalUrl } from '../utils/localMedia';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import * as dialog from '@tauri-apps/plugin-dialog';
@@ -422,7 +423,6 @@ export const Bridge = {
             try {
                 const resolved: string = await invoke('cast_resolve_url', { url: preRewriteUrl, userAgent });
                 castUrl = shouldRewrite ? rewriteTsToM3u8(resolved) : resolved;
-                console.log('[Bridge.loadVideo] Resolved cast URL:', castUrl);
             } catch (e) {
                 console.warn('[Bridge.loadVideo] Redirect resolve failed, using URL as-is:', e);
             }
@@ -443,7 +443,7 @@ export const Bridge = {
         }
         try {
             activeSubtitleTrackId = null;
-            await invoke('mpv_load', { url, live, userAgent });
+            await invoke('mpv_load', { url, live, userAgent, localSource: live && isLocalUrl(url) });
             return { success: true };
         } catch (e: any) {
             return { success: false, error: typeof e === 'string' ? e : translateNativeError(e.message) || i18n.t('player:unknownError') };
@@ -894,12 +894,12 @@ export const Bridge = {
     },
 
     // Popout MPV Controls
-    async popoutOpen(url: string, alwaysOnTop: boolean = false, customParams: string = '') {
-        return invoke('popout_open', { url, alwaysOnTop, customParams });
+    async popoutOpen(url: string, alwaysOnTop: boolean = false, customParams: string = '', userAgent?: string) {
+        return invoke('popout_open', { url, alwaysOnTop, customParams, userAgent });
     },
 
-    async popoutLoad(url: string) {
-        return invoke('popout_load', { url });
+    async popoutLoad(url: string, userAgent?: string) {
+        return invoke('popout_load', { url, userAgent });
     },
 
     async popoutStop() {

@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useToolbarDisclosure } from '../../hooks/useToolbarDisclosure';
 import { MultiviewCellMenu } from './MultiviewCellMenu';
+import { queueCanvasChange } from '../../services/canvasSessions';
 import { invoke, Channel } from '@tauri-apps/api/core';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { PlayIcon, PauseIcon, ReloadIcon, StopIcon, VolumeIcon, AspectRatioIcon } from './MultiviewIcons';
@@ -17,7 +18,8 @@ import './multiviewCellShared.css';
 import './CanvasMultiviewCell.css';
 
 interface CanvasMultiviewCellProps {
-    slotId: 2 | 3 | 4;
+    slotId: number;
+    userAgent?: string;
     channelName: string | null;
     channelUrl: string | null;
     sourceName: string | null;
@@ -30,6 +32,7 @@ interface CanvasMultiviewCellProps {
 
 export function CanvasMultiviewCell({
     slotId,
+    userAgent,
     channelName,
     channelUrl,
     sourceName,
@@ -45,6 +48,9 @@ export function CanvasMultiviewCell({
 
     const [volume, setVolume] = useState(100);
     const [muted, setMuted] = useState(true);
+    const [failed, setFailed] = useState(false);
+    const playback = useRef({ muted, volume });
+    playback.current = { muted, volume };
     const [playing, setPlaying] = useState(true);
     const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('fit');
     const [showAspectMenu, setShowAspectMenu] = useState(false);
@@ -86,10 +92,8 @@ export function CanvasMultiviewCell({
 
     // Start / Stop canvas stream whenever channelUrl, active, or hidden status changes
     useEffect(() => {
-        if (!channelUrl || !active || hidden) {
-            invoke('multiview_canvas_stop', { slotId }).catch(() => {});
-            return;
-        }
+        if (!channelUrl || !active || hidden) return;
+        setFailed(false);
 
         const canvas = canvasRef.current;
         const container = containerRef.current;
@@ -106,8 +110,9 @@ export function CanvasMultiviewCell({
         canvas.width = reqW;
         canvas.height = reqH;
 
-        const channel = new Channel<Uint8Array | number[]>();
-        channel.onmessage = (data) => {
+        let stopped = false;
+        const draw = (data: Uint8Array | number[]) => {
+            if (stopped) return;
             try {
                 const uint8 = data instanceof Uint8Array ? data : new Uint8Array(data);
                 if (uint8.byteLength < 8) return;
@@ -147,24 +152,28 @@ export function CanvasMultiviewCell({
             }
         };
 
-        invoke('multiview_canvas_start', {
-            slotId,
-            url: channelUrl,
-            width: reqW,
-            height: reqH,
-            channel,
-        }).catch((err) => {
-            console.error(`[CanvasMultiviewCell] Failed to start slot ${slotId}:`, err);
+        void queueCanvasChange(slotId, async () => {
+            if (stopped) return;
+            const channel = new Channel<Uint8Array | number[]>();
+            channel.onmessage = draw;
+            await invoke('multiview_canvas_start', {
+                slotId, url: channelUrl, userAgent, width: reqW, height: reqH, channel,
+            });
+            if (stopped) return;
+            const { volume, muted } = playback.current;
+            await Promise.all([
+                invoke('multiview_canvas_set_property', { slotId, property: 'volume', value: volume }),
+                invoke('multiview_canvas_set_property', { slotId, property: 'mute', value: muted }),
+            ]);
+        }).catch(() => {
+            if (!stopped) setFailed(true);
         });
 
-        // Set initial mute & volume
-        invoke('multiview_canvas_set_property', { slotId, property: 'mute', value: muted }).catch(() => {});
-        invoke('multiview_canvas_set_property', { slotId, property: 'volume', value: volume }).catch(() => {});
-
         return () => {
-            invoke('multiview_canvas_stop', { slotId }).catch(() => {});
+            stopped = true;
+            void queueCanvasChange(slotId, () => invoke<void>('multiview_canvas_stop', { slotId })).catch(() => {});
         };
-    }, [slotId, channelUrl, active, hidden]);
+    }, [slotId, channelUrl, userAgent, active, hidden]);
 
     // Handle container resize (debounced to avoid rapid reallocation during layout transitions)
     useEffect(() => {
@@ -254,7 +263,7 @@ export function CanvasMultiviewCell({
                 {active && (
                     <div className="multiview-cell-badge">
                         <span className="multiview-cell-slot-num">{slotId}</span>
-                        <span className="canvas-badge">LIBMPV</span>
+                        <span className="canvas-badge">{failed ? t('failedToLoadStream') : 'LIBMPV'}</span>
                         <span className="multiview-cell-channel-name">{displayName}</span>
                     </div>
                 )}

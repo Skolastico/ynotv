@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import type { WatchlistItem } from '../db';
+import { startWatchlistCountdown } from '../utils/watchlistSchedule';
 import { useEpgClockFormat } from '../stores/uiStore';
 import { formatTime } from '../utils/dateTime';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +16,7 @@ export interface WatchlistNotificationItem {
   sourceId: string;
   startTime: number;
   type: 'reminder' | 'autoswitch';
+  deadline: number;
 }
 
 interface WatchlistNotificationProps {
@@ -34,38 +35,26 @@ function NotificationItem({
   onDismiss: (id: number) => void;
 }) {
   useTranslation();
-  const [isHiding, setIsHiding] = useState(false);
-  const [progress, setProgress] = useState(100);
-
-  const handleDismiss = useCallback(() => {
-    setIsHiding(true);
-    setTimeout(() => onDismiss(notification.id), 300);
-  }, [notification.id, onDismiss]);
-
-  const handleSwitch = useCallback(() => {
-    onSwitch(notification);
-    handleDismiss();
-  }, [onSwitch, notification, handleDismiss]);
-
-  // Auto-dismiss after 10 seconds
+  const settled = useRef(false);
+  const remaining = () => Math.max(0, notification.deadline - Date.now());
+  const [duration] = useState(remaining);
+  const [seconds, setSeconds] = useState(() => Math.ceil(duration / 1000));
+  const finish = useCallback((tune: boolean) => {
+    if (settled.current) return;
+    settled.current = true;
+    onDismiss(notification.id);
+    if (tune) onSwitch(notification);
+  }, [onDismiss, notification, onSwitch]);
+  const handleDismiss = () => finish(false);
+  const handleSwitch = () => finish(true);
   useEffect(() => {
-    const duration = 10000;
-    const interval = 50;
-    const step = 100 / (duration / interval);
-
-    const timer = setInterval(() => {
-      setProgress((prev) => {
-        if (prev <= step) {
-          clearInterval(timer);
-          handleDismiss();
-          return 0;
-        }
-        return prev - step;
-      });
-    }, interval);
-
-    return () => clearInterval(timer);
-  }, [handleDismiss]);
+    const auto = notification.type === 'autoswitch';
+    const cancel = startWatchlistCountdown(notification.deadline, () => finish(auto));
+    const tick = auto ? setInterval(() => {
+      setSeconds(Math.ceil(Math.max(0, notification.deadline - Date.now()) / 1000));
+    }, 1000) : undefined;
+    return () => { cancel(); clearInterval(tick); };
+  }, [finish, notification]);
 
   const epgClockFormat = useEpgClockFormat();
 
@@ -74,16 +63,16 @@ function NotificationItem({
   };
 
   const isReminder = notification.type === 'reminder';
-  const isAutoswitch = notification.type === 'autoswitch';
+
 
   return (
-    <div className={`watchlist-notification ${isHiding ? 'hiding' : ''}`}>
+    <div className="watchlist-notification" role="status">
       <div className="watchlist-notification-header">
         <span className="watchlist-notification-icon">{isReminder ? '🔔' : '🔄'}</span>
         <span className="watchlist-notification-title">
-          {isReminder ? i18n.t('common:programStarting') : i18n.t('common:autoSwitched')}
+          {isReminder ? i18n.t('common:programStarting') : i18n.t('common:autoSwitch') + ' · ' + seconds + ' s'}
         </span>
-        <button className="watchlist-notification-close" onClick={handleDismiss}>
+        <button className="watchlist-notification-close" aria-label={i18n.t('common:dismiss')} onClick={handleDismiss}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <line x1="18" y1="6" x2="6" y2="18" />
             <line x1="6" y1="6" x2="18" y2="18" />
@@ -102,7 +91,7 @@ function NotificationItem({
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <polygon points="5 3 19 12 5 21 5 3" />
           </svg>
-          {isAutoswitch ? i18n.t('common:stayHere') : i18n.t('common:switchNow')}
+          {i18n.t('common:switchNow')}
         </button>
         <button className="watchlist-notification-btn dismiss" onClick={handleDismiss}>
           {i18n.t('common:dismiss')}
@@ -112,7 +101,7 @@ function NotificationItem({
       <div className="watchlist-notification-progress">
         <div
           className="watchlist-notification-progress-bar"
-          style={{ width: `${progress}%` }}
+          style={{ animationDuration: `${duration}ms` }}
         />
       </div>
     </div>

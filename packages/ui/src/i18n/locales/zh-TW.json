@@ -1430,6 +1430,7 @@
       "missingUserCode": "Simkl PIN 響應缺少 user_code"
     },
     "strem": {
+      "catalogScale": "目錄縮放",
       "title": "Strem 播放",
       "description": "選擇如何播放 Stremio 附加組件的流。",
       "pickerMode": "流選擇器模式",
@@ -1800,6 +1801,7 @@
         "Layout": "佈局"
       },
       "actions": {
+        "toggleDeinterlace": "去交錯 (MPV)",
         "togglePlay": "播放 / 暫停",
         "toggleMute": "靜音 / 取消靜音",
         "cycleSubtitle": "切換字幕（舊版）",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "可在 設定 → 快捷鍵 中配置"
     },
     "exportImport": {
+      "favoriteWarning": "只匯出直接連結。連結可能包含密碼，請勿分享檔案。",
       "autoBackup": {
         "title": "自動備份",
         "description": "依固定時間間隔自動儲存備份檔案，格式與下方的匯出選項相同。",
@@ -2073,8 +2076,8 @@
       "indefinitely": "無限期（直到需要空間）",
       "days_one": "{{count}} 天",
       "days_other": "{{count}} 天",
-      "autoConvert": "自動轉換錄製",
-      "autoConvertSub": "使用 FFmpeg 自動將完成的錄製轉換為 MP4 或 MKV 格式（無損流複製）。",
+      "autoConvert": "錄製與下載格式",
+      "autoConvertSub": "適用於錄影、電影和劇集。複製影音時無需重新編碼。",
       "keepOriginal": "無（保留原始 .ts）",
       "streamCompatibility": "流兼容性與安全",
       "streamCompatibilitySub": "錄製流段時配置 FFmpeg 安全嚴格性。",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} 分鐘"
     },
     "failover": {
+      "hideQualityTags": "隱藏頻道名稱中的畫質標籤",
+      "preferMeasuredQuality": "優先選擇實測解析度和位元率最高的來源",
+      "combineFailoverRows": "節目指南中每組顯示一列",
       "deleteAll": "全部刪除",
       "deleteAllTooltip": "刪除所有故障轉移組及其頻道對應",
       "deleteAllTitle": "刪除所有故障轉移組",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "徽標已鎖定 — 變更 EPG 配對、來源或自動配對將保留此徽標。"
   },
   "live": {
+    "internetRadio": "網路電台",
     "groupPickerDescription": "選擇一個群組，在其他小工具旁顯示該群組的頻道和正在播出的節目。",
     "active": "活躍",
     "clickPlusToSelect": "點擊 + 選擇頻道",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} 個電視節目"
   },
   "player": {
+    "atTime": "在指定時間",
+    "cancelTimer": "取消計時",
+    "playLater": "稍後播放",
+    "stopPlayback": "停止播放",
+    "playbackTimer": "播放計時器",
+    "gridSize": "最多 {{total}} 個頻道",
+    "savedLayouts": "已儲存的版面",
+    "layoutName": "版面名稱",
     "alignment": "對齊",
     "aspectRatio": "寬高比",
     "audioDelaySync": "音頻延遲 / 同步",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "ynoTV 有新版本可用！",
     "currentLabel": "當前：",
     "newLabel": "新：",
-    "guideAndRadioCpu": "節目表和廣播占用的 CPU 資源更少。",
-    "missingHlsSegment": "即使缺少一個 HLS 片段，直播仍可繼續播放。",
-    "unavailableChannels": "播放器能更快辨識無法收看的頻道。",
+    "savedChannelGrids": "儲存並重新開啟最多含 16 個直播頻道的分割畫面。",
+    "instantRecording": "按一下 DVR 開始錄影，再按一下即可停止。",
+    "safePlaylistSync": "同步大型播放清單時使用更少記憶體。",
     "whatsNew": "新功能：",
     "later": "稍後",
     "updateNow": "立即更新",

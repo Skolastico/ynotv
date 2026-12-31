@@ -1,3 +1,4 @@
+import { creditFromMeta } from '../services/vodBrowseQuery';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import i18n from '../i18n';
 import { isMouseBackButtonActive } from '../constants/shortcuts';
@@ -61,7 +62,7 @@ import {
 } from '../stores/uiStore';
 import type { StoredMovie, StoredSeries, StoredEpisode } from '../db';
 import { removeFromRecentlyWatched, recordVodWatch, recordEpisodeWatch, getEpisodeProgress, type EpisodeWatchHistory, db } from '../db';
-import { type MediaItem, type VodType, type VodPlayInfo } from '../types/media';
+import { getMediaId, type MediaItem, type VodType, type VodPlayInfo } from '../types/media';
 import { StalkerServerSearchView } from './vod/StalkerServerSearchView';
 import { STALKER_SERVER_SEARCH_ID } from '../stores/stalkerSearchStore';
 import { getStalkerSearchSources } from '../services/stalkerServerSearch';
@@ -281,14 +282,16 @@ export function VodPage({ type, onPlay, onClose, vodPlayerMode, onSelectVodPlaye
   const handleCastItemClick = useCallback((meta: StremioMeta) => {
     setActivePersonId(null);
     const targetType = meta.type;
+    const credit = creditFromMeta(meta);
+    setSelectedService(null);
     if (targetType === type) {
       setSelectedItem(null);
-      setSearchQuery(meta.name);
+      setSearchQuery(meta.name, credit);
       setSelectedCategoryId('all');
     } else {
       setSelectedItem(null);
       window.dispatchEvent(new CustomEvent('ynotv:search-vod', {
-        detail: { type: targetType, title: meta.name }
+        detail: { type: targetType, title: meta.name, credit }
       }));
     }
   }, [type, setSelectedItem, setSearchQuery, setSelectedCategoryId]);
@@ -955,6 +958,23 @@ export function VodPage({ type, onPlay, onClose, vodPlayerMode, onSelectVodPlaye
     }
   }, [searchQuery, prevViewState, selectedService, onClose]);
 
+  // A new callback or a refreshed copy of the same item isn't a navigation.
+  // Returning from a person to its parent item must not push the parent again.
+  const detailPath = JSON.stringify([
+    selectedService ?? null,
+    selectedItem ? [type, selectedItem.source_id, getMediaId(selectedItem)] : null,
+    activePersonId,
+  ]);
+  const detailDepth = activePersonId ? 3 : selectedItem ? 2 : selectedService ? 1 : 0;
+  const previousDetail = useRef({ path: '', depth: 0 });
+  useEffect(() => {
+    const previous = previousDetail.current;
+    previousDetail.current = { path: detailPath, depth: detailDepth };
+    if (detailDepth && previous.path !== detailPath && detailDepth >= previous.depth) {
+      window.history.pushState({ vodDetail: true }, '');
+    }
+  }, [detailPath, detailDepth]);
+
   // Handle mouse back button and browser back - close detail view
   useEffect(() => {
     const handleMouseBack = (e: MouseEvent) => {
@@ -998,11 +1018,6 @@ export function VodPage({ type, onPlay, onClose, vodPlayerMode, onSelectVodPlaye
 
     window.addEventListener('mousedown', handleMouseBack);
     window.addEventListener('popstate', handlePopState);
-
-    // Push state when opening detail so back button works
-    if (selectedItem || activePersonId || selectedService) {
-      window.history.pushState({ vodDetail: true }, '');
-    }
 
     return () => {
       window.removeEventListener('mousedown', handleMouseBack);

@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import i18n, { translateNativeError } from '../i18n';
+import { downloadContainer, downloadFilters, downloadTitle, ensureDownloadExtension, readDownloadFormat } from '../services/downloadFormat';
 import { useSettingsStore } from './settingsStore';
 
 export interface DownloadItem {
@@ -131,6 +132,7 @@ export const useDownloadStore = create<DownloadState>()(
           return;
         }
 
+        let startedId: string | undefined;
         try {
           // 1. Resolve save path
           let savePath = '';
@@ -139,9 +141,8 @@ export const useDownloadStore = create<DownloadState>()(
           } else {
             const { downloadsPath, separateDownloadFolders } = useSettingsStore.getState();
 
-            const isHls = url.includes('.m3u8') || url.includes('/mono.m3u8');
-            const ext = isHls ? 'mkv' : 'mp4';
-            const sanitizedTitle = title.replace(/[<>:"/\\|?*]/g, '_').substring(0, 50);
+            const ext = downloadContainer(url, await readDownloadFormat());
+            const sanitizedTitle = downloadTitle(title);
 
             if (downloadsPath) {
               const separator = downloadsPath.includes('\\') ? '\\' : '/';
@@ -174,10 +175,10 @@ export const useDownloadStore = create<DownloadState>()(
               // Prompt save dialog
               const selected = await save({
                 defaultPath: `${sanitizedTitle}.${ext}`,
-                filters: [{ name: 'Video', extensions: ['mp4', 'mkv', 'ts'] }]
+                filters: downloadFilters(ext)
               });
               if (!selected) return; // Canceled
-              savePath = selected;
+              savePath = ensureDownloadExtension(selected, ext);
             }
           }
 
@@ -211,6 +212,7 @@ export const useDownloadStore = create<DownloadState>()(
 
           // 4. If no active download is running, invoke Rust backend immediately
           if (!active) {
+            startedId = id;
             await invoke('download_media', {
               request: {
                 id,
@@ -225,7 +227,14 @@ export const useDownloadStore = create<DownloadState>()(
             });
           }
         } catch (error: any) {
-          console.error('[DownloadStore] Failed to start download:', error);
+          if (startedId) {
+            set(state => ({
+              downloads: state.downloads.map(d => d.id === startedId
+                ? { ...d, status: 'failed' as const, error: translateNativeError(error?.message) || String(error) }
+                : d),
+            }));
+            void get().processQueue();
+          }
           alert(`${i18n.t('common:failedToStartDownload')}: ${translateNativeError(error?.message) || error}`);
         }
       },
@@ -247,7 +256,7 @@ export const useDownloadStore = create<DownloadState>()(
           } else if (item.status === 'paused') {
             // Call delete_download_file to clean up the partial files
             try {
-              await invoke('delete_download_file', { path: item.savePath });
+              await invoke('delete_download_file', { path: item.savePath, partialId: item.id });
             } catch (err) {
               console.warn('[DownloadStore] Failed to delete file for paused download:', err);
             }
@@ -355,6 +364,10 @@ export const useDownloadStore = create<DownloadState>()(
           .find((d) => d.status === 'queued');
 
         if (nextItem) {
+          // Claim the slot before resolving a possibly slow provider URL.
+          set(state => ({
+            downloads: state.downloads.map(d => d.id === nextItem.id ? { ...d, status: 'downloading' as const } : d),
+          }));
           let downloadUrl = nextItem.url;
           let userAgent = nextItem.userAgent;
 
@@ -367,15 +380,15 @@ export const useDownloadStore = create<DownloadState>()(
               if (resolved.userAgent) {
                 userAgent = resolved.userAgent;
               }
-              console.log('[DownloadStore] Re-resolved URL for queued download:', nextItem.title, '->', downloadUrl);
-            } catch (err) {
-              console.warn('[DownloadStore] Failed to re-resolve URL before downloading, using original URL:', err);
+            } catch {
+              console.warn('[DownloadStore] Using original download address after refresh failed.');
             }
           }
 
+          if (!get().downloads.some(d => d.id === nextItem.id && d.status === 'downloading')) return;
           set((state) => ({
             downloads: (state.downloads || []).map((d) =>
-              d.id === nextItem.id ? { ...d, status: 'downloading' as const, url: downloadUrl, userAgent } : d
+              d.id === nextItem.id ? { ...d, url: downloadUrl, userAgent } : d
             ),
           }));
 
@@ -388,7 +401,7 @@ export const useDownloadStore = create<DownloadState>()(
                 save_path: nextItem.savePath,
                 user_agent: userAgent || null,
                 duration_secs: nextItem.durationSecs || null,
-                resume: nextItem.progress > 0,
+                resume: nextItem.bytesWritten > 0 || nextItem.progress > 0,
                 extract_subtitles: nextItem.extractSubtitles ?? true,
               }
             });

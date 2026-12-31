@@ -66,6 +66,7 @@ function addonHasResource(addon: InstalledAddon, resource: string): boolean {
 }
 
 export function StremioHome({ addons, onItemClick, onOpenAddonManager, navigation }: StremioHomeProps) {
+  const landscape = useUIStore(s => s.stremioLandscape);
   useTranslation();
   const searchQuery = useStremioSearchQuery();
   const view = useStremioView();
@@ -530,6 +531,7 @@ export function StremioHome({ addons, onItemClick, onOpenAddonManager, navigatio
               {searchRows.map((row) => (
                 <div key={row.id}>
                   <StremioCatalogRow
+                    landscape={landscape}
                     title={row.title}
                     items={row.items.slice(0, 20)}
                     onItemClick={handleItemClickWrapper}
@@ -552,10 +554,10 @@ export function StremioHome({ addons, onItemClick, onOpenAddonManager, navigatio
                               handleItemClickWrapper(item);
                             }}
                           >
-                            {item.poster && (
+                            {(item.poster || (landscape && item.background)) && (
                               <img
                                 className="stremio-meta-poster"
-                                src={item.poster}
+                                src={landscape ? item.background || item.poster : item.poster}
                                 alt={item.name}
                                 loading="lazy"
                                 onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
@@ -738,6 +740,7 @@ export function StremioHome({ addons, onItemClick, onOpenAddonManager, navigatio
 
         {traktCatalogsBeforeAddon && filteredCloudRows.map((row) => (
           <StremioCatalogRow
+            landscape={landscape}
             key={row.key}
             title={row.title}
             items={row.items}
@@ -754,6 +757,7 @@ export function StremioHome({ addons, onItemClick, onOpenAddonManager, navigatio
         {filteredRows.length > 0 && (
           filteredRows.map(({ addon, catalog }) => (
             <StremioCatalogRow
+              landscape={landscape}
               key={`${addon.id}:${catalog.type}:${catalog.id}`}
               title={`${catalog.name || addon.manifest.name} \u2014 ${catalog.type.charAt(0).toUpperCase() + catalog.type.slice(1)}`}
               addon={addon}
@@ -784,6 +788,7 @@ export function StremioHome({ addons, onItemClick, onOpenAddonManager, navigatio
 
         {!traktCatalogsBeforeAddon && filteredCloudRows.map((row) => (
           <StremioCatalogRow
+            landscape={landscape}
             key={row.key}
             title={row.title}
             items={row.items}

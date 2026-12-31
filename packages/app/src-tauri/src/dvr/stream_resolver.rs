@@ -34,7 +34,7 @@ pub async fn resolve_stream_url(
 
     // If we have a pre-resolved URL from the schedule, use it directly
     if let Some(ref url) = schedule.stream_url {
-        info!("Using pre-resolved stream URL from schedule: {}", url);
+        info!("Using the stream URL from schedule #{}", schedule.id);
         return Ok(url.clone());
     }
     
@@ -174,7 +174,7 @@ async fn get_stored_url(db: &DvrDatabase, channel_id: &str) -> Result<String> {
     
     match url {
         Some(url) => {
-            debug!("Found stored URL for channel {}: {}", channel_id, url);
+            debug!("Found stored URL for channel {}", channel_id);
             Ok(url)
         }
         None => {

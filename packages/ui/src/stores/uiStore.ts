@@ -1,3 +1,4 @@
+import type { VodCredit } from '../services/vodBrowseQuery';
 /**
  * UI State Store - Zustand store for transient UI state
  *
@@ -39,7 +40,8 @@ interface UIState {
   moviesSelectedItem: MediaItem | null;  // Currently selected movie detail
   setMoviesSelectedItem: (item: MediaItem | null) => void;
   moviesSearchQuery: string;  // Current search query
-  setMoviesSearchQuery: (query: string) => void;
+  moviesCredit?: VodCredit;
+  setMoviesSearchQuery: (query: string, credit?: VodCredit) => void;
 
   // Series page
   seriesSelectedCategory: string | null;
@@ -47,7 +49,8 @@ interface UIState {
   seriesSelectedItem: MediaItem | null;  // Currently selected series detail
   setSeriesSelectedItem: (item: MediaItem | null) => void;
   seriesSearchQuery: string;  // Current search query
-  setSeriesSearchQuery: (query: string) => void;
+  seriesCredit?: VodCredit;
+  setSeriesSearchQuery: (query: string, credit?: VodCredit) => void;
   seriesSelectedSeason: number | undefined;  // Selected season for series detail
   setSeriesSelectedSeason: (season: number | undefined) => void;
 
@@ -161,6 +164,10 @@ interface UIState {
   setNuvioTabSaveFn: (fn: (() => Promise<void>) | null) => void;
 
   // Poster sizes
+  stremioLandscape: boolean;
+  setStremioLandscape: (enabled: boolean) => void;
+  stremioScale: number;
+  setStremioScale: (value: number) => void;
   stremioPosterSize: number;
   setStremioPosterSize: (size: number) => void;
   nuvioPosterSize: number;
@@ -231,7 +238,7 @@ export const useUIStore = create<UIState>((set) => ({
   moviesSelectedItem: null,
   setMoviesSelectedItem: (item) => set({ moviesSelectedItem: item }),
   moviesSearchQuery: '',
-  setMoviesSearchQuery: (query) => set({ moviesSearchQuery: query }),
+  setMoviesSearchQuery: (query, credit) => set({ moviesSearchQuery: query, moviesCredit: credit }),
 
   // Series
   seriesSelectedCategory: null,
@@ -239,7 +246,7 @@ export const useUIStore = create<UIState>((set) => ({
   seriesSelectedItem: null,
   setSeriesSelectedItem: (item) => set({ seriesSelectedItem: item }),
   seriesSearchQuery: '',
-  setSeriesSearchQuery: (query) => set({ seriesSearchQuery: query }),
+  setSeriesSearchQuery: (query, credit) => set({ seriesSearchQuery: query, seriesCredit: credit }),
   seriesSelectedSeason: undefined,
   setSeriesSelectedSeason: (season) => set({ seriesSelectedSeason: season }),
 
@@ -479,6 +486,18 @@ export const useUIStore = create<UIState>((set) => ({
   nuvioTabSaveFn: null,
   setNuvioTabSaveFn: (fn) => set({ nuvioTabSaveFn: fn }),
 
+  stremioLandscape: typeof window !== 'undefined' && localStorage.getItem('stremioLandscape') === 'true',
+  setStremioLandscape: (enabled) => {
+    localStorage.setItem('stremioLandscape', String(enabled));
+    set({ stremioLandscape: enabled });
+  },
+  stremioScale: typeof window !== 'undefined'
+    ? Math.max(75, Math.min(150, Number(localStorage.getItem('stremioScale')) || 100)) : 100,
+  setStremioScale: (value) => {
+    const scale = Math.max(75, Math.min(150, value || 100));
+    localStorage.setItem('stremioScale', String(scale));
+    set({ stremioScale: scale });
+  },
   stremioPosterSize: typeof window !== 'undefined' ? parseInt(localStorage.getItem('stremioPosterSize') || '150', 10) : 150,
   setStremioPosterSize: (size) => {
     if (typeof window !== 'undefined') localStorage.setItem('stremioPosterSize', String(size));

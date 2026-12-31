@@ -1,3 +1,5 @@
+import { db } from '../../db';
+import { favoritePlaylist } from '../../services/favoritePlaylist';
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -134,6 +136,36 @@ export function ImportExportTab() {
         }
     };
 
+    const exportFavorites = async () => {
+        setIsProcessing(true);
+        setStatus(null);
+        try {
+            const sources = await window.storage.getSources();
+            if (!sources.data) throw new Error();
+            const enabled = sources.data.filter(s => s.enabled !== false).map(s => String(s.id));
+            const channels = await db.channels.whereRaw(
+                "is_favorite = 1 AND COALESCE(enabled, 1) NOT IN (0, '0', 'false') AND source_id IN (SELECT value FROM json_each(?))",
+                [JSON.stringify(enabled)]
+            ).toArray();
+            const { content, count, skipped } = favoritePlaylist(channels, i18n.t('common:favorites'));
+            const details = i18n.t('settings:sources.channelsCount', { count }) +
+                (skipped ? ' · ' + skipped + ' ' + i18n.t('epg:skipped') : '');
+            if (!count) {
+                setStatus({ type: 'error', message: skipped ? details : i18n.t('settings:favoriteManager.noFavorites') });
+                return;
+            }
+            const result = await window.storage.saveM3UFile(content, 'ynoTV-favorites');
+            if (result.canceled) return;
+            if (!result.success) throw new Error();
+            setStatus({ type: 'success', message: i18n.t('settings:playlists.exportSuccess') + ' ' + details });
+        } catch {
+            // Never print a stream URL or a credential-bearing provider error.
+            setStatus({ type: 'error', message: i18n.t('settings:failover.failedToSave') });
+        } finally {
+            setIsProcessing(false);
+        }
+    };
+
     const handleExport = async () => {
         setIsProcessing(true);
         setStatus(null);
@@ -220,6 +252,17 @@ export function ImportExportTab() {
                     style={{ maxWidth: '200px', borderColor: 'var(--surface-border)' }}
                 >
                     {isProcessing ? i18n.t('settings:exportImport.processing') : i18n.t('settings:exportImport.exportBtn')}
+                </button>
+            </div>
+
+            <div className="settings-section">
+                <div className="section-header"><h3>{i18n.t('common:favorites')} · M3U</h3></div>
+                <p className="section-description" id="favorites-export-warning">
+                    {i18n.t('settings:exportImport.favoriteWarning')}
+                </p>
+                <button className="sync-btn" onClick={exportFavorites} disabled={isProcessing}
+                    aria-describedby="favorites-export-warning">
+                    {i18n.t('common:contextMenu.exportM3u')}
                 </button>
             </div>
 

@@ -1,3 +1,6 @@
+import { compareQuality, type QualityMember } from '../utils/channelQuality';
+import { dbEvents } from '../db/sqlite-adapter';
+import { readGroupChannels } from './groupChannels';
 import { db, updateFailoverMembersBatch } from '../db';
 import i18n from '../i18n';
 import type { FailoverGroup, StoredChannel } from '../db';
@@ -14,7 +17,7 @@ export async function getFailoverGroupMembers(
     .sortBy('priority');
   if (!members.length) return [];
   const streamIds = members.map(m => m.stream_id);
-  const channels = await db.channels.where('stream_id').anyOf(streamIds).toArray();
+  const channels = await readGroupChannels({ members: streamIds, includeHidden: true });
 
   // Load enabled sources to filter
   const sourcesResult = window.storage ? await window.storage.getSources() : { data: [] };
@@ -28,7 +31,7 @@ export async function getFailoverGroupMembers(
       result.push({
         stream_id: m.stream_id,
         priority: m.priority,
-        name: ch.name,
+        name: ch.alias || ch.name,
         stream_icon: ch.stream_icon,
         source_id: ch.source_id,
         category_ids: ch.category_ids,
@@ -132,10 +135,32 @@ export async function getTeamPrimaryChannel(
   return null;
 }
 
+async function rankedChannels(streamId: string): Promise<StoredChannel[] | null> {
+  const members = await db.query<QualityMember>(`SELECT g.stream_id, g.group_id, g.priority,
+    m.resolution_height, m.resolution_width, m.video_bitrate_kbps, m.bitrate_kbps
+    FROM failover_group_members g LEFT JOIN channelMetadata m ON m.stream_id = g.stream_id
+    WHERE g.group_id = (SELECT group_id FROM failover_group_members WHERE stream_id = ?)`, [streamId]);
+  if (!members.length) return null;
+  const sources = await window.storage.getSources();
+  const enabled = (sources.data || []).filter(s => s.enabled !== false).map(s => String(s.id));
+  const channels = await readGroupChannels({ sources: enabled, members: members.map(m => m.stream_id) });
+  const byId = new Map(channels.map(channel => [channel.stream_id, channel]));
+  return members.sort(compareQuality).map(m => byId.get(m.stream_id)).filter((ch): ch is StoredChannel => !!ch);
+}
+
+export async function getBestGroupChannel(streamId: string) {
+  return (await rankedChannels(streamId))?.[0] ?? null;
+}
+
 /** Given a stream_id in a failover group or team channel links, return ordered enabled candidates after it */
 export async function getFailoverCandidatesAfter(
-  startStreamId: string
+  startStreamId: string,
+  measured = false
 ): Promise<StoredChannel[]> {
+  if (measured) {
+    const ordered = await rankedChannels(startStreamId);
+    if (ordered) return ordered.filter(ch => ch.stream_id !== startStreamId);
+  }
   const membership = await db.failoverGroupMembers
     .where('stream_id')
     .equals(startStreamId)
@@ -200,7 +225,7 @@ export async function getPrimaryChannelForGroup(
       // Load enabled sources to filter
       const sourcesResult = window.storage ? await window.storage.getSources() : { data: [] };
       const enabledSourceIds = new Set(sourcesResult.data?.filter((s: any) => s.enabled !== false).map((s: any) => s.id) || []);
-      if (enabledSourceIds.has(channel.source_id)) {
+      if (channel.enabled !== false && enabledSourceIds.has(channel.source_id)) {
         return channel;
       }
     }
@@ -569,7 +594,7 @@ export async function createFailoverGroupsBatch(
 export async function addChannelsToFailoverGroupBatch(
   groupId: string,
   streamIds: string[]
-): Promise<void> {
+): Promise<string[]> {
   // Fail loudly if any stream already belongs to a different group (the
   // UNIQUE stream_id constraint would otherwise reject the whole batch).
   await assertStreamsNotInOtherGroups(streamIds, groupId);
@@ -596,25 +621,44 @@ export async function addChannelsToFailoverGroupBatch(
   if (toAdd.length > 0) {
     await db.failoverGroupMembers.bulkPut(toAdd as any);
   }
+  return toAdd.map(m => m.stream_id);
+}
+
+// Undo only the memberships this scan created. Moving a channel to a different
+// group after the scan must never remove it from its new home.
+export interface GroupChange {
+  groupId: string;
+  streamIds: string[];
+  created: boolean;
+}
+
+export async function undoGroupChanges(changes: GroupChange[]) {
+  if (!changes.length) return;
+  await db.transaction('rw', [db.failoverGroups, db.failoverGroupMembers], async () => {
+    await db.execute(`DELETE FROM failover_group_members WHERE (group_id, stream_id) IN (
+      SELECT json_extract(g.value, '$.groupId'), sid.value
+      FROM json_each(?) g, json_each(g.value, '$.streamIds') sid
+    )`, [JSON.stringify(changes)]);
+    const created = changes.filter(c => c.created).map(c => c.groupId);
+    if (created.length) {
+      await db.execute(`DELETE FROM failover_groups
+        WHERE group_id IN (SELECT value FROM json_each(?))
+        AND NOT EXISTS (SELECT 1 FROM failover_group_members m WHERE m.group_id = failover_groups.group_id)`,
+        [JSON.stringify(created)]);
+    }
+  });
+  dbEvents.notify('failover_group_members', 'delete');
+  dbEvents.notify('failover_groups', 'delete');
 }
 
 
 /** Clean up failover members for channels/sources that no longer exist */
 export async function cleanupOrphanedFailoverMembers(): Promise<number> {
-  const allMembers = await db.failoverGroupMembers.toArray();
-  if (allMembers.length === 0) return 0;
-
-  const allChannels = await db.channels.toArray();
-  const channelStreamIds = new Set(allChannels.map((c) => c.stream_id));
-
-  const orphaned = allMembers.filter((m) => !channelStreamIds.has(m.stream_id));
-  if (orphaned.length > 0) {
-    for (const m of orphaned) {
-      if (m.id !== undefined) {
-        await db.failoverGroupMembers.delete(m.id);
-      }
-    }
-  }
-  return orphaned.length;
+  const deleted = await db.executeChanges(`DELETE FROM failover_group_members
+    WHERE NOT EXISTS (
+      SELECT 1 FROM channels WHERE stream_id = failover_group_members.stream_id
+    )`);
+  if (deleted) dbEvents.notify('failover_group_members', 'delete');
+  return deleted;
 }
 

@@ -21,6 +21,8 @@
 
 .stremio-main {
   flex: 1;
+  min-height: 0;
+  zoom: var(--strem-scale, 1);
   overflow-y: auto;
   overflow-x: hidden;
   padding: 0;
@@ -67,5 +69,19 @@
   .stremio-settings-container {
     padding: 8px 12px 24px;
   }
+}
+
+
+.stremio-page[data-landscape="true"] :is(.stremio-meta-grid, .stremio-library-grid, .stremio-search-expanded-grid) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--strem-poster-width, 150px) * 1.63)), 1fr));
+}
+
+.stremio-page[data-landscape="true"] :is(.stremio-meta-poster, .stremio-rw-poster-wrap) {
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.stremio-page[data-landscape="true"] .stremio-rw-card {
+  width: calc(var(--strem-poster-width, 150px) * 1.63);
 }
 

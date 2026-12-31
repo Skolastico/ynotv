@@ -1430,6 +1430,7 @@
       "missingUserCode": "استجابة رمز PIN من Simkl تفتقد user_code"
     },
     "strem": {
+      "catalogScale": "حجم عرض الكتالوج",
       "title": "تشغيل Strem",
       "description": "اختر كيف تُشغَّل البث من إضافات Stremio.",
       "pickerMode": "وضع اختيار البث",
@@ -1800,6 +1801,7 @@
         "Layout": "التخطيط"
       },
       "actions": {
+        "toggleDeinterlace": "إزالة التشابك (MPV)",
         "togglePlay": "تشغيل / إيقاف مؤقت",
         "toggleMute": "كتم / إلغاء الكتم",
         "cycleSubtitle": "التنقل بين الترجمات (قديم)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "قابل للتكوين في الإعدادات ← الاختصارات"
     },
     "exportImport": {
+      "favoriteWarning": "يتم تصدير الروابط المباشرة فقط. قد تتضمن كلمات مرور. لا تشارك الملف.",
       "autoBackup": {
         "title": "النسخ الاحتياطي التلقائي",
         "description": "يحفظ تلقائيًا ملف نسخة احتياطية على فترات منتظمة، باستخدام نفس تنسيق خيار التصدير أدناه.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "إلى أجل غير مسمى (حتى الحاجة إلى مساحة)",
       "days_one": "{{count}} يوم",
       "days_other": "{{count}} يوم",
-      "autoConvert": "التحويل التلقائي للتسجيلات",
-      "autoConvertSub": "حوّل التسجيلات المكتملة تلقائيًا إلى صيغة MP4 أو MKV باستخدام FFmpeg (نسخ البث دون فقدان).",
+      "autoConvert": "صيغة التسجيلات والتنزيلات",
+      "autoConvertSub": "ينطبق على التسجيلات والأفلام والحلقات. يُنسخ الفيديو والصوت دون إعادة ترميز.",
       "keepOriginal": "لا شيء (الاحتفاظ بـ .ts الأصلي)",
       "streamCompatibility": "توافق البث والأمان",
       "streamCompatibilitySub": "اضبط صرامة أمان FFmpeg عند تسجيل مقاطع البث.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} دقيقة"
     },
     "failover": {
+      "hideQualityTags": "إخفاء علامات الجودة في أسماء القنوات",
+      "preferMeasuredQuality": "تفضيل أعلى دقة ومعدل بت تم قياسهما",
+      "combineFailoverRows": "صف واحد لكل مجموعة في الدليل",
       "deleteAll": "حذف الكل",
       "deleteAllTooltip": "حذف كل مجموعات التبديل الاحتياطي وربط القنوات فيها",
       "deleteAllTitle": "حذف كل مجموعات التبديل الاحتياطي",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "الشعار مقفل — تغيير تطابق EPG أو المصدر أو المطابقة التلقائية سيحافظ على هذا الشعار."
   },
   "live": {
+    "internetRadio": "إذاعات الإنترنت",
     "groupPickerDescription": "اختر مجموعة لعرض قنواتها وبرامجها الحالية بجانب الأدوات الأخرى.",
     "active": "نشط",
     "clickPlusToSelect": "انقر + لاختيار قناة",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} برامج تلفزيونية"
   },
   "player": {
+    "atTime": "في وقت محدد",
+    "cancelTimer": "إلغاء المؤقت",
+    "playLater": "تشغيل لاحقًا",
+    "stopPlayback": "إيقاف التشغيل",
+    "playbackTimer": "مؤقت التشغيل",
+    "gridSize": "حتى {{total}} قناة",
+    "savedLayouts": "التخطيطات المحفوظة",
+    "layoutName": "اسم التخطيط",
     "alignment": "المحاذاة",
     "aspectRatio": "نسبة العرض إلى الارتفاع",
     "audioDelaySync": "تأخير/مزامنة الصوت",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "يتوفر إصدار جديد من ynoTV!",
     "currentLabel": "الحالي:",
     "newLabel": "الجديد:",
-    "guideAndRadioCpu": "يستهلك دليل البرامج والراديو موارد أقل من المعالج.",
-    "missingHlsSegment": "يمكن أن يستمر البث المباشر حتى عند فقدان مقطع HLS.",
-    "unavailableChannels": "يكتشف المشغّل القنوات غير المتاحة بسرعة أكبر.",
+    "savedChannelGrids": "احفظ شبكات تضم ما يصل إلى 16 قناة مباشرة وافتحها مجددًا.",
+    "instantRecording": "انقر على DVR لبدء التسجيل، وانقر مجددًا لإيقافه.",
+    "safePlaylistSync": "تستهلك مزامنة قوائم التشغيل الكبيرة ذاكرة أقل.",
     "whatsNew": "ما الجديد:",
     "later": "لاحقًا",
     "updateNow": "التحديث الآن",

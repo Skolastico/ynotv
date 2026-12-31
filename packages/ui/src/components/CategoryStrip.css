@@ -1472,4 +1472,33 @@ html.modern-ui-v3[data-theme]:has(.guide-transparent-mode) .category-strip.autoh
   }
 }
 
+.custom-group-actions {
+  display: grid;
+  width: min(208px, 85vw);
+}
+
+.custom-group-actions button {
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  border: 0;
+  border-radius: 4px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.custom-group-actions button:is(:hover, :focus-visible):enabled {
+  background: var(--surface-hover);
+}
+
+.custom-group-actions button:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.custom-group-actions .remove-group {
+  color: var(--status-live);
+}
+
 

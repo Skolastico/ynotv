@@ -1136,6 +1136,11 @@ export class SqliteDatabase {
         await db.execute(sql, params);
     }
 
+    async executeChanges(sql: string, params?: any[]): Promise<number> {
+        const db = await this.dbPromise;
+        return (await db.execute(sql, params)).rowsAffected;
+    }
+
     // Run a raw SELECT and return the rows, without reaching into the
     // protected dbPromise from services. Accepts `?`-style placeholders.
     async query<T = any>(sql: string, params?: any[]): Promise<T[]> {

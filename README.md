@@ -8,10 +8,10 @@ Bring your own M3U playlist, Xtream Codes account or Stalker portal (MAC address
 
 | Device | File to download | Guide |
 | --- | --- | --- |
-| Windows x64 | [2.8.1 installer](https://github.com/Skolastico/ynotv/releases/download/v2.8.1/ynoTV-2.8.1-windows-x64-setup.exe) | [Install and verify](docs/windows.md) |
+| Windows x64 | [2.9.0 installer](https://github.com/Skolastico/ynotv/releases/download/v2.9.0/ynoTV-2.9.0-windows-x64-setup.exe) | [Install and verify](docs/windows.md) |
 | Android TV, Google TV, phones and tablets (Android 6+) | [2.8.0 universal APK](https://github.com/Skolastico/ynotv/releases/download/v2.8.0/ynoTV-2.8.0-android-tv.apk) | [Install on Android](android-tv/README.md#install-and-try-it) |
 
-**2.8.1 is a Windows update.** Android stays on 2.8.0. If you have an older Android version, install the APK above over your existing app to keep your data.
+**2.9.0 is a Windows update.** Android stays on 2.8.0. Install over your existing version to keep your accounts and favorites.
 
 ## What Skolastico added
 
@@ -21,6 +21,8 @@ This fork builds on [tbeezy’s ynoTV 2.5.7](https://github.com/tbeezy/ynotv/tre
 - **[Controls for each screen](android-tv/README.md#touch-controls)** — Navigate by remote on a TV, tap to play on a phone or browse side by side on a tablet. Swipe for brightness and volume, or switch to picture-in-picture on supported devices.
 - **[PC-to-Android account transfer](android-tv/README.md#receive-accounts-from-windows)** — Windows finds TVs, phones and tablets on your network. Choose a device and confirm five matching digits on both screens. Choose **Send now** or **Automatic** for each Xtream, Stalker or online M3U source. Android saves it without switching away from what’s playing.
 - **[Alerts for individual games](docs/match-alerts.md)** — Select the bell in **Sports** on Windows or **Follow game** on Android. See goals, points and the final score over another stream, with team badges when available. Coverage depends on the competition.
+- **[Saved grids and playback controls](docs/windows.md#watching-tv)** — Reopen up to 16 live channels in one click, swap the small and large views in fullscreen, record until you stop or set a playback timer.
+- **[Channels and radio](docs/windows.md#channels-and-radio)** — Pick a quality from one channel row, import RTP multicast, browse internet radio or export favorites as M3U.
 - **Windows navigation** — The main menu adapts to narrow windows. Settings use grouped tabs, and the release dialog shows three highlights with the full history available in **About**.
 - **Startup, search and channel switching** — Windows loads screens on demand, searches large guides in batches and keeps your latest channel choice when requests finish out of order.
 - **Playback and memory** — Both apps skip redraws for hidden controls. Windows limits how much live video it reads ahead when timeshift is off. Android uses a smaller buffer on low-memory devices.
@@ -47,7 +49,7 @@ Install this edition once on each device. Both apps check **Skolastico/ynotv** f
 | Feature | What you can do |
 | --- | --- |
 | **Live TV and guide** | Preview channels in the program grid, search across multiple guides, rewind with timeshift and watch catch-up where supported. |
-| **Multiview and playback** | Watch up to four streams in a 2×2 grid, use picture-in-picture, cast to a TV or choose embedded mpv, a pop-out window or an external player. |
+| **Multiview and playback** | Watch four streams in a 2×2 grid, use picture-in-picture, cast to a TV or choose embedded mpv, a pop-out window or an external player. |
 | **Recording and reminders** | Record live TV, schedule DVR recordings and switch to a show when it starts using the watchlist and TV calendar. |
 | **Sports** | Check live scores and stats, link teams to channels and set backup streams. |
 | **Playlists and reliability** | Combine sources, edit groups, logos and guide mappings, export M3U playlists, check stream health and switch to a backup when a channel stalls. |

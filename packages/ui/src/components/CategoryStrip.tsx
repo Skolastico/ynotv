@@ -12,7 +12,7 @@ import { normalizeBoolean } from '../utils/db-helpers';
 import { matchesSearch } from '../utils/searchNormalization';
 import { useModal } from './Modal';
 import { useSettingsStore, type CategorySettings } from '../stores/settingsStore';
-import { createCustomGroup, deleteCustomGroup } from '../services/custom-groups';
+import { createCustomGroup, deleteCustomGroup, moveCustomGroup } from '../services/custom-groups';
 import { CustomGroupManager } from './CustomGroupManager';
 import { CreateCustomOptionModal } from './CreateCustomOptionModal';
 import { CategoryManager } from './settings/CategoryManager';
@@ -345,6 +345,41 @@ function FavoritesButton({ selectedCategoryId, onSelectCategory, onContextMenu }
         <ScrollingText className="category-name">{t('favorites')}</ScrollingText>
       </div>
       <span className="category-count">{favoriteCount ?? 0}</span>
+    </button>
+  );
+}
+
+function RadioButton({ selectedCategoryId, onSelectCategory }: {
+  selectedCategoryId: string | null;
+  onSelectCategory: (id: string | null) => void;
+}) {
+  const { t } = useTranslation('live');
+  const enabled = useEnabledSources();
+  const ids = JSON.stringify(Array.from(enabled ?? []).sort());
+  const count = useLiveQuery(
+    async () => ids === '[]' ? 0 : db.channels.countWhere(
+      "stream_type = 'radio' AND source_id IN (SELECT value FROM json_each(?)) AND (enabled IS NULL OR enabled NOT IN (0, '0', 'false'))",
+      [ids]
+    ),
+    [ids], 0, 0, 'channels'
+  );
+  if (!count) return null;
+  return (
+    <button
+      className={`category-item category-list-bar ${selectedCategoryId === '__radio__' ? 'selected' : ''}`}
+      onClick={() => onSelectCategory('__radio__')}
+    >
+      <div className="category-item-left">
+        <span className="category-icon">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <rect x="3" y="7" width="18" height="14" rx="2" />
+            <path d="M4 7 19 2M6 11h12M6 16h3" />
+            <circle cx="16" cy="16" r="2" />
+          </svg>
+        </span>
+        <ScrollingText className="category-name">{t('internetRadio')}</ScrollingText>
+      </div>
+      <span className="category-count">{count}</span>
     </button>
   );
 }
@@ -1707,6 +1742,7 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
   const showAllChannels = useSettingsStore((s) => s.showAllChannels);
   const showFavorites = useSettingsStore((s) => s.showFavorites);
   const showWatchlist = useSettingsStore((s) => s.showWatchlist);
+  const showIndividualChannels = useSettingsStore(s => s.showIndividualChannels);
   const showRecentlyViewed = useSettingsStore((s) => s.showRecentlyViewed);
   const favoritesMode = useSettingsStore((s) => s.favoritesMode);
 
@@ -1941,8 +1977,16 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
   const [logoEditorCategory, setLogoEditorCategory] = useState<{ categoryId: string, categoryName: string, sourceId: string } | null>(null);
 
   const customGroups = useLiveQuery(
-    () => db.customGroups.orderBy('display_order').toArray()
+    () => db.customGroups.orderBy('display_order').toArray(),
+    [],
+    undefined, 0, 'custom_groups'
   );
+  const groupPosition = contextMenu ? (customGroups?.findIndex(g => g.group_id === contextMenu.groupId) ?? -1) : -1;
+  const moveGroup = async (direction: -1 | 1) => {
+    if (!contextMenu || !customGroups) return;
+    setContextMenu(null);
+    await moveCustomGroup(customGroups, contextMenu.groupId, direction);
+  };
 
   // Per-source favorite counts (source_id -> count) for the per-source Favorites entries.
   // No table filter so it reacts to is_favorite changes on the channels table.
@@ -2159,6 +2203,7 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
       selectedCategoryId === '__all__' ||
       selectedCategoryId === '__favorites__' ||
       selectedCategoryId === '__watchlist__' ||
+      selectedCategoryId === '__radio__' ||
       selectedCategoryId === '__recent__'
     ) {
       resolved = true;
@@ -2449,8 +2494,9 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
     favoritesMode,
     perSourceFavoriteCounts,
     includeAllChannelsToPlaylist,
+    showIndividualChannels,
     searchQuery,
-  }), [filteredGroupedCategories, customPlaylists, allPlaylistCategoryLinks, allCategoryFolders, categoryNamesMap, totalPlaylistIndividualCounts, flatPlaylistIndividualCounts, manualCategoryChannelCounts, sources, sidebarSourcesOrder, expandedSources, expandedPlaylists, expandedFolders, pinnedCategories, pinnedFolders, categorySortOrder, favoritesMode, perSourceFavoriteCounts, includeAllChannelsToPlaylist, searchQuery]);
+  }), [filteredGroupedCategories, customPlaylists, allPlaylistCategoryLinks, allCategoryFolders, categoryNamesMap, totalPlaylistIndividualCounts, flatPlaylistIndividualCounts, manualCategoryChannelCounts, sources, sidebarSourcesOrder, expandedSources, expandedPlaylists, expandedFolders, pinnedCategories, pinnedFolders, categorySortOrder, favoritesMode, perSourceFavoriteCounts, includeAllChannelsToPlaylist, showIndividualChannels, searchQuery]);
 
   const rowsByOwner = useMemo(() => {
     const byOwner = new Map<string, SidebarRow[]>();
@@ -2628,7 +2674,11 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
 
   const handleContextMenu = (e: React.MouseEvent, groupId: string) => {
     e.preventDefault();
-    setContextMenu({ x: e.clientX, y: e.clientY, groupId });
+    setContextMenu({
+      x: Math.max(4, Math.min(e.clientX, window.innerWidth - 224)),
+      y: Math.max(4, Math.min(e.clientY, window.innerHeight - 178)),
+      groupId,
+    });
   };
 
   const handleSourceContextMenu = (e: React.MouseEvent, sourceId: string, sourceName: string) => {
@@ -2904,6 +2954,8 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
             onContextMenu={handleFavoritesContextMenu}
           />
         )}
+
+        <RadioButton selectedCategoryId={selectedCategoryId} onSelectCategory={onSelectCategory} />
 
         {/* "Watchlist" option */}
         {showWatchlist && (
@@ -3307,24 +3359,23 @@ export const CategoryStrip = memo(function CategoryStrip({ selectedCategoryId, o
             boxShadow: '0 4px 12px rgba(0,0,0,0.5)'
           }}
         >
-          <div
-            onClick={() => {
-              const grp = customGroups?.find(g => g.group_id === contextMenu.groupId);
-              if (grp) setManagingGroup({ id: grp.group_id, name: grp.name });
+          <div className="custom-group-actions" onKeyDown={e => { if (e.key === 'Escape') setContextMenu(null); }}>
+            <button type="button" onClick={() => {
+              const group = customGroups?.[groupPosition];
+              if (group) setManagingGroup({ id: group.group_id, name: group.name });
               setContextMenu(null);
-            }}
-            style={{ padding: '8px 12px', cursor: 'pointer', color: 'var(--text-primary)' }}
-          >
-            Manage
-          </div>
-          <div
-            onClick={() => {
+            }}>{i18n.t('common:manageCustomGroup')}</button>
+            <button type="button" disabled={groupPosition <= 0} onClick={() => void moveGroup(-1)}>
+              {i18n.t('common:moveUp')}
+            </button>
+            <button type="button" disabled={groupPosition < 0 || groupPosition + 1 >= (customGroups?.length ?? 0)}
+              onClick={() => void moveGroup(1)}>
+              {i18n.t('common:moveDown')}
+            </button>
+            <button type="button" className="remove-group" onClick={() => {
               handleDeleteGroup(contextMenu.groupId);
               setContextMenu(null);
-            }}
-            style={{ padding: '8px 12px', cursor: 'pointer', color: 'var(--status-live)' }}
-          >
-            Delete
+            }}>{i18n.t('common:delete')}</button>
           </div>
 
           {/* Overlay to close menu on click outside */}

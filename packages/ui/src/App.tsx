@@ -1,3 +1,8 @@
+import { PlaybackTimer } from './components/PlaybackTimer';
+import type { TimerTarget } from './stores/playbackTimerStore';
+import { gridSide, slotCount } from './utils/multiview';
+import { WatchlistMarks } from './components/WatchlistMark';
+import { representsStream } from './utils/channelQuality';
 import { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
 
 // Auto-sync check interval: 10 minutes
@@ -59,7 +64,7 @@ import { Logo } from './components/Logo';
 import { useSelectedCategory, useChannelSearch, useProgramSearch, useChannels, useCategories, useCurrentProgram, useSourceNameMap, parseCategoryIds } from './hooks/useChannels';
 import { epgTimeMs } from './utils/epgTime';
 import { usePhoneRemoteCompanion } from './hooks/usePhoneRemoteCompanion';
-import { getPrimaryChannelForGroup } from './services/failover-groups';
+import { getBestGroupChannel, getPrimaryChannelForGroup } from './services/failover-groups';
 import { jellyfinEmbedNotifyPlaybackEnded } from './services/jellyfin';
 import { useSportsSettingsStore } from './stores/sportsSettingsStore';
 import { useSportsPolling, isSportsCacheFresh } from './hooks/useSportsPolling';
@@ -299,7 +304,7 @@ async function resolveChannelNavList(
   currentChannels: StoredChannel[]
 ): Promise<{ list: StoredChannel[]; index: number; resolvedCategoryId: string | null }> {
   let list = currentChannels;
-  let index = list.findIndex((ch) => ch.stream_id === currentChannel.stream_id);
+  let index = list.findIndex(ch => representsStream(ch, currentChannel.stream_id));
   let resolvedCategoryId: string | null = null;
 
   if (index === -1) {
@@ -944,32 +949,10 @@ function App() {
     initialSavedState: savedLayoutState,
     settingsLoaded: layoutSettingsLoaded,
     mpvReady: mpvReady,
-    onLoadMainChannel: (channelName, channelUrl, sourceName) => {
-      // Update currentChannel when swap or restore happens - need to find the channel in db
-      // This is async so we can't block, but we should update the UI
-      if (channelUrl) {
-        db.channels.where('direct_url').equals(channelUrl).first().then(channel => {
-          if (channel) {
-            setCurrentChannel(channel);
-            // Also load the stream in MPV (for restore and swap scenarios)
-            // Use the ref to avoid stale closure issues
-            handlePlayChannelRef.current?.(channel, true); // true = autoSwitched (don't add to recent)
-          } else {
-            // Channel not found in db, create a minimal channel object
-            const minimalChannel: StoredChannel = {
-              stream_id: `swap_${Date.now()}`,
-              name: channelName || 'Unknown',
-              stream_icon: '',
-              epg_channel_id: '',
-              category_ids: [],
-              direct_url: channelUrl,
-              source_id: sourceName || 'unknown',
-            };
-            setCurrentChannel(minimalChannel);
-            handlePlayChannelRef.current?.(minimalChannel, true);
-          }
-        });
-      }
+    onLoadMainChannel: channel => handlePlayChannelRef.current?.(channel, true, true),
+    onLoadMainVod: info => {
+      setPlaybackSourceView(info.type === 'series' ? 'series' : 'movies');
+      return handlePlayVodRef.current(info);
     },
   });
 
@@ -983,6 +966,7 @@ function App() {
     reloadSlot,
     setSlotProperty,
     notifyMainLoaded,
+    notifyMainVod,
     syncMpvGeometry,
     isRestoring,
     engineMode: multiviewEngineMode,
@@ -1011,12 +995,8 @@ function App() {
   // Playback (needs callbacks from useLayoutPersistence)
   // ==========================================================================
   const playback = usePlayback({
-    rememberLastChannels,
-    reopenLastOnStartup,
-    savedLayoutState,
-    mpvReadyState: mpvReady,
-    syncMpvGeometry,
     notifyMainLoaded,
+    notifyMainVod,
     mpvListeners: mpv, // Pass shared MPV listeners to avoid duplicate state
   });
 
@@ -1780,21 +1760,11 @@ function useTmdbPresencePoster(
     onSendToSlot: async (slotIndex: number, channel: StoredChannel) => {
       // The phone sends the app's slot ids (2|3|4); keep accepting 0-based ids
       // from other callers for backward compatibility.
-      const slotId =
-        slotIndex >= 2 && slotIndex <= 4
-          ? (slotIndex as 2 | 3 | 4)
-          : (((slotIndex % 3) + 2) as 2 | 3 | 4);
-      // Ensure we're in a layout that supports the target slot, otherwise the
-      // slot window would land at a degenerate position.
-      const cur = multiviewLayoutRef.current;
-      const needsQuad = slotId === 3 || slotId === 4;
-      if (
-        (needsQuad && cur !== '2x2' && cur !== 'bigbottom') ||
-        (!needsQuad && (cur === 'main' || cur === 'pip'))
-      ) {
-        await rawSwitchLayout(needsQuad ? '2x2' : 'sbs');
+      const slotId = slotIndex >= 2 && slotIndex <= 16 ? slotIndex : (slotIndex % 3) + 2;
+      if (slotId > slotCount(multiviewLayoutRef.current)) {
+        await rawSwitchLayout(slotId > 9 ? '4x4' : slotId > 4 ? '3x3' : slotId > 2 ? '2x2' : 'sbs');
       }
-      sendToSlot(slotId, channel.alias || channel.name, channel.direct_url || '', channel.source_id);
+      sendToSlot(slotId, channel);
     },
     onSwitchLayout: (layout: string) => {
       const mapped = REMOTE_LAYOUT_MAP[layout];
@@ -1898,6 +1868,25 @@ function useTmdbPresencePoster(
     if (!showSettingsPopup) setStartAddingSource(false);
   }, [showSettingsPopup]);
   const [showConnectionInfo, setShowConnectionInfo] = useState(false);
+  const changingDeinterlace = useRef(false);
+  const handleToggleDeinterlace = useCallback(async () => {
+    if (!mpvReady || isCasting || !currentChannel || changingDeinterlace.current) return;
+    changingDeinterlace.current = true;
+    const label = i18n.t('settings:shortcuts.actions.toggleDeinterlace');
+    try {
+      // Let mpv select a hardware-compatible deinterlacer. Keep any custom vf
+      // chain intact, and avoid restarting the stream or the decoder.
+      const current = await Bridge.getProperty('deinterlace');
+      const enable = current !== true && current !== 'yes';
+      await Bridge.setProperty('deinterlace', enable ? 'yes' : 'no');
+      const status = enable ? i18n.t('common:enabled') : i18n.t('common:disabled');
+      useToastStore.getState().addToast(label + ' · ' + status, 'success');
+    } catch {
+      useToastStore.getState().addToast(label + ' · ' + i18n.t('common:errorPrefix'), 'error');
+    } finally {
+      changingDeinterlace.current = false;
+    }
+  }, [mpvReady, currentChannel, isCasting]);
   const handleToggleConnectionInfo = useCallback(() => {
     setShowConnectionInfo((prev) => !prev);
   }, []);
@@ -2014,6 +2003,7 @@ function useTmdbPresencePoster(
     }
 
     await handleStopRaw();
+    multiview.clearMain();
     clearAddonSubtitleTracksRef.current?.();
     setShowPlaybackDetailsModal(false);
     setJellyfinQueueOpen(false);
@@ -2039,7 +2029,7 @@ function useTmdbPresencePoster(
       // of other media don't see a lingering jellyfin destination.
       setPlaybackSourceView(null);
     }
-  }, [vodInfo, handleStopRaw, setActiveView, playbackSourceView, jellyfinEnabled]);
+  }, [vodInfo, handleStopRaw, setActiveView, playbackSourceView, jellyfinEnabled, multiview.clearMain]);
 
   // Jellyfin handoff: play the captured direct-stream URL through the app's
   // normal VOD pipeline (same as any movie) so the frontend's own player takes
@@ -2966,18 +2956,11 @@ function useTmdbPresencePoster(
   // ==========================================================================
   const {
     watchlistItems,
-    watchlistRefreshTrigger,
     watchlistNotifications,
-    setWatchlistNotifications,
     refreshWatchlist,
     handleWatchlistSwitch,
     handleWatchlistDismiss,
-  } = useWatchlist({
-    onAutoswitch: (channel) => {
-      addToRecentChannels(channel);
-      handlePlayChannel(channel, true); // true = autoSwitched
-    },
-  });
+  } = useWatchlist();
 
   // ==========================================================================
   // Window Manager (from useWindowManager)
@@ -3296,7 +3279,7 @@ function useTmdbPresencePoster(
   // ==========================================================================
   // Active Recordings
   // ==========================================================================
-  const { recordings: activeRecordings, isRecording: hasActiveRecording } = useActiveRecordings(5000);
+  const { recordings: activeRecordings, isRecording: hasActiveRecording, refresh: refreshRecordings } = useActiveRecordings(5000);
 
   // ==========================================================================
   // Advanced Search State
@@ -3611,9 +3594,12 @@ function useTmdbPresencePoster(
     const playSeq = ++playChannelSeqRef.current;
     let targetChannel = channel;
     let swappedToPrimary = false;
-    if (!autoSwitched && !directPlay && useSettingsStore.getState().failoverAlwaysPlayPrimary) {
+    const { preferMeasuredQuality, failoverAlwaysPlayPrimary } = useSettingsStore.getState();
+    if (!autoSwitched && !directPlay && channel.source_id !== 'vod' && (preferMeasuredQuality || failoverAlwaysPlayPrimary)) {
       try {
-        const primary = await getPrimaryChannelForGroup(channel.stream_id);
+        const primary = preferMeasuredQuality
+          ? await getBestGroupChannel(channel.stream_id)
+          : await getPrimaryChannelForGroup(channel.stream_id);
         if (primary) {
           targetChannel = primary;
           swappedToPrimary = true;
@@ -3656,6 +3642,7 @@ function useTmdbPresencePoster(
 
   // Channel queued by a live-sports play action while a multiview layout is
   // active — the user still has to pick which screen it goes to.
+  const [multiviewVodTarget, setMultiviewVodTarget] = useState<import('./types/media').VodPlayInfo | null>(null);
   const [multiviewPlayTarget, setMultiviewPlayTarget] = useState<StoredChannel | null>(null);
 
   // Sports entry points (sidebar drawer, Live Games modal, ticker) play
@@ -3742,16 +3729,72 @@ function useTmdbPresencePoster(
     }
   }, [handlePlayVod, popoutSwapVod, handlePlayVodInExternal, clearAddonSubtitleTracks]);
 
+  const playLibraryItem = useCallback((info: import('./types/media').VodPlayInfo, targetMode?: 'embedded' | 'popout' | 'external') => {
+    const mode = targetMode || info.preferredMode || vodPlayerModeRef.current;
+    if (multiviewLayout !== 'main' && mode === 'embedded') {
+      setMultiviewVodTarget(info);
+      return;
+    }
+    setPlaybackSourceView(info.type === 'series' ? 'series' : 'movies');
+    handlePlayVodWrapper(info, () => setActiveView('none'), targetMode);
+  }, [multiviewLayout, handlePlayVodWrapper, setActiveView]);
+
+  const handlePlaybackTimer = useCallback(async (target: TimerTarget) => {
+    try {
+      if (target.kind === 'stop') {
+        if (multiviewLayoutRef.current !== 'main') await rawSwitchLayout('main');
+        if (currentChannel) await handleStop();
+        return;
+      }
+
+      // Resolve the original source again at the deadline. Temporary portal URLs
+      // and the user’s browsing state can both change while the timer is armed.
+      if (target.kind === 'channel') {
+        const channel = await db.channels.get(target.id);
+        if (!channel || channel.source_id !== target.sourceId) throw new Error();
+        setActiveView('none');
+        await handlePlayChannelWrapper(channel, true, undefined, true);
+        return;
+      }
+
+      let info: import('./types/media').VodPlayInfo;
+      if (target.kind === 'movie') {
+        const movie = await db.vodMovies.get(target.id);
+        if (!movie?.direct_url || movie.source_id !== target.sourceId) throw new Error();
+        info = {
+          type: 'movie', source_id: movie.source_id, mediaId: movie.stream_id, url: movie.direct_url,
+          title: movie.title || movie.name, year: movie.year, plot: movie.plot, posterUrl: movie.stream_icon,
+          tmdbId: movie.tmdb_id, imdbId: movie.imdb_id,
+        };
+      } else {
+        const episode = await db.vodEpisodes.get(target.id);
+        const series = episode?.series_id && await db.vodSeries.get(episode.series_id);
+        if (!episode?.direct_url || !series || series.source_id !== target.sourceId) throw new Error();
+        info = {
+          type: 'series', source_id: target.sourceId, url: episode.direct_url, title: series.title || series.name,
+          mediaId: series.series_id + '_ep_' + episode.id, seriesId: series.series_id, episodeId: episode.id,
+          seasonNum: episode.season_num, episodeNum: episode.episode_num, episodeInfo: episode.title,
+          posterUrl: series.cover, plot: episode.plot || series.plot, tmdbId: series.tmdb_id, imdbId: series.imdb_id,
+        };
+      }
+      setPlaybackSourceView(info.type === 'movie' ? 'movies' : 'series');
+      handlePlayVodWrapper(info, () => setActiveView('none'), 'embedded');
+    } catch {
+      useToastStore.getState().addToast(i18n.t('player:failedToLoadStream'), 'error');
+    }
+  }, [rawSwitchLayout, currentChannel, handleStop, setActiveView, handlePlayChannelWrapper, handlePlayVodWrapper]);
+
   // ==========================================================================
   // Handle Watchlist Switch (needs access to handlePlayChannel)
   // ==========================================================================
   const handleWatchlistSwitchWrapper = useCallback(async (notification: import('./components/WatchlistNotification').WatchlistNotificationItem) => {
-    const channel = await db.channels.get(notification.channelId);
-    if (channel) {
+    const sequence = playChannelSeqRef.current;
+    await handleWatchlistSwitch(notification, channel => {
+      if (sequence !== playChannelSeqRef.current) return;
       addToRecentChannels(channel);
-      handlePlayChannelWrapper(channel);
-    }
-  }, [handlePlayChannelWrapper]);
+      void handlePlayChannelWrapper(channel, notification.type === 'autoswitch', undefined, true);
+    });
+  }, [handlePlayChannelWrapper, handleWatchlistSwitch]);
 
   // ==========================================================================
   // Stremio Playback Handler (listens for ynotv:stremio-play events)
@@ -4005,15 +4048,17 @@ function useTmdbPresencePoster(
 
   useEffect(() => {
     const searchHandler = (e: Event) => {
-      const { type, title } = (e as CustomEvent).detail;
+      const { type, title, credit } = (e as CustomEvent).detail;
       if (!title) return;
       const store = useUIStore.getState();
       if (type === 'movie') {
-        store.setMoviesSearchQuery(title);
+        store.setMoviesSearchQuery(title, credit);
+        store.setMoviesSelectedCategory('all');
         store.setMoviesSelectedItem(null);
         setActiveViewRef.current?.('movies');
       } else {
-        store.setSeriesSearchQuery(title);
+        store.setSeriesSearchQuery(title, credit);
+        store.setSeriesSelectedCategory('all');
         store.setSeriesSelectedItem(null);
         setActiveViewRef.current?.('series');
       }
@@ -4854,10 +4899,10 @@ function useTmdbPresencePoster(
           failoverNavAnchorRef.current = nextChannel;
           setFailoverNavAnchor(nextChannel);
         }
-        handlePlayChannel(nextChannel);
+        handlePlayChannelWrapper(nextChannel);
       }
     }
-  }, [currentChannels, currentChannel, handlePlayChannel, vodInfo, handlePlayVod, handleStop, setCategoryId, playJellyfinTarget]);
+  }, [currentChannels, currentChannel, handlePlayChannelWrapper, vodInfo, handlePlayVod, handleStop, setCategoryId, playJellyfinTarget]);
 
   const handleChannelDown = useCallback(async () => {
     // Jellyfin play queue first (see handleChannelUp): next/previous follow the
@@ -5081,10 +5126,10 @@ function useTmdbPresencePoster(
           failoverNavAnchorRef.current = nextChannel;
           setFailoverNavAnchor(nextChannel);
         }
-        handlePlayChannel(nextChannel);
+        handlePlayChannelWrapper(nextChannel);
       }
     }
-  }, [currentChannels, currentChannel, handlePlayChannel, vodInfo, handlePlayVod, handleStop, setCategoryId, playJellyfinTarget]);
+  }, [currentChannels, currentChannel, handlePlayChannelWrapper, vodInfo, handlePlayVod, handleStop, setCategoryId, playJellyfinTarget]);
 
   // The channel the guide grid should highlight and scroll to. With
   // failoverKeepView, the row the user picked stays visually selected even
@@ -5111,6 +5156,7 @@ function useTmdbPresencePoster(
     showSettingsPopup,
     showShortcutsOverlay,
     setShowShortcutsOverlay,
+    handleToggleDeinterlace,
     handleToggleConnectionInfo,
     categoriesOpen,
     categoriesHidden,
@@ -6446,13 +6492,23 @@ function useTmdbPresencePoster(
           <DownloadIndicator size="small" />
         </div>
 
+        <PlaybackTimer
+          playing={Boolean(currentChannel || multiviewSlots.some(slot => slot.active))}
+          onFire={handlePlaybackTimer}
+        />
+
         {/* Multiview Layout Picker */}
-        {!(activeView === 'none' && playbackSourceView) && (
+        {!(activeView === 'none' && playbackSourceView && multiviewLayout === 'main') && (
           <LayoutPicker
             currentLayout={multiviewLayout}
             onSelect={switchLayout}
             engineMode={multiviewEngineMode}
             onEngineChange={setMultiviewEngineMode}
+            presets={multiview.presets}
+            onSave={multiview.savePreset}
+            onRestore={multiview.restorePreset}
+            onRemove={multiview.removePreset}
+            canSave={Boolean((currentChannel && !vodInfo && currentChannel.stream_id !== 'vod' && !currentChannel.stream_id.startsWith('recording_')) || multiviewSlots.some(s => s.active && s.streamId))}
             isHeroPage={activeView === 'none'}
             onOpenChange={setLayoutPickerOpen}
           />
@@ -6669,22 +6725,27 @@ function useTmdbPresencePoster(
         currentChannel={currentChannel}
       />
 
-      {/* Multiview "send to screen" picker — shown when a sports play action
-          happens while a multiview layout is active */}
       <MultiviewPlayTargetPicker
-        channel={multiviewPlayTarget}
+        title={multiviewVodTarget?.title ?? multiviewPlayTarget?.alias ?? multiviewPlayTarget?.name ?? null}
         layout={multiviewLayout}
         slots={multiviewSlots}
         mainChannelName={currentChannel?.name || null}
-        onPlayMain={(channel) => {
-          handlePlayChannelWrapper(channel);
+        onSelect={id => {
+          if (multiviewVodTarget) {
+            if (id === 1) {
+              setPlaybackSourceView(multiviewVodTarget.type === 'series' ? 'series' : 'movies');
+              handlePlayVodWrapper(multiviewVodTarget, () => setActiveView('none'), 'embedded');
+            } else {
+              void multiview.sendVodToSlot(id, multiviewVodTarget).then(ok => { if (ok) setActiveView('none'); });
+            }
+          } else if (multiviewPlayTarget) {
+            if (id === 1) handlePlayChannelWrapper(multiviewPlayTarget);
+            else sendToSlot(id, multiviewPlayTarget);
+          }
           setMultiviewPlayTarget(null);
+          setMultiviewVodTarget(null);
         }}
-        onSendToSlot={(slotId, channel) => {
-          sendToSlot(slotId, channel.alias || channel.name, channel.direct_url || '', channel.source_id);
-          setMultiviewPlayTarget(null);
-        }}
-        onClose={() => setMultiviewPlayTarget(null)}
+        onClose={() => { setMultiviewPlayTarget(null); setMultiviewVodTarget(null); }}
       />
 
       {/* Overlay Widgets — all sit inside a shared WidgetBar flex container.
@@ -6695,7 +6756,7 @@ function useTmdbPresencePoster(
         !(currentChannel?.stream_id === 'vod' || currentChannel?.stream_id?.startsWith('recording_')) &&
         multiviewLayout !== 'sbs' &&
         multiviewLayout !== 'bigbottom' &&
-        multiviewLayout !== '2x2' && (
+        !gridSide(multiviewLayout) && (
         <WidgetBar cioEnabled={channelInfoOverlayEnabled} playerControlDesign={playerControlDesign}>
           {(() => {
             const activeWidgets: string[] = [];
@@ -6810,7 +6871,7 @@ function useTmdbPresencePoster(
       )}
 
       {/* Hero Screen Widgets Sidebar Panel */}
-      {activeView === 'none' && !currentChannel && !error && !isRestoring && multiviewLayout !== 'sbs' && multiviewLayout !== 'bigbottom' && multiviewLayout !== '2x2' && (
+      {activeView === 'none' && !currentChannel && !error && !isRestoring && multiviewLayout !== 'sbs' && multiviewLayout !== 'bigbottom' && !gridSide(multiviewLayout) && (
         <HeroWidgetsPanel
           sportsWidget={sportsOverlayWidget}
           sportsLiveSidebarWidget={sportsLiveSidebarWidget}
@@ -6888,7 +6949,7 @@ function useTmdbPresencePoster(
           !pipMode &&
           activeView === 'none' &&
           !categoriesOpen &&
-          multiviewLayout !== '2x2' &&
+          !gridSide(multiviewLayout) &&
           multiviewLayout !== 'bigbottom'
         }
         channel={guideHighlightChannel}
@@ -6954,6 +7015,8 @@ function useTmdbPresencePoster(
         onPlaylistNextItem={handlePlaylistNext}
         aspectRatio={heroAspectRatio}
         onSetAspectRatio={handleSetAspectRatio}
+        activeRecordings={activeRecordings}
+        refreshRecordings={refreshRecordings}
         onNavigateDvr={() => setActiveView('dvr')}
         onReplayStream={currentChannel ? () => handlePlayChannelWrapper(currentChannel) : undefined}
         onPlayChannel={handlePlayChannelWrapper}
@@ -7065,14 +7128,14 @@ function useTmdbPresencePoster(
           onMainTogglePlayPause={handleTogglePlay}
           onMainToggleMute={handleToggleMute}
           onMainSetVolume={(vol) => handleVolumeChange({ target: { value: vol.toString() } } as any)}
-          onSwapWithMain={(slotId) => swapWithMain(slotId, multiviewSlots)}
+          onSwapWithMain={(slotId) => swapWithMain(slotId)}
           onMainStop={handleStop}
           onMainReload={currentChannel ? () => handlePlayChannelWrapper(currentChannel) : () => {}}
           onStop={stopSlot}
           onReload={reloadSlot}
           onSetProperty={setSlotProperty}
           onSwitchLayout={switchLayout}
-          activeView={activeView}
+          activeView={activeView === 'guide' && guideTransparent ? 'none' : activeView}
           syncMpvGeometry={syncMpvGeometry}
         />
         </Suspense>
@@ -7235,7 +7298,7 @@ function useTmdbPresencePoster(
         // main-preview hole, so the primary native video still shows) to close
         // that gap. Split layouts still render .guide-info-pane, so they stay
         // covered by the existing CSS rule and don't need this.
-        const isGridMultiview = multiviewLayout === '2x2' || multiviewLayout === 'bigbottom';
+        const isGridMultiview = !!gridSide(multiviewLayout) || multiviewLayout === 'bigbottom';
         // The 3-column/alternate layout centers a 16:9 preview pane with space
         // around it. v1/v2 have no liquid-glass backdrop, so without a cover
         // that surrounding area is transparent and the desktop bleeds through.
@@ -7324,6 +7387,7 @@ function useTmdbPresencePoster(
       />
 
       {/* Channel Panel */}
+      <WatchlistMarks items={watchlistItems}>
       <ChannelPanel
         activeRecordings={activeRecordings}
         categoryId={isSearchMode || isWatchlistMode ? null : categoryId}
@@ -7355,7 +7419,7 @@ function useTmdbPresencePoster(
         multiviewEngineMode={multiviewEngineMode}
         onSendToSlot={sendToSlot}
         multiviewSlots={multiviewSlots}
-        onSwapWithMain={(slotId) => swapWithMain(slotId, multiviewSlots)}
+        onSwapWithMain={(slotId) => swapWithMain(slotId)}
         onStopSlot={stopSlot}
         onReloadSlot={reloadSlot}
         showSettingsPopup={showSettingsPopup || layoutPickerOpen}
@@ -7423,6 +7487,7 @@ function useTmdbPresencePoster(
             : handleToggleTransparentGuide
         }
       />
+      </WatchlistMarks>
 
       {/* Settings Panel - as popup overlay */}
       {showSettingsPopup && (
@@ -7580,10 +7645,7 @@ function useTmdbPresencePoster(
         <MoviesPage
           vodPlayerMode={vodPlayerMode}
           onSelectVodPlayerMode={setVodPlayerMode}
-          onPlay={(info, targetMode) => {
-            setPlaybackSourceView('movies');
-            handlePlayVodWrapper(info, () => setActiveView('none'), targetMode);
-          }}
+          onPlay={playLibraryItem}
           onClose={() => setActiveView('none')}
         />
       </TransitionView>
@@ -7593,10 +7655,7 @@ function useTmdbPresencePoster(
         <SeriesPage
           vodPlayerMode={vodPlayerMode}
           onSelectVodPlayerMode={setVodPlayerMode}
-          onPlay={(info, targetMode) => {
-            setPlaybackSourceView('series');
-            handlePlayVodWrapper(info, () => setActiveView('none'), targetMode);
-          }}
+          onPlay={playLibraryItem}
           onClose={() => setActiveView('none')}
         />
       </TransitionView>

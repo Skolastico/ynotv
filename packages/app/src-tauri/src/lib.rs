@@ -252,7 +252,8 @@ mod mpv_render_mac;
 mod mpv_macos;
 #[cfg(target_os = "windows")]
 mod mpv_windows;
-mod mpv_canvas;mod mpv_popout;
+mod mpv_canvas;
+mod mpv_popout;
 #[cfg(windows)]
 mod audio_capture;
 
@@ -294,6 +295,7 @@ pub(crate) async fn get_player_engine<R: Runtime>(app: &AppHandle<R>) -> PlayerE
 
 // DVR Module (Rust native implementation)
 mod dvr;
+mod media_download;
 use dvr::{DvrState, models::*};
 
 // System tray + minimize-to-tray support (desktop only)
@@ -1325,9 +1327,9 @@ async fn init_mpv<R: Runtime>(app: AppHandle<R>, args: Vec<String>) -> Result<()
 }
 
 #[tauri::command]
-async fn mpv_load<R: Runtime>(app: AppHandle<R>, url: String, live: Option<bool>, user_agent: Option<String>) -> Result<(), String> {
+async fn mpv_load<R: Runtime>(app: AppHandle<R>, url: String, live: Option<bool>, user_agent: Option<String>, local_source: Option<bool>) -> Result<(), String> {
     #[cfg(not(target_os = "windows"))]
-    let _ = (live, user_agent);
+    let _ = (live, user_agent, local_source);
     #[cfg(target_os = "macos")]
     {
         apply_quality_profile_on_load(&app, PlayerEngine::LibMpv).await;
@@ -1350,9 +1352,20 @@ async fn mpv_load<R: Runtime>(app: AppHandle<R>, url: String, live: Option<bool>
             // A paused timeshift session must be able to keep reading up to
             // its configured byte limit. Bound read-ahead only without it.
             let live = live.unwrap_or(false);
-            let timeshift = !live || read_store_setting(&app, "timeshiftEnabled")
-                .and_then(|v| v.as_bool()).unwrap_or(true);
-            mpv_windows::load_file(&app, url, live, timeshift, user_agent, &quality).await
+            let (timeshift, reconnect) = if live {
+                use tauri_plugin_store::StoreExt;
+                let store = app.store(".settings.dat").ok();
+                let settings = store.as_ref().and_then(|s| s.get("settings"));
+                let setting = |key: &str, default| {
+                    settings.as_ref().and_then(|v| v.get(key)).and_then(|v| v.as_bool())
+                        .or_else(|| store.as_ref()?.get(key)?.as_bool()).unwrap_or(default)
+                };
+                (setting("timeshiftEnabled", true),
+                 setting("stallDetectionEnabled", true) || setting("useEventBasedReconnect", false))
+            } else {
+                (true, false)
+            };
+            mpv_windows::load_file(&app, url, live, timeshift, reconnect, user_agent, &quality, local_source.unwrap_or(false)).await
         }
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -2323,6 +2336,7 @@ async fn popout_open<R: Runtime>(
     url: String,
     always_on_top: bool,
     custom_params: String,
+    user_agent: Option<String>,
 ) -> Result<(), String> {
     // Parse custom params string into lines
     let mut raw_params: Vec<String> = custom_params
@@ -2365,15 +2379,16 @@ async fn popout_open<R: Runtime>(
     }
 
     let safe_params = sanitize_mpv_args(raw_params);
-    mpv_popout::spawn_and_load(&app, url, always_on_top, safe_params).await
+    mpv_popout::spawn_and_load(&app, url, always_on_top, safe_params, user_agent).await
 }
 
 #[tauri::command]
 async fn popout_load<R: Runtime>(
     app: AppHandle<R>,
     url: String,
+    user_agent: Option<String>,
 ) -> Result<(), String> {
-    mpv_popout::load_url(&app, url).await
+    mpv_popout::load_url(&app, url, user_agent).await
 }
 
 #[tauri::command]
@@ -2568,7 +2583,7 @@ async fn update_dvr_stream_url(
     schedule_id: i64,
     stream_url: String,
 ) -> Result<(), String> {
-    debug!("[DVR Command] update_dvr_stream_url called for schedule {}: {}", schedule_id, stream_url);
+    debug!("[DVR Command] Updating stream URL for schedule {}", schedule_id);
 
     // Update the schedule with the resolved URL
     state.db.update_schedule_stream_url(schedule_id, &stream_url)
@@ -2586,10 +2601,13 @@ async fn cancel_recording(
 ) -> Result<(), String> {
     debug!("[DVR Command] cancel_recording called for schedule {}", id);
 
-    // First check if this is currently recording - if so, stop it
     let schedule = state.db.get_schedule(id)
         .map_err(|e| format!("Failed to get schedule: {}", e))?;
 
+    // Mark cancellation first so a delayed portal lookup cannot start an
+    // untracked recording after the user has already pressed stop.
+    state.db.cancel_schedule(id)
+        .map_err(|e| format!("Failed to cancel recording: {}", e))?;
     if let Some(ref s) = schedule {
         if matches!(s.status, crate::dvr::models::ScheduleStatus::Recording) {
             debug!("[DVR Command] Recording is active, stopping FFmpeg process...");
@@ -2597,10 +2615,6 @@ async fn cancel_recording(
                 .map_err(|e| format!("Failed to stop recording: {}", e))?;
         }
     }
-
-    // Cancel the schedule
-    state.db.cancel_schedule(id)
-        .map_err(|e| format!("Failed to cancel recording: {}", e))?;
 
     debug!("[DVR Command] Recording {} canceled successfully", id);
     Ok(())
@@ -2711,12 +2725,12 @@ async fn check_schedule_conflicts(
         .map_err(|e| format!("Failed to check conflicts: {}", e))?;
 
     // Check if max connections would be exceeded
-    let max_conn = max_connections.unwrap_or(1);
+    let max_conn = max_connections.filter(|n| *n > 0).unwrap_or(1);
     let would_exceed_limit = conflicts.len() as i32 >= max_conn;
     
     // Check if user is currently watching this source (relevant if recording is active or starts within 5 minutes)
     let now = chrono::Utc::now().timestamp();
-    let is_imminent_or_active = start <= now + 300 && end > now;
+    let is_imminent_or_active = start <= now + 300 && (end > now || end == 0 && max_connections == Some(1));
     let viewing_conflict = if is_imminent_or_active {
         state.check_viewing_conflict(&source_id, &channel_id).await
             .map_err(|e| format!("Failed to check viewing conflict: {}", e))?
@@ -3628,12 +3642,6 @@ enum DownloadControl {
     Pause,
 }
 
-enum DownloadError {
-    Canceled { bytes_written: u64, total_bytes: Option<u64>, progress: f64 },
-    Paused { bytes_written: u64, total_bytes: Option<u64>, progress: f64 },
-    Failed(String),
-}
-
 static ACTIVE_DOWNLOADS: once_cell::sync::Lazy<Arc<parking_lot::Mutex<HashMap<String, tokio::sync::watch::Sender<Option<DownloadControl>>>>>> =
     once_cell::sync::Lazy::new(|| Arc::new(parking_lot::Mutex::new(HashMap::new())));
 
@@ -3660,15 +3668,11 @@ async fn pause_download(id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn delete_download_file(path: String) -> Result<(), String> {
-    debug!("[Downloader] delete_download_file called for path={}", path);
-    let _ = tokio::fs::remove_file(&path).await;
-    let _ = tokio::fs::remove_file(format!("{}.ytdl", path)).await;
-
-    // Also clean up HLS temp paths
-    let temp_ts = format!("{}.temp.ts", path);
-    let _ = tokio::fs::remove_file(&temp_ts).await;
-    let _ = tokio::fs::remove_file(format!("{}.ytdl", temp_ts)).await;
+async fn delete_download_file(path: String, partial_id: String) -> Result<(), String> {
+    if ACTIVE_DOWNLOADS.lock().contains_key(&partial_id) {
+        return Err("Download is still running.".into());
+    }
+    media_download::Files::new(&path, &partial_id)?.discard(false).await;
     Ok(())
 }
 
@@ -3735,6 +3739,7 @@ async fn probe_hls_subtitle_stream_count(
     use tokio::process::Command;
 
     let mut cmd = Command::new(ffmpeg_path);
+    cmd.kill_on_drop(true);
     cmd.arg("-hide_banner");
     ffmpeg_hls_input_args(&mut cmd, user_agent);
     cmd.arg("-i").arg(source_url)
@@ -3766,6 +3771,7 @@ async fn probe_file_subtitle_stream_count(
     use tokio::process::Command;
 
     let mut cmd = Command::new(ffmpeg_path);
+    cmd.kill_on_drop(true);
     cmd.arg("-hide_banner")
         .arg("-i").arg(path)
         .stdin(std::process::Stdio::null())
@@ -3847,6 +3853,7 @@ async fn extract_hls_subtitle_container(
     use tokio::process::Command;
 
     let mut cmd = Command::new(ffmpeg_path);
+    cmd.kill_on_drop(true);
     cmd.arg("-hide_banner").arg("-nostdin");
     ffmpeg_hls_input_args(&mut cmd, user_agent);
     cmd.arg("-i").arg(source_url)
@@ -4103,6 +4110,7 @@ async fn post_process_mkv(
     let _ = app_handle.emit("download:event", &event);
 
     let mut cmd = Command::new(&ffmpeg_path);
+    cmd.kill_on_drop(true);
     cmd.arg("-i").arg(&temp_ts_path);
 
     if !using_hls_subtitle_container {
@@ -4164,16 +4172,13 @@ async fn post_process_mkv(
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
 
-    debug!("[PostProcessor] Running FFmpeg remux command: {:?}", cmd);
+    cmd.args(["-loglevel", "error", "-nostdin"]);
     let output = cmd.output().await
         .map_err(|e| format!("Failed to run FFmpeg post-processor: {}", e))?;
     if !output.status.success() {
-        let err_msg = String::from_utf8_lossy(&output.stderr);
-        error!("[PostProcessor] FFmpeg conversion failed: {}", err_msg);
-        return Err(format!("FFmpeg remux failed: {}", err_msg));
+        return Err("FFmpeg could not save the selected tracks in MKV.".into());
     }
 
-    let _ = tokio::fs::remove_file(&temp_ts_path).await;
     for sub in subtitle_paths {
         let _ = tokio::fs::remove_file(&sub).await;
     }
@@ -4186,163 +4191,68 @@ async fn post_process_mkv(
 }
 
 #[tauri::command]
-async fn download_media(
-    app_handle: tauri::AppHandle,
-    request: DownloadRequest,
-) -> Result<(), String> {
-    debug!("[Downloader] download_media called for title={} to={} resume={:?}", request.title, request.save_path, request.resume);
-    let id = request.id.clone();
-    let title = request.title.clone();
-    let url = request.url.clone();
-    let save_path = request.save_path.clone();
-    let user_agent = request.user_agent.clone();
-    let duration_secs = request.duration_secs;
-    let resume = request.resume;
-
-    let extract_subtitles = request.extract_subtitles;
-
+async fn download_media(app_handle: tauri::AppHandle, request: DownloadRequest) -> Result<(), String> {
+    let files = media_download::Files::new(&request.save_path, &request.id)?;
     let (cancel_tx, mut cancel_rx) = tokio::sync::watch::channel(None);
-    ACTIVE_DOWNLOADS.lock().insert(id.clone(), cancel_tx);
-
-    let app_handle_clone = app_handle.clone();
-    
+    {
+        let mut active = ACTIVE_DOWNLOADS.lock();
+        if active.contains_key(&request.id) { return Err("Download already in progress".into()); }
+        active.insert(request.id.clone(), cancel_tx);
+    }
     tokio::spawn(async move {
-        // Ensure parent directory exists (e.g. Movies, Series, Recordings subfolders)
-        if let Some(parent) = std::path::Path::new(&save_path).parent() {
-            let _ = tokio::fs::create_dir_all(parent).await;
-        }
-
-        // Use a temporary TS path for HLS-to-MKV so subtitles can be remuxed cleanly.
-        let is_hls = url.contains(".m3u8") || url.contains("/mono.m3u8");
-        let use_temp_ts = is_hls && save_path.ends_with(".mkv");
-        let active_save_path = if use_temp_ts {
-            format!("{}.temp.ts", save_path)
-        } else {
-            save_path.clone()
+        let progress = parking_lot::Mutex::new((0.0, None));
+        let report = |pct, bytes, total, speed| {
+            *progress.lock() = (pct, total);
+            let _ = app_handle.emit("download:event", DownloadProgressEvent {
+                id: request.id.clone(), title: request.title.clone(), status: "downloading".into(),
+                progress: pct, bytes_written: bytes, total_bytes: total, speed_bytes: speed,
+                file_path: request.save_path.clone(), error: None, status_text: None,
+            });
         };
-
-        let res = do_download(
-            app_handle_clone.clone(),
-            id.clone(),
-            title.clone(),
-            url.clone(),
-            active_save_path.clone(),
-            user_agent.clone(),
-            duration_secs,
-            resume,
-            &mut cancel_rx,
-        ).await;
-
-        ACTIVE_DOWNLOADS.lock().remove(&id);
-
-        let final_event = match res {
-            Ok(()) => {
-                let post_res = if use_temp_ts {
-                    post_process_mkv(
-                        app_handle_clone.clone(),
-                        id.clone(),
-                        title.clone(),
-                        std::path::PathBuf::from(&active_save_path),
-                        std::path::PathBuf::from(&save_path),
-                        Some(url.clone()),
-                        user_agent.clone(),
-                        duration_secs,
-                        extract_subtitles,
-                    ).await
-                } else {
-                    Ok(())
-                };
-
-                match post_res {
-                    Ok(()) => {
-                        DownloadProgressEvent {
-                            id,
-                            title,
-                            status: "completed".to_string(),
-                            progress: 100.0,
-                            bytes_written: 0,
-                            total_bytes: None,
-                            speed_bytes: 0,
-                            file_path: save_path,
-                            error: None,
-                            status_text: None,
-                        }
-                    }
-                    Err(post_err) => {
-                        let _ = tokio::fs::remove_file(&save_path).await;
-                        let _ = tokio::fs::remove_file(&active_save_path).await;
-                        let _ = tokio::fs::remove_file(format!("{}.ytdl", active_save_path)).await;
-
-                        DownloadProgressEvent {
-                            id,
-                            title,
-                            status: "failed".to_string(),
-                            progress: 0.0,
-                            bytes_written: 0,
-                            total_bytes: None,
-                            speed_bytes: 0,
-                            file_path: save_path,
-                            error: Some(format!("Post-processing failed: {}", post_err)),
-                            status_text: None,
-                        }
-                    }
-                }
+        let run = async {
+            if let Some(parent) = files.input().parent() {
+                tokio::fs::create_dir_all(parent).await.map_err(|e| e.to_string())?;
             }
-            Err(DownloadError::Canceled { bytes_written, total_bytes, progress }) => {
-                // Try to clean up partial file and sidecar
-                let _ = tokio::fs::remove_file(&active_save_path).await;
-                let _ = tokio::fs::remove_file(format!("{}.ytdl", active_save_path)).await;
-
-                DownloadProgressEvent {
-                    id,
-                    title,
-                    status: "canceled".to_string(),
-                    progress,
-                    bytes_written,
-                    total_bytes,
-                    speed_bytes: 0,
-                    file_path: save_path,
-                    error: None,
-                    status_text: None,
-                }
-            }
-            Err(DownloadError::Paused { bytes_written, total_bytes, progress }) => {
-                DownloadProgressEvent {
-                    id,
-                    title,
-                    status: "paused".to_string(),
-                    progress,
-                    bytes_written,
-                    total_bytes,
-                    speed_bytes: 0,
-                    file_path: save_path,
-                    error: None,
-                    status_text: None,
-                }
-            }
-            Err(DownloadError::Failed(e)) => {
-                // Clean up partial file on failure to avoid corruption
-                let _ = tokio::fs::remove_file(&active_save_path).await;
-                let _ = tokio::fs::remove_file(format!("{}.ytdl", active_save_path)).await;
-
-                DownloadProgressEvent {
-                    id,
-                    title,
-                    status: "failed".to_string(),
-                    progress: 0.0,
-                    bytes_written: 0,
-                    total_bytes: None,
-                    speed_bytes: 0,
-                    file_path: save_path,
-                    error: Some(e),
-                    status_text: None,
-                }
-            }
+            let ffmpeg = dvr::recorder::find_ffmpeg(&app_handle).ok();
+            let ytdl = find_ytdl_path().map(std::path::PathBuf::from);
+            let hls = media_download::transfer(
+                &request, &files, ffmpeg.as_deref(), ytdl.as_deref(), &report,
+            ).await?;
+            let bytes = files.size().await;
+            report(98.0, bytes, Some(bytes), 0);
+            let ready = if hls && files.is_mkv() && request.extract_subtitles.unwrap_or(true) {
+                post_process_mkv(
+                    app_handle.clone(), request.id.clone(), request.title.clone(),
+                    files.input().to_owned(), files.output().to_owned(), Some(request.url.clone()),
+                    request.user_agent.clone(), request.duration_secs, request.extract_subtitles,
+                ).await?;
+                files.output()
+            } else {
+                files.prepare(ffmpeg.as_deref()).await?
+            };
+            files.publish(ready).await
         };
-
-        let _ = app_handle_clone.emit("download:event", final_event);
+        let (status, error, completed) = tokio::select! {
+            result = run => match result {
+                Ok(bytes) => ("completed", None, Some(bytes)),
+                Err(err) => ("failed", Some(err), None),
+            },
+            _ = cancel_rx.changed() => match *cancel_rx.borrow() {
+                Some(DownloadControl::Pause) => ("paused", None, None),
+                _ => ("canceled", None, None),
+            },
+        };
+        let (pct, total) = *progress.lock();
+        let partial = if status == "paused" { files.size().await } else { 0 };
+        files.discard(status == "paused").await;
+        ACTIVE_DOWNLOADS.lock().remove(&request.id);
+        let _ = app_handle.emit("download:event", DownloadProgressEvent {
+            id: request.id, title: request.title, status: status.into(),
+            progress: if completed.is_some() { 100.0 } else if partial > 0 { pct } else { 0.0 },
+            bytes_written: completed.unwrap_or(partial), total_bytes: completed.or(total),
+            speed_bytes: 0, file_path: request.save_path, error, status_text: None,
+        });
     });
-
     Ok(())
 }
 
@@ -4433,470 +4343,6 @@ fn parse_ytdlp_line(line: &str) -> (Option<f64>, Option<u64>, Option<u64>) {
     }
 
     (progress, speed_bytes, total_bytes)
-}
-
-async fn do_download(
-    app_handle: tauri::AppHandle,
-    id: String,
-    title: String,
-    url: String,
-    save_path: String,
-    user_agent: Option<String>,
-    duration_secs: Option<u64>,
-    resume: Option<bool>,
-    cancel_rx: &mut tokio::sync::watch::Receiver<Option<DownloadControl>>,
-) -> Result<(), DownloadError> {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
-    use futures_util::StreamExt;
-
-    let is_hls = url.contains(".m3u8") || url.contains("/mono.m3u8");
-
-    if is_hls {
-        if let Some(ytdl_path) = find_ytdl_path() {
-            debug!("[Downloader] Using yt-dlp sidecar for HLS download: {}", ytdl_path);
-            let mut cmd = tokio::process::Command::new(ytdl_path);
-            
-            let ua = user_agent.as_deref().unwrap_or("");
-            let effective_ua = if ua.trim().is_empty() { "VLC/3.0.18 LibVLC/3.0.18" } else { ua };
-            cmd.arg("--user-agent").arg(effective_ua);
-            cmd.arg("--newline");
-            cmd.arg("--progress");
-
-            // Preserve HLS timestamps/container details; subtitles are extracted
-            // from the manifest by the FFmpeg post-processor.
-            cmd.arg("--hls-use-mpegts");
-            cmd.arg("--no-check-formats");
-            cmd.arg("--ignore-errors");
-            if let Ok(ffmpeg_path) = crate::dvr::recorder::find_ffmpeg(&app_handle) {
-                if let Some(parent) = ffmpeg_path.parent() {
-                    cmd.arg("--ffmpeg-location").arg(parent);
-                } else {
-                    cmd.arg("--ffmpeg-location").arg(&ffmpeg_path);
-                }
-            }
-
-            cmd.arg("-o").arg(&save_path)
-               .arg(&url)
-               .stdout(std::process::Stdio::piped())
-               .stderr(std::process::Stdio::piped());
-
-            #[cfg(windows)]
-            cmd.creation_flags(0x08000000);
-
-            let mut child = cmd.spawn().map_err(|e| DownloadError::Failed(format!("Failed to spawn yt-dlp: {}", e)))?;
-            let stdout = child.stdout.take().ok_or_else(|| DownloadError::Failed("Failed to open yt-dlp stdout".to_string()))?;
-            let mut reader = tokio::io::BufReader::new(stdout).lines();
-
-            if let Some(stderr) = child.stderr.take() {
-                tokio::spawn(async move {
-                    let mut err_reader = tokio::io::BufReader::new(stderr).lines();
-                    while let Ok(Some(line)) = err_reader.next_line().await {
-                        warn!("[yt-dlp stderr] {}", line);
-                    }
-                });
-            }
-
-            let mut last_emit = std::time::Instant::now();
-            let mut last_progress = 0.0;
-            let mut last_bytes = 0u64;
-            let mut last_total = None;
-
-            loop {
-                tokio::select! {
-                    line_res = reader.next_line() => {
-                        match line_res {
-                            Ok(Some(line)) => {
-                                if last_emit.elapsed() >= std::time::Duration::from_millis(500) {
-                                    let (progress_pct, speed, total) = parse_ytdlp_line(&line);
-                                    
-                                    if let Some(progress) = progress_pct {
-                                        let written = if let Some(tot) = total {
-                                            ((progress / 100.0) * tot as f64) as u64
-                                        } else {
-                                            0
-                                        };
-                                        let display_progress = if save_path.ends_with(".temp.ts") {
-                                            progress * 0.98
-                                        } else {
-                                            progress
-                                        };
-                                        last_progress = progress;
-                                        last_bytes = written;
-                                        last_total = total;
-
-                                        let event = DownloadProgressEvent {
-                                            id: id.clone(),
-                                            title: title.clone(),
-                                            status: "downloading".to_string(),
-                                            progress: display_progress,
-                                            bytes_written: written,
-                                            total_bytes: total,
-                                            speed_bytes: speed.unwrap_or(0),
-                                            file_path: save_path.clone(),
-                                            error: None,
-                                            status_text: None,
-                                        };
-                                        let _ = app_handle.emit("download:event", event);
-                                        last_emit = std::time::Instant::now();
-                                    }
-                                }
-                            }
-                            Ok(None) => break,
-                            Err(_) => break,
-                        }
-                    }
-                    _ = cancel_rx.changed() => {
-                        let ctrl = { *cancel_rx.borrow() };
-                        if let Some(c) = ctrl {
-                            let _ = child.kill().await;
-                            match c {
-                                DownloadControl::Cancel => {
-                                    return Err(DownloadError::Canceled {
-                                        bytes_written: last_bytes,
-                                        total_bytes: last_total,
-                                        progress: last_progress,
-                                    });
-                                }
-                                DownloadControl::Pause => {
-                                    return Err(DownloadError::Paused {
-                                        bytes_written: last_bytes,
-                                        total_bytes: last_total,
-                                        progress: last_progress,
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            let status = child.wait().await.map_err(|e| DownloadError::Failed(format!("yt-dlp wait error: {}", e)))?;
-            if status.success() {
-                return Ok(());
-            } else {
-                return Err(DownloadError::Failed("yt-dlp process failed".to_string()));
-            }
-        }
-
-        // Fallback to FFmpeg if yt-dlp is not available
-        let ffmpeg_path = match crate::dvr::recorder::find_ffmpeg(&app_handle) {
-            Ok(p) => p,
-            Err(e) => return Err(DownloadError::Failed(format!("FFmpeg not found: {}", e))),
-        };
-
-        let mut cmd = tokio::process::Command::new(ffmpeg_path);
-        
-        let ua = user_agent.as_deref().unwrap_or("");
-        let effective_ua = if ua.trim().is_empty() { "VLC/3.0.18 LibVLC/3.0.18" } else { ua };
-        cmd.arg("-user_agent").arg(effective_ua);
-        cmd.arg("-stats");
-
-        cmd.arg("-i").arg(&url)
-           .arg("-c").arg("copy")
-           .arg("-y")
-           .arg(&save_path)
-           .stdout(std::process::Stdio::piped())
-           .stderr(std::process::Stdio::piped());
-
-        #[cfg(windows)]
-        cmd.creation_flags(0x08000000);
-
-        let mut child = cmd.spawn().map_err(|e| DownloadError::Failed(format!("Failed to spawn FFmpeg: {}", e)))?;
-        let stderr = child.stderr.take().ok_or_else(|| DownloadError::Failed("Failed to open FFmpeg stderr".to_string()))?;
-        let mut reader = tokio::io::BufReader::new(stderr).lines();
-
-        let start_time = std::time::Instant::now();
-        let mut last_emit = std::time::Instant::now();
-        let mut resolved_duration_secs = duration_secs;
-        let mut last_progress = 0.0;
-        let mut last_bytes = 0u64;
-
-        loop {
-            tokio::select! {
-                line_res = reader.next_line() => {
-                    match line_res {
-                        Ok(Some(line)) => {
-                            // Try to parse "Duration: hh:mm:ss" if we don't have a duration yet
-                            if resolved_duration_secs.is_none() || resolved_duration_secs == Some(0) {
-                                if let Some(pos) = line.find("Duration: ") {
-                                    let dur_part = &line[pos + 10..];
-                                    let val_str = dur_part.split(',').next().unwrap_or("").trim();
-                                    let parts: Vec<&str> = val_str.split(':').collect();
-                                    if parts.len() == 3 {
-                                        if let (Ok(h), Ok(m), Ok(s)) = (
-                                            parts[0].parse::<f64>(),
-                                            parts[1].parse::<f64>(),
-                                            parts[2].parse::<f64>(),
-                                        ) {
-                                            let total_secs = h * 3600.0 + m * 60.0 + s;
-                                            if total_secs > 0.0 {
-                                                resolved_duration_secs = Some(total_secs as u64);
-                                                debug!("[Downloader] Parsed duration from FFmpeg: {}s", total_secs);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if last_emit.elapsed() >= std::time::Duration::from_millis(500) {
-                                let (secs, size_bytes) = parse_ffmpeg_line(&line);
-                                
-                                let progress = if let (Some(s), Some(dur)) = (secs, resolved_duration_secs) {
-                                    if dur > 0 {
-                                        ((s / dur as f64) * 100.0).min(100.0).max(0.0)
-                                    } else {
-                                        0.0
-                                    }
-                                } else {
-                                    0.0
-                                };
-
-                                let speed_bytes = if start_time.elapsed().as_secs_f64() > 0.0 {
-                                    (size_bytes.unwrap_or(0) as f64 / start_time.elapsed().as_secs_f64()) as u64
-                                } else {
-                                    0
-                                };
-
-                                 let display_progress = if save_path.ends_with(".temp.ts") {
-                                    progress * 0.98
-                                } else {
-                                    progress
-                                };
-                                last_progress = progress;
-                                last_bytes = size_bytes.unwrap_or(0);
-
-                                let event = DownloadProgressEvent {
-                                    id: id.clone(),
-                                    title: title.clone(),
-                                    status: "downloading".to_string(),
-                                    progress: display_progress,
-                                    bytes_written: size_bytes.unwrap_or(0),
-                                    total_bytes: None,
-                                    speed_bytes,
-                                    file_path: save_path.clone(),
-                                    error: None,
-                                    status_text: None,
-                                };
-                                let _ = app_handle.emit("download:event", event);
-                                last_emit = std::time::Instant::now();
-                            }
-                        }
-                        Ok(None) => break,
-                        Err(_) => break,
-                    }
-                }
-                _ = cancel_rx.changed() => {
-                    let ctrl = { *cancel_rx.borrow() };
-                    if let Some(c) = ctrl {
-                        let _ = child.kill().await;
-                        match c {
-                            DownloadControl::Cancel => {
-                                return Err(DownloadError::Canceled {
-                                    bytes_written: last_bytes,
-                                    total_bytes: None,
-                                    progress: last_progress,
-                                });
-                            }
-                            DownloadControl::Pause => {
-                                return Err(DownloadError::Paused {
-                                    bytes_written: last_bytes,
-                                    total_bytes: None,
-                                    progress: last_progress,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        let status = child.wait().await.map_err(|e| DownloadError::Failed(format!("FFmpeg wait error: {}", e)))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(DownloadError::Failed("FFmpeg process failed".to_string()))
-        }
-    } else {
-        let ua = user_agent.unwrap_or_else(|| "VLC/3.0.18 LibVLC/3.0.18".to_string());
-        let client = reqwest::Client::builder()
-            .user_agent(ua)
-            .build()
-            .map_err(|e| DownloadError::Failed(format!("Failed to build client: {}", e)))?;
-
-        let mut req = client.get(&url);
-
-        let mut file_exists = false;
-        let mut bytes_written = 0u64;
-        let mut open_options = tokio::fs::OpenOptions::new();
-
-        if resume == Some(true) {
-            if let Ok(metadata) = tokio::fs::metadata(&save_path).await {
-                if metadata.is_file() {
-                    let file_len = metadata.len();
-                    if file_len > 0 {
-                        bytes_written = file_len;
-                        file_exists = true;
-                    }
-                }
-            }
-        }
-
-        if file_exists {
-            req = req.header(reqwest::header::RANGE, format!("bytes={}-", bytes_written));
-            open_options.write(true).append(true);
-        } else {
-            if let Some(parent) = std::path::Path::new(&save_path).parent() {
-                let _ = tokio::fs::create_dir_all(parent).await;
-            }
-            open_options.write(true).create(true).truncate(true);
-        }
-
-        let res = req.send().await.map_err(|e| DownloadError::Failed(format!("HTTP request failed: {}", e)))?;
-        if !res.status().is_success() {
-            return Err(DownloadError::Failed(format!("Server returned HTTP status {}", res.status())));
-        }
-
-        let is_partial = res.status() == reqwest::StatusCode::PARTIAL_CONTENT;
-        if !is_partial && file_exists {
-            // Server did not support range or returned full content, reset to start
-            bytes_written = 0;
-            open_options = tokio::fs::OpenOptions::new();
-            open_options.write(true).create(true).truncate(true);
-        }
-
-        let mut file = open_options.open(&save_path).await.map_err(|e| DownloadError::Failed(format!("Failed to open output file: {}", e)))?;
-
-        let total_bytes = if is_partial {
-            res.content_length().map(|len| len + bytes_written)
-        } else {
-            res.content_length()
-        };
-
-        let mut stream = res.bytes_stream();
-
-        let mut last_emit = std::time::Instant::now();
-        let mut last_bytes = bytes_written;
-        let mut last_progress = if let Some(total) = total_bytes {
-            if total > 0 {
-                ((bytes_written as f64 / total as f64) * 100.0).min(100.0).max(0.0)
-            } else {
-                0.0
-            }
-        } else {
-            0.0
-        };
-
-        loop {
-            tokio::select! {
-                item_opt = stream.next() => {
-                    match item_opt {
-                        Some(item) => {
-                            let chunk = item.map_err(|e| DownloadError::Failed(format!("Network error: {}", e)))?;
-                            file.write_all(&chunk).await.map_err(|e| DownloadError::Failed(format!("Write failed: {}", e)))?;
-                            bytes_written += chunk.len() as u64;
-
-                            if last_emit.elapsed() >= std::time::Duration::from_millis(500) {
-                                let elapsed = last_emit.elapsed().as_secs_f64();
-                                let speed = if elapsed > 0.0 {
-                                    ((bytes_written - last_bytes) as f64 / elapsed) as u64
-                                } else {
-                                    0
-                                };
-                                last_emit = std::time::Instant::now();
-                                last_bytes = bytes_written;
-
-                                let progress = if let Some(total) = total_bytes {
-                                    if total > 0 {
-                                        ((bytes_written as f64 / total as f64) * 100.0).min(100.0).max(0.0)
-                                    } else {
-                                        0.0
-                                    }
-                                } else {
-                                    0.0
-                                };
-                                let display_progress = if save_path.ends_with(".temp.ts") {
-                                    progress * 0.98
-                                } else {
-                                    progress
-                                };
-                                last_progress = progress;
-
-                                let event = DownloadProgressEvent {
-                                    id: id.clone(),
-                                    title: title.clone(),
-                                    status: "downloading".to_string(),
-                                    progress: display_progress,
-                                    bytes_written,
-                                    total_bytes,
-                                    speed_bytes: speed,
-                                    file_path: save_path.clone(),
-                                    error: None,
-                                    status_text: None,
-                                };
-                                let _ = app_handle.emit("download:event", event);
-                            }
-                        }
-                        None => break,
-                    }
-                }
-                _ = cancel_rx.changed() => {
-                    let ctrl = { *cancel_rx.borrow() };
-                    if let Some(c) = ctrl {
-                        match c {
-                            DownloadControl::Cancel => {
-                                return Err(DownloadError::Canceled {
-                                    bytes_written,
-                                    total_bytes,
-                                    progress: last_progress,
-                                });
-                            }
-                            DownloadControl::Pause => {
-                                return Err(DownloadError::Paused {
-                                    bytes_written,
-                                    total_bytes,
-                                    progress: last_progress,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        file.flush().await.map_err(|e| DownloadError::Failed(e.to_string()))?;
-        Ok(())
-    }
-}
-
-fn parse_ffmpeg_line(line: &str) -> (Option<f64>, Option<u64>) {
-    let mut secs = None;
-    let mut size_bytes = None;
-    
-    if let Some(pos) = line.rfind("time=") {
-        let time_part = &line[pos + 5..];
-        let val_str = time_part.split_whitespace().next().unwrap_or("");
-        let parts: Vec<&str> = val_str.split(':').collect();
-        if parts.len() == 3 {
-            if let (Ok(h), Ok(m), Ok(s)) = (
-                parts[0].parse::<f64>(),
-                parts[1].parse::<f64>(),
-                parts[2].parse::<f64>(),
-            ) {
-                secs = Some(h * 3600.0 + m * 60.0 + s);
-            }
-        }
-    }
-    
-    if let Some(pos) = line.rfind("size=") {
-        let size_part = &line[pos + 5..];
-        let val_str = size_part.split_whitespace().next().unwrap_or("");
-        let clean_val: String = val_str.chars().filter(|c| c.is_ascii_digit()).collect();
-        if let Ok(kb) = clean_val.parse::<u64>() {
-            size_bytes = Some(kb * 1024);
-        }
-    }
-    
-    (secs, size_bytes)
 }
 
 #[tauri::command]

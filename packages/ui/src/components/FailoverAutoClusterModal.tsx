@@ -13,6 +13,8 @@ import {
 import {
   createFailoverGroupsBatch,
   addChannelsToFailoverGroupBatch,
+  undoGroupChanges,
+  type GroupChange,
 } from '../services/failover-groups';
 import './FailoverAutoClusterModal.css';
 
@@ -200,6 +202,7 @@ export function FailoverAutoClusterModal({
   const [existingAdditions, setExistingAdditions] = useState<ExistingGroupAddition[]>([]);
   const [acceptedGroupKeys, setAcceptedGroupKeys] = useState<Set<string>>(new Set());
   const [acceptedAdditionGroupIds, setAcceptedAdditionGroupIds] = useState<Set<string>>(new Set());
+  const [history, setHistory] = useState<{ changes: GroupChange[]; keys: string[] }[]>([]);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -335,7 +338,7 @@ export function FailoverAutoClusterModal({
       if (!categorySearch.trim()) return true;
       const q = categorySearch.toLowerCase();
       return (
-        (c.category_name || '').toLowerCase().includes(q) ||
+        (c.alias || c.category_name || '').toLowerCase().includes(q) ||
         (sourceMap.get(sId) || '').toLowerCase().includes(q)
       );
     });
@@ -422,6 +425,7 @@ export function FailoverAutoClusterModal({
       const result = await clusterChannelsIntoFailoverGroups(config);
       setProposedGroups(result.proposedGroups);
       setExistingAdditions(result.existingAdditions);
+      setHistory([]);
       setAcceptedGroupKeys(new Set());
       setAcceptedAdditionGroupIds(new Set());
       setSaveError(null);
@@ -442,17 +446,46 @@ export function FailoverAutoClusterModal({
     selectedCategoryIds,
   ]);
 
+  const handleUndo = async () => {
+    const last = history[history.length - 1];
+    if (!last || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await undoGroupChanges(last.changes);
+      setHistory(prev => prev.slice(0, -1));
+      setAcceptedGroupKeys(prev => {
+        const updated = new Set(prev);
+        last.keys.forEach(key => updated.delete(key));
+        return updated;
+      });
+      setAcceptedAdditionGroupIds(prev => {
+        const updated = new Set(prev);
+        last.changes.forEach(change => updated.delete(change.groupId));
+        return updated;
+      });
+      onSuccess?.();
+    } catch {
+      setSaveError(i18n.t('settings:failover.failedToSave'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Accept a single proposed group
   const handleAcceptGroup = async (group: ProposedFailoverGroup) => {
     setSaving(true);
     setSaveError(null);
     try {
-      await createFailoverGroupsBatch([
+      const [groupId] = await createFailoverGroupsBatch([
         {
           name: group.name,
           streamIds: group.channels.map((c) => c.stream_id),
         },
       ]);
+      setHistory(prev => [...prev, { keys: [group.key], changes: [
+        { groupId, streamIds: group.channels.map(c => c.stream_id), created: true },
+      ] }]);
       setAcceptedGroupKeys((prev) => new Set([...prev, group.key]));
       onSuccess?.();
     } catch (e: any) {
@@ -468,10 +501,13 @@ export function FailoverAutoClusterModal({
     setSaving(true);
     setSaveError(null);
     try {
-      await addChannelsToFailoverGroupBatch(
+      const added = await addChannelsToFailoverGroupBatch(
         addition.groupId,
         addition.candidates.map((c) => c.channel.stream_id)
       );
+      if (added.length) setHistory(prev => [...prev, { keys: [], changes: [
+        { groupId: addition.groupId, streamIds: added, created: false },
+      ] }]);
       setAcceptedAdditionGroupIds((prev) => new Set([...prev, addition.groupId]));
       onSuccess?.();
     } catch (e: any) {
@@ -494,7 +530,11 @@ export function FailoverAutoClusterModal({
         name: g.name,
         streamIds: g.channels.map((c) => c.stream_id),
       }));
-      await createFailoverGroupsBatch(batchPayload);
+      const ids = await createFailoverGroupsBatch(batchPayload);
+      setHistory(prev => [...prev, {
+        keys: pendingGroups.map(group => group.key),
+        changes: ids.map((groupId, index) => ({ groupId, streamIds: batchPayload[index].streamIds, created: true })),
+      }]);
 
       const allKeys = new Set(proposedGroups.map((g) => g.key));
       setAcceptedGroupKeys(allKeys);
@@ -1020,7 +1060,7 @@ export function FailoverAutoClusterModal({
                                       checked={isChecked}
                                       onChange={() => handleToggleCategory(catIdStr)}
                                     />
-                                    <span title={c.category_name}>{c.category_name}</span>
+                                    <span title={c.category_name}>{c.alias || c.category_name}</span>
                                   </label>
                                 );
                               })}
@@ -1275,6 +1315,11 @@ export function FailoverAutoClusterModal({
               : i18n.t('settings:failover.resultsFooterHint', { defaultValue: 'Review proposed groups and accept them to save to your failover list.' })}
           </span>
           <div className="fac-footer-actions">
+            {activeTab === 'results' && history.length > 0 && (
+              <button type="button" className="fac-btn-secondary" disabled={saving} onClick={handleUndo}>
+                {i18n.t('epg:undo')}
+              </button>
+            )}
             {activeTab !== 'results' ? (
               <button
                 className="fac-btn-primary"

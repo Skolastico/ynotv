@@ -538,53 +538,8 @@ impl DvrDatabase {
 
     /// Add a new recording schedule
     pub fn add_schedule(&self, request: &ScheduleRequest) -> Result<i64> {
-        println!(
-            "[DVR DB] add_schedule called for: {}",
-            request.program_title
-        );
-
         let conn = self.get_conn()?;
-        println!("[DVR DB] Got database connection");
-
-        // First check if table exists and its schema
-        let table_info: Vec<(i32, String, String, i32, Option<String>, i32)> = conn
-            .prepare("PRAGMA table_info(dvr_schedules)")?
-            .query_map([], |row| {
-                Ok((
-                    row.get(0)?,                      // cid
-                    row.get(1)?,                      // name
-                    row.get(2)?,                      // type
-                    row.get(3)?,                      // notnull
-                    row.get::<_, Option<String>>(4)?, // dflt_value
-                    row.get(5)?,                      // pk
-                ))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-
-        println!("[DVR DB] dvr_schedules schema:");
-        for (cid, name, typ, notnull, dflt, pk) in table_info {
-            println!(
-                "[DVR DB]   {}: {} (type={}, notnull={}, pk={}, default={:?})",
-                cid, name, typ, notnull, pk, dflt
-            );
-        }
-
-        // Count existing records before insert
-        let count_before: i64 =
-            conn.query_row("SELECT COUNT(*) FROM dvr_schedules", [], |row| row.get(0))?;
-        println!("[DVR DB] Record count before insert: {}", count_before);
-
-        // Get max ID before insert
-        let max_id: Option<i64> = conn
-            .query_row("SELECT MAX(id) FROM dvr_schedules", [], |row| {
-                row.get::<_, Option<i64>>(0)
-            })
-            .optional()?
-            .flatten();
-        println!("[DVR DB] Max ID before insert: {:?}", max_id);
-
-        println!("[DVR DB] Executing INSERT...");
-        let result = conn.execute(
+        conn.execute(
             "INSERT INTO dvr_schedules (
                 source_id, channel_id, channel_name, program_title,
                 scheduled_start, scheduled_end, start_padding_sec, end_padding_sec,
@@ -605,32 +560,17 @@ impl DvrDatabase {
                 request.stream_url
             ],
         )?;
-        println!("[DVR DB] INSERT affected {} rows", result);
-
         let id = conn.last_insert_rowid();
-        println!("[DVR DB] last_insert_rowid() returned: {}", id);
-
-        // Verify the insert
-        let count_after: i64 =
-            conn.query_row("SELECT COUNT(*) FROM dvr_schedules", [], |row| row.get(0))?;
-        println!("[DVR DB] Record count after insert: {}", count_after);
-
-        // Verify the record exists
-        let verify: Option<i64> = conn
-            .query_row(
-                "SELECT id FROM dvr_schedules WHERE id = ?1",
-                params![id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        println!(
-            "[DVR DB] Verification - record with ID {} exists: {}",
-            id,
-            verify.is_some()
-        );
-
         info!("Added schedule {}: {}", id, request.program_title);
         Ok(id)
+    }
+
+    /// The instant button and the scheduler can race for the same row.
+    pub fn claim_schedule(&self, id: i64) -> Result<bool> {
+        Ok(self.get_conn()?.execute(
+            "UPDATE dvr_schedules SET status='recording', started_at=?1 WHERE id=?2 AND status='scheduled'",
+            params![chrono::Utc::now().timestamp(), id],
+        )? == 1)
     }
 
     /// Update schedule status
@@ -638,9 +578,9 @@ impl DvrDatabase {
         let conn = self.get_conn()?;
 
         let mut stmt = if status == ScheduleStatus::Recording {
-            conn.prepare("UPDATE dvr_schedules SET status = ?1, started_at = ?2 WHERE id = ?3")?
+            conn.prepare("UPDATE dvr_schedules SET status = ?1, started_at = ?2 WHERE id = ?3 AND status <> 'canceled'")?
         } else {
-            conn.prepare("UPDATE dvr_schedules SET status = ?1 WHERE id = ?2")?
+            conn.prepare("UPDATE dvr_schedules SET status = ?1 WHERE id = ?2 AND status <> 'canceled'")?
         };
 
         if status == ScheduleStatus::Recording {
@@ -658,7 +598,7 @@ impl DvrDatabase {
         let conn = self.get_conn()?;
 
         conn.execute(
-            "UPDATE dvr_schedules SET status = 'canceled' WHERE id = ?1 AND status = 'scheduled'",
+            "UPDATE dvr_schedules SET status = 'canceled' WHERE id = ?1 AND status IN ('scheduled','recording')",
             params![id],
         )?;
 
@@ -1073,7 +1013,7 @@ impl DvrDatabase {
         // Get max_connections for this source
         let raw: Option<String> = conn
             .query_row(
-                "SELECT max_connections FROM sourcesMeta WHERE source_id = ?1",
+                "SELECT COALESCE(max_connections, '') FROM sourcesMeta WHERE source_id = ?1",
                 [source_id],
                 |row| row.get(0),
             )
@@ -1089,9 +1029,13 @@ impl DvrDatabase {
             "SELECT * FROM dvr_schedules
              WHERE source_id = ?1
              AND status IN ('scheduled', 'recording')
-             AND NOT ((scheduled_end + COALESCE(end_padding_sec, 0)) <= ?2 OR (scheduled_start - COALESCE(start_padding_sec, 0)) >= ?3)",
+             AND (scheduled_end = 0 OR scheduled_end + COALESCE(end_padding_sec, 0) > ?2)
+             AND (scheduled_start - COALESCE(start_padding_sec, 0)) < ?3",
         )?;
 
+        // An open-ended recording starts now. Only check simultaneous
+        // connections at start, not unrelated schedules days from now.
+        let end = if end == 0 { start.saturating_add(1) } else { end };
         let conflicts = stmt.query_map(params![source_id, start, end], |row| {
             let status_str: String = row.get("status")?;
             Ok(Schedule {
@@ -1128,7 +1072,7 @@ impl DvrDatabase {
         // max_connections is stored as TEXT in SQLite, so read as String first
         let raw: Option<String> = conn
             .query_row(
-                "SELECT max_connections FROM sourcesMeta WHERE source_id = ?1",
+                "SELECT COALESCE(max_connections, '') FROM sourcesMeta WHERE source_id = ?1",
                 [source_id],
                 |row| row.get(0),
             )
@@ -1486,6 +1430,35 @@ impl DvrDatabase {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn immediate_recording_claim_and_conflict_with_manual_end() {
+        let pool = Pool::builder().max_size(1).build(SqliteConnectionManager::memory()).unwrap();
+        let db = DvrDatabase { pool };
+        db.initialize_schema().unwrap();
+        db.get_conn().unwrap().execute_batch("
+            CREATE TABLE IF NOT EXISTS sourcesMeta(source_id TEXT PRIMARY KEY, max_connections TEXT);
+            INSERT INTO sourcesMeta(source_id, max_connections) VALUES ('s', NULL);
+            CREATE TABLE channels(stream_id TEXT PRIMARY KEY);
+            INSERT INTO channels VALUES ('s_1');
+            INSERT INTO dvr_schedules (source_id, channel_id, channel_name, program_title,
+                scheduled_start, scheduled_end, start_padding_sec, end_padding_sec, status, created_at)
+            VALUES ('s','s_1','One','Instant',100,0,0,0,'scheduled',100);
+        ").unwrap();
+        assert!(db.claim_schedule(1).unwrap());
+        assert!(!db.claim_schedule(1).unwrap());
+        let (conflicts, limit) = db.check_conflicts("s", 120, 180).unwrap();
+        assert_eq!(conflicts.len(), 1);
+        assert!(limit.is_none());
+        assert!(db.check_conflicts("s", 50, 90).unwrap().0.is_empty());
+        db.cancel_schedule(1).unwrap();
+        // FFmpeg returning after cancellation must not reactivate recurrence.
+        db.update_schedule_status(1, ScheduleStatus::Completed).unwrap();
+        db.update_schedule_status(1, ScheduleStatus::Failed).unwrap();
+        assert_eq!(db.get_schedule(1).unwrap().unwrap().status, ScheduleStatus::Canceled);
+        assert!(!db.claim_schedule(1).unwrap());
+        assert!(db.check_conflicts("s", 120, 180).unwrap().0.is_empty());
+    }
 
     // Regression test for the EPG insert busy_timeout leak. r2d2's
     // on_acquire customizer only runs when a connection is first CREATED, so

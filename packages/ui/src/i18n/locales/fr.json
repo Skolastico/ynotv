@@ -1430,6 +1430,7 @@
       "missingUserCode": "Réponse PIN Simkl sans user_code"
     },
     "strem": {
+      "catalogScale": "Échelle du catalogue",
       "title": "Lecture Strem",
       "description": "Choisissez comment les flux des addons Stremio sont lus.",
       "pickerMode": "Mode de sélection des flux",
@@ -1800,6 +1801,7 @@
         "Layout": "Disposition"
       },
       "actions": {
+        "toggleDeinterlace": "Désentrelacement (MPV)",
         "togglePlay": "Lecture / Pause",
         "toggleMute": "Muet / Son",
         "cycleSubtitle": "Faire défiler les sous-titres",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "Configurable dans Paramètres → Raccourcis"
     },
     "exportImport": {
+      "favoriteWarning": "Seuls les liens directs sont exportés. Ils peuvent contenir des mots de passe. Gardez ce fichier privé.",
       "autoBackup": {
         "title": "Sauvegarde automatique",
         "description": "Enregistre automatiquement un fichier de sauvegarde à intervalle régulier, au même format que l'option Exporter ci-dessous.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "Indéfiniment (jusqu’à ce que l’espace soit nécessaire)",
       "days_one": "{{count}} jour",
       "days_other": "{{count}} jours",
-      "autoConvert": "Convertir automatiquement les enregistrements",
-      "autoConvertSub": "Convertir automatiquement les enregistrements terminés au format MP4 ou MKV avec FFmpeg (copie de flux sans perte).",
+      "autoConvert": "Format des enregistrements et téléchargements",
+      "autoConvertSub": "Pour les enregistrements, films et épisodes. La vidéo et le son sont copiés sans réencodage.",
       "keepOriginal": "Aucun (conserver le .ts d’origine)",
       "streamCompatibility": "Compatibilité du flux et sécurité",
       "streamCompatibilitySub": "Configurer la rigueur de sécurité FFmpeg lors de l’enregistrement des segments de flux.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} min"
     },
     "failover": {
+      "hideQualityTags": "Masquer les indications de qualité des chaînes",
+      "preferMeasuredQuality": "Privilégier la meilleure résolution et le débit mesurés",
+      "combineFailoverRows": "Une ligne par groupe dans le guide",
       "deleteAll": "Tout supprimer",
       "deleteAllTooltip": "Supprimer tous les groupes de bascule et leurs associations de chaînes",
       "deleteAllTitle": "Supprimer tous les groupes de bascule",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "Le logo est verrouillé — changer la correspondance, la source ou la correspondance automatique EPG conservera ce logo."
   },
   "live": {
+    "internetRadio": "Radios en ligne",
     "groupPickerDescription": "Choisissez un groupe pour afficher ses chaînes et ses programmes en cours à côté des autres widgets.",
     "active": "Actif",
     "clickPlusToSelect": "Cliquez sur + pour sélectionner une chaîne",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} émissions TV"
   },
   "player": {
+    "atTime": "À une heure précise",
+    "cancelTimer": "Annuler le minuteur",
+    "playLater": "Lire plus tard",
+    "stopPlayback": "Arrêter la lecture",
+    "playbackTimer": "Minuteur de lecture",
+    "gridSize": "Jusqu’à {{total}} chaînes",
+    "savedLayouts": "Dispositions enregistrées",
+    "layoutName": "Nom de la disposition",
     "alignment": "Alignement",
     "aspectRatio": "Format d’image",
     "audioDelaySync": "Délai audio / synchro",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "Une nouvelle version de ynoTV est disponible !",
     "currentLabel": "Actuelle :",
     "newLabel": "Nouvelle :",
-    "guideAndRadioCpu": "Le guide et la radio sollicitent moins le processeur.",
-    "missingHlsSegment": "Le direct peut continuer si un segment HLS manque.",
-    "unavailableChannels": "Le lecteur détecte plus vite les chaînes indisponibles.",
+    "savedChannelGrids": "Enregistrez et rouvrez des mosaïques de 16 chaînes en direct maximum.",
+    "instantRecording": "Cliquez sur DVR pour enregistrer. Cliquez à nouveau pour arrêter.",
+    "safePlaylistSync": "La synchronisation des grandes listes utilise moins de mémoire.",
     "whatsNew": "Nouveautés :",
     "later": "Plus tard",
     "updateNow": "Mettre à jour maintenant",

@@ -19,7 +19,7 @@ use tauri::State;
 
 const RENDER_UPDATE_FRAME: u64 = 1;
 
-/// State for an active canvas streaming slot (2, 3, or 4)
+/// State for an active canvas streaming slot (2 through 16)
 pub struct CanvasSlot {
     pub mpv: Arc<Mpv>,
     pub render_ctx: *mut mpv_render_context,
@@ -38,6 +38,22 @@ pub struct CanvasSlot {
 
 unsafe impl Send for CanvasSlot {}
 unsafe impl Sync for CanvasSlot {}
+
+// Always join before freeing the raw context. This includes a replacement that
+// races a previous start as well as an explicit stop or application shutdown.
+impl Drop for CanvasSlot {
+    fn drop(&mut self) {
+        self.running.store(false, Ordering::Release);
+        if let Some(worker) = self.thread_handle.take() {
+            let _ = worker.join();
+        }
+        if !self.render_ctx.is_null() {
+            unsafe { mpv_render_context_free(self.render_ctx); }
+            self.render_ctx = ptr::null_mut();
+        }
+        let _ = self.mpv.command("stop", &[]);
+    }
+}
 
 #[derive(Default)]
 pub struct CanvasMultiviewState {
@@ -63,9 +79,9 @@ pub fn create_canvas_mpv_instance(slot_id: u8) -> Result<(Mpv, *mut mpv_render_c
         let _ = init.set_property("audio-client-name", format!("ynotv-canvas-slot-{}", slot_id).as_str());
         let _ = init.set_property("idle", "yes");
         let _ = init.set_property("keep-open", "yes");
-        let _ = init.set_property("demuxer-max-bytes", "50MiB");
-        let _ = init.set_property("demuxer-max-back-bytes", "20MiB");
-        let _ = init.set_property("cache-secs", "10");
+        let _ = init.set_property("demuxer-max-bytes", "24MiB");
+        let _ = init.set_property("demuxer-max-back-bytes", "2MiB");
+        let _ = init.set_property("cache-secs", "6");
         let _ = init.set_property("keepaspect", "no");
         // Low-latency profile for the small secondary windows: the canvas path
         // is software-rendered on the CPU, so cheap scalers and no dithering /
@@ -110,28 +126,20 @@ pub fn create_canvas_mpv_instance(slot_id: u8) -> Result<(Mpv, *mut mpv_render_c
 pub async fn multiview_canvas_start(
     slot_id: u8,
     url: String,
+    user_agent: Option<String>,
     width: u32,
     height: u32,
     channel: Channel<InvokeResponseBody>,
     state: State<'_, CanvasMultiviewState>,
 ) -> Result<(), String> {
-    log::info!("[CanvasMultiview] Starting slot {} with resolution {}x{} for {}", slot_id, width, height, url);
-
-    // Stop and clean up any existing slot under lock
-    {
-        let mut lock = state.slots.lock().unwrap();
-        if let Some(mut existing) = lock.remove(&slot_id) {
-            existing.running.store(false, Ordering::SeqCst);
-            let _ = existing.mpv.command("stop", &[]);
-            if let Some(h) = existing.thread_handle.take() {
-                let _ = h.join();
-            }
-            if !existing.render_ctx.is_null() {
-                unsafe { mpv_render_context_free(existing.render_ctx); }
-                existing.render_ctx = ptr::null_mut();
-            }
-        }
+    if !(2..=16).contains(&slot_id) {
+        return Err("Invalid multiview slot".into());
     }
+    log::debug!("[CanvasMultiview] Starting slot {} with resolution {}x{}", slot_id, width, height);
+
+    // Never block the ACK and resize paths of other cells during teardown.
+    let old = state.slots.lock().unwrap().remove(&slot_id);
+    drop(old);
 
     // Ensure even dimensions aligned for SIMD. The slots are secondary views
     // (small cells in a grid), so cap the offscreen render resolution at 720p —
@@ -144,9 +152,17 @@ pub async fn multiview_canvas_start(
     let (mpv_instance, render_ctx) = create_canvas_mpv_instance(slot_id)?;
     let mpv = Arc::new(mpv_instance);
 
-    // Load URL
-    mpv.command("loadfile", &[&url, "replace"])
-        .map_err(|e| format!("Failed to loadfile on canvas slot {}: {}", slot_id, e))?;
+    if let Some(ua) = user_agent.as_deref().filter(|v| !v.is_empty() && !v.contains(['\r', '\n'])) {
+        let _ = mpv.set_property("user-agent", ua);
+    }
+    #[cfg(windows)]
+    if crate::mpv_windows::is_rtp(&url) {
+        let _ = mpv.set_property("demuxer-lavf-format", "mpegts");
+    }
+    if let Err(e) = mpv.command("loadfile", &[&url, "replace"]) {
+        unsafe { mpv_render_context_free(render_ctx); }
+        return Err(format!("Failed to open canvas slot {}: {}", slot_id, e));
+    }
 
     let running = Arc::new(AtomicBool::new(true));
     let target_width = Arc::new(RwLock::new(width));
@@ -168,9 +184,9 @@ pub async fn multiview_canvas_start(
         let mut cur_h = 0u32;
         let mut stride = 0usize;
         let mut pixel_buf: Vec<u8> = Vec::new();
-        let mut payload_buf: Vec<u8> = Vec::new();
+        const PIXELS: usize = 32; // preserve the allocator alignment for software rendering
 
-        while run_flag.load(Ordering::Relaxed) {
+        while run_flag.load(Ordering::Acquire) {
             let req_w = (*tw.read() + 1) & !1;
             let req_h = (*th.read() + 1) & !1;
 
@@ -180,11 +196,10 @@ pub async fn multiview_canvas_start(
                 stride = (cur_w * 4) as usize;
                 let buf_size = stride * (cur_h as usize);
                 // Extra padding to prevent any SIMD overruns
-                pixel_buf.resize(buf_size + 1024, 0);
-                payload_buf.resize(8 + buf_size, 0);
-                // Header: [width: u32, height: u32]
-                payload_buf[0..4].copy_from_slice(&cur_w.to_le_bytes());
-                payload_buf[4..8].copy_from_slice(&cur_h.to_le_bytes());
+                pixel_buf.resize(PIXELS + buf_size + 1024, 0);
+                // Place the 8-byte wire header immediately before the image.
+                pixel_buf[PIXELS - 8..PIXELS - 4].copy_from_slice(&cur_w.to_le_bytes());
+                pixel_buf[PIXELS - 4..PIXELS].copy_from_slice(&cur_h.to_le_bytes());
             }
 
             if cur_w > 0 && cur_h > 0 && !r_ctx.is_null() {
@@ -215,7 +230,7 @@ pub async fn multiview_canvas_start(
                             },
                             mpv_render_param {
                                 type_: mpv_render_param_type_MPV_RENDER_PARAM_SW_POINTER,
-                                data: pixel_buf.as_mut_ptr() as *mut c_void,
+                                data: pixel_buf[PIXELS..].as_mut_ptr() as *mut c_void,
                             },
                             mpv_render_param {
                                 type_: mpv_render_param_type_MPV_RENDER_PARAM_INVALID,
@@ -225,19 +240,20 @@ pub async fn multiview_canvas_start(
 
                         let render_res = unsafe { mpv_render_context_render(r_ctx, render_params.as_mut_ptr()) };
                         if render_res >= 0 {
-                            let num_pixels = (cur_w * cur_h) as usize;
-                            let src = &pixel_buf[..num_pixels * 4];
-                            let dst = &mut payload_buf[8..8 + num_pixels * 4];
-                            dst.copy_from_slice(src);
-                            // Force Alpha = 255 so HTML5 canvas ImageData renders fully opaque
-                            for chunk in dst.chunks_exact_mut(4) {
-                                chunk[3] = 255;
+                            let end = PIXELS + stride * cur_h as usize;
+                            // rgb0 has undefined alpha. ImageData needs opaque pixels.
+                            for pixel in pixel_buf[PIXELS..end].chunks_exact_mut(4) {
+                                pixel[3] = 255;
                             }
 
-                            if let Err(e) = channel.send(InvokeResponseBody::Raw(payload_buf.clone())) {
+                            // One owned copy per frame. No second persistent RGBA buffer.
+                            let bytes = pixel_buf[PIXELS - 8..end].to_vec();
+                            if let Err(e) = channel.send(InvokeResponseBody::Raw(bytes)) {
                                 log::debug!("[CanvasMultiview] Channel closed: {}", e);
                                 break;
                             }
+                        } else {
+                            ack_flag.store(true, Ordering::Release);
                         }
                     } else {
                         // No new frame this poll — restore the send permission so a
@@ -252,8 +268,7 @@ pub async fn multiview_canvas_start(
         }
     });
 
-    let mut lock = state.slots.lock().unwrap();
-    lock.insert(
+    let replaced = state.slots.lock().unwrap().insert(
         slot_id,
         CanvasSlot {
             mpv,
@@ -265,6 +280,7 @@ pub async fn multiview_canvas_start(
             thread_handle: Some(thread_handle),
         },
     );
+    drop(replaced);
 
     Ok(())
 }
@@ -288,26 +304,8 @@ pub async fn multiview_canvas_stop(
     slot_id: u8,
     state: State<'_, CanvasMultiviewState>,
 ) -> Result<(), String> {
-    let slot_opt = {
-        let mut lock = state.slots.lock().unwrap();
-        lock.remove(&slot_id)
-    };
-
-    if let Some(mut slot) = slot_opt {
-        log::info!("[CanvasMultiview] Stopping slot {}", slot_id);
-        slot.running.store(false, Ordering::SeqCst);
-        let _ = slot.mpv.command("stop", &[]);
-        if let Some(h) = slot.thread_handle.take() {
-            let _ = h.join();
-        }
-        if !slot.render_ctx.is_null() {
-            unsafe {
-                mpv_render_context_free(slot.render_ctx);
-            }
-            slot.render_ctx = ptr::null_mut();
-        }
-    }
-
+    let slot = state.slots.lock().unwrap().remove(&slot_id);
+    drop(slot);
     Ok(())
 }
 
@@ -363,28 +361,8 @@ pub async fn multiview_canvas_set_property(
 pub async fn multiview_canvas_stop_all(
     state: State<'_, CanvasMultiviewState>,
 ) -> Result<(), String> {
-    let mut slots_to_stop = Vec::new();
-    {
-        let mut lock = state.slots.lock().unwrap();
-        for (_, slot) in lock.drain() {
-            slots_to_stop.push(slot);
-        }
-    }
-
-    for mut slot in slots_to_stop {
-        slot.running.store(false, Ordering::SeqCst);
-        let _ = slot.mpv.command("stop", &[]);
-        if let Some(h) = slot.thread_handle.take() {
-            let _ = h.join();
-        }
-        if !slot.render_ctx.is_null() {
-            unsafe {
-                mpv_render_context_free(slot.render_ctx);
-            }
-            slot.render_ctx = ptr::null_mut();
-        }
-    }
-
+    let slots = std::mem::take(&mut *state.slots.lock().unwrap());
+    drop(slots);
     Ok(())
 }
 

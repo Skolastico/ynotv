@@ -1157,7 +1157,8 @@ class YnotvDatabase extends SqliteDatabase {
         filter_words TEXT,
         alias TEXT
       )`);
-    await db.execute(`CREATE INDEX IF NOT EXISTS idx_categories_source ON categories(source_id)`);
+    await db.execute(`CREATE INDEX IF NOT EXISTS idx_radio_channels ON channels(source_id) WHERE stream_type = 'radio'`);
+  await db.execute(`CREATE INDEX IF NOT EXISTS idx_categories_source ON categories(source_id)`);
 
     // Source Meta
     await db.execute(`CREATE TABLE IF NOT EXISTS sourcesMeta (
@@ -1559,6 +1560,8 @@ class YnotvDatabase extends SqliteDatabase {
       display_order INTEGER DEFAULT 0,
       added_at INTEGER NOT NULL
     )`);
+    await db.execute(`CREATE INDEX IF NOT EXISTS idx_playlist_links_category ON playlist_category_links(category_id, source_id)`);
+    await db.execute(`CREATE INDEX IF NOT EXISTS idx_playlist_channel_stream ON playlist_individual_channels(stream_id)`);
     await db.execute(`CREATE INDEX IF NOT EXISTS idx_playlist_individual_channels_playlist ON playlist_individual_channels(playlist_id)`);
     await db.execute(`CREATE UNIQUE INDEX IF NOT EXISTS idx_playlist_individual_channels_unique ON playlist_individual_channels(playlist_id, stream_id)`);
 
@@ -2654,7 +2657,6 @@ export async function scheduleRecording(schedule: Omit<DvrSchedule, 'id' | 'crea
     stream_url: schedule.stream_url,
   };
 
-  console.log('[DVR] Calling Rust command schedule_recording with:', request);
 
   try {
     const id = await invoke<number>('schedule_recording', { request });
@@ -2679,11 +2681,10 @@ export async function cancelRecording(scheduleId: number): Promise<void> {
     console.log('[DVR] Backend cancel completed for:', scheduleId);
   } catch (error) {
     console.error('[DVR] Backend cancel failed:', error);
-    // Continue to update local DB even if backend fails
+    throw error;
   }
 
-  // Update local database
-  await db.dvrSchedules.update(scheduleId, { status: 'canceled' });
+  // The recorder may have finalized a playable file. Keep its final status.
 
   dbEvents.notify('dvr_schedules', 'update');
   console.log('[DVR] Recording canceled:', scheduleId);
@@ -2873,8 +2874,8 @@ export async function detectScheduleConflicts(schedule: Omit<DvrSchedule, 'id' |
       if (s.source_id !== schedule.source_id) return false;
       if (s.status !== 'scheduled' && s.status !== 'recording') return false;
       const sStart = s.scheduled_start - (s.start_padding_sec || 0);
-      const sEnd = s.scheduled_end + (s.end_padding_sec || 0);
-      const overlaps = !(sEnd <= effectiveStart || sStart >= effectiveEnd);
+      const sEnd = s.scheduled_end === 0 ? Infinity : s.scheduled_end + (s.end_padding_sec || 0);
+      const overlaps = !(sEnd <= effectiveStart || sStart >= (effectiveEnd || effectiveStart + 1));
       return overlaps;
     });
 

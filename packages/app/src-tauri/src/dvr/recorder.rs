@@ -14,7 +14,7 @@ use parking_lot::Mutex;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
-use tracing::{debug, error, info, warn};
+use tracing::{error, info, warn};
 
 use crate::dvr::database::DvrDatabase;
 use crate::dvr::ffmpeg_args::{
@@ -144,12 +144,15 @@ impl RecordingManager {
         let direct_url: Option<String> = conn.query_row(
             "SELECT direct_url FROM channels WHERE stream_id = ?1",
             [&schedule.channel_id],
-            |row| row.get(0)
-        ).optional()?;
+            |row| row.get::<_, Option<String>>(0)
+        ).optional()?.flatten();
 
         let is_stalker_channel = direct_url.map(|url| url.starts_with("stalker_")).unwrap_or(false);
 
-        let needs_url_resolution = hls_url_hint || is_stalker_channel;
+        // Direct HLS URLs on an instant recording are already fresh. Portal
+        // commands must still be resolved at the point of recording.
+        drop(conn);
+        let needs_url_resolution = is_stalker_channel || (hls_url_hint && schedule.scheduled_end != 0);
 
         println!("[DVR Recorder] Channel {}: hls_url_hint={}, is_stalker={}, needs_resolution={}",
                  schedule.channel_id, hls_url_hint, is_stalker_channel, needs_url_resolution);
@@ -177,7 +180,6 @@ impl RecordingManager {
                 .ok_or_else(|| anyhow::anyhow!("Schedule disappeared"))?;
 
             if let Some(ref url) = updated_schedule.stream_url {
-                println!("[DVR Recorder] Got updated URL from frontend: {}", url);
                 url.clone()
             } else {
                 // Fall back to original URL if frontend didn't update
@@ -190,12 +192,9 @@ impl RecordingManager {
             resolve_stream_url(&schedule, &self.db).await?
         };
         
-        // DEBUG: Log the URL being used for recording
-        println!("[DVR Recorder] Recording '{}' using URL: {}", schedule.program_title, stream_url);
-        println!("[DVR Recorder] Schedule ID: {}, Channel ID: {}", schedule.id, schedule.channel_id);
-        println!("[DVR Recorder] Stored stream_url in schedule: {:?}", schedule.stream_url);
-        
-        debug!("Resolved stream URL for {}", schedule.program_title);
+        if self.db.get_schedule(schedule.id)?.is_none_or(|s| s.status == ScheduleStatus::Canceled) {
+            return Ok(());
+        }
 
         // Get storage path from settings or use default
         let storage_path = self.get_storage_path().await?;
@@ -216,7 +215,7 @@ impl RecordingManager {
         let is_manual_stop = schedule.scheduled_end == 0;
 
         // Calculate recording duration
-        let duration_secs = schedule.actual_end() - schedule.actual_start();
+        let duration_secs = if is_manual_stop { 0 } else { schedule.actual_end() - schedule.actual_start() };
 
         // Create recording entry in database
         let recording_id = self.db.add_recording(
@@ -245,16 +244,14 @@ impl RecordingManager {
         
         // Detect if this is a catchup/replay stream (past program or replay URL)
         let now = chrono::Utc::now().timestamp();
-        let is_catchup_stream = schedule.scheduled_end <= now
+        let is_catchup_stream = !is_manual_stop && (schedule.scheduled_end <= now
             || stream_url.contains("start=")
             || stream_url.contains("utc=")
             || stream_url.contains("replay")
-            || stream_url.contains("timeshift");
+            || stream_url.contains("timeshift"));
 
         // Resolve appropriate User-Agent (Source UA -> MAC/Stalker default -> Global Live TV UA -> VLC fallback)
         let user_agent = resolve_user_agent(&self.app_handle, &schedule.source_id);
-        info!("[DVR Recorder] Using User-Agent for schedule #{} (source '{}'): {}", schedule.id, schedule.source_id, user_agent);
-        println!("[DVR Recorder] Using User-Agent: {}", user_agent);
 
         // Retrieve DVR settings (reconnect strategy, permissive HLS, extra FFmpeg args)
         let dvr_settings = self.db.get_settings().unwrap_or_default();
@@ -377,7 +374,7 @@ impl RecordingManager {
             cmd.arg("-t").arg(duration_secs.to_string());
         }
 
-        cmd.arg("-y")                           // Overwrite if exists
+        cmd.kill_on_drop(true).arg("-y")
             .arg(&output_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -429,7 +426,7 @@ impl RecordingManager {
             recording_id,
             schedule: schedule.clone(),
             start_time: Instant::now(),
-            cancel_tx,
+            cancel_tx: cancel_tx.clone(),
             file_path: output_path.clone(),
             progress_seconds: progress_seconds.clone(),
             progress_bytes: progress_bytes.clone(),
@@ -437,6 +434,10 @@ impl RecordingManager {
         };
 
         self.active_recordings.lock().insert(schedule.id, handle);
+        // Stop may have been pressed during URL resolution or stream probing.
+        if matches!(self.db.get_schedule(schedule.id), Ok(Some(s)) if s.status == ScheduleStatus::Canceled) {
+            let _ = cancel_tx.send(true);
+        }
 
         // Wait for completion
         let (stop_reason, result) = self.wait_for_recording(
@@ -675,57 +676,35 @@ impl RecordingManager {
         let progress_bytes_clone = progress_bytes.clone();
         let speed_bytes_instant_clone = speed_bytes_instant.clone();
         let stderr_task = tokio::spawn(async move {
-            let mut reader = BufReader::new(stderr);
-            let mut buf = Vec::<u8>::new();
-            let mut output = String::new();
-            let mut raw_byte = [0u8; 1];
+            let mut reader = stderr;
+            let mut monitor = FfmpegMonitor::default();
+            let mut chunk = [0u8; 4096];
             // Track previous bytes + timestamp for rolling speed
             let mut last_bytes: u64 = 0;
             let mut last_speed_time = Instant::now();
 
-            loop {
-                match reader.read(&mut raw_byte).await {
-                    Ok(0) => break, // EOF
-                    Err(_) => break,
-                    Ok(_) => {
-                        let byte = raw_byte[0];
-                        if byte == b'\r' || byte == b'\n' {
-                            if !buf.is_empty() {
-                                let line = String::from_utf8_lossy(&buf).to_string();
-                                buf.clear();
-
-                                let (secs, size_bytes) = parse_ffmpeg_line(&line);
-                                if let Some(s) = secs {
-                                    *progress_seconds_clone.lock() = s;
-                                }
-                                if let Some(b) = size_bytes {
-                                    *progress_bytes_clone.lock() = b;
-                                    // Compute rolling speed over the last interval
-                                    let elapsed = last_speed_time.elapsed().as_secs_f64();
-                                    if elapsed >= 0.5 && b > last_bytes {
-                                        let speed = ((b - last_bytes) as f64 / elapsed) as u64;
-                                        *speed_bytes_instant_clone.lock() = speed;
-                                        last_bytes = b;
-                                        last_speed_time = Instant::now();
-                                    } else if elapsed >= 5.0 {
-                                        // No new data for 5s — reset speed to 0
-                                        *speed_bytes_instant_clone.lock() = 0;
-                                        last_speed_time = Instant::now();
-                                    }
-                                }
-
-                                println!("[FFmpeg #{}] {}", recording_id, line);
-                                output.push_str(&line);
-                                output.push('\n');
-                            }
-                        } else {
-                            buf.push(byte);
+            while let Ok(count) = reader.read(&mut chunk).await {
+                if count == 0 { break; }
+                monitor.consume(&chunk[..count], |secs, size_bytes| {
+                    if let Some(s) = secs {
+                        *progress_seconds_clone.lock() = s;
+                    }
+                    if let Some(b) = size_bytes {
+                        *progress_bytes_clone.lock() = b;
+                        let elapsed = last_speed_time.elapsed().as_secs_f64();
+                        if elapsed >= 0.5 && b > last_bytes {
+                            *speed_bytes_instant_clone.lock() = ((b - last_bytes) as f64 / elapsed) as u64;
+                            last_bytes = b;
+                            last_speed_time = Instant::now();
+                        } else if elapsed >= 5.0 {
+                            *speed_bytes_instant_clone.lock() = 0;
+                            last_speed_time = Instant::now();
                         }
                     }
-                }
+                });
             }
-
-            output
+            monitor.consume(b"\n", |_, _| {});
+            monitor.reason
         });
 
         // Wrap in Option to handle timeout case
@@ -767,8 +746,8 @@ impl RecordingManager {
                     Duration::from_secs(5),
                     stderr_task
                 ).await {
-                    Ok(Ok(output)) => output,
-                    _ => "(stderr capture timed out or failed)".to_string(),
+                    Ok(Ok(Some(reason))) => reason,
+                    _ => "no extra details",
                 };
 
                 let outcome = match status {
@@ -780,10 +759,10 @@ impl RecordingManager {
                         // output that explains a failed recording has to go to the
                         // log file like everything else.
                         error!(
-                            "[DVR Recorder] FFmpeg exited with code {} for recording #{}; full stderr:\n{}",
+                            "[DVR Recorder] FFmpeg exited with code {} for recording #{} ({})",
                             code, recording_id, stderr_output
                         );
-                        Err(anyhow::anyhow!("FFmpeg exited with code {}: {}", code, stderr_output.lines().last().unwrap_or("unknown error")))
+                        Err(anyhow::anyhow!("FFmpeg exited with code {}: {}", code, stderr_output))
                     }
                     Err(e) => Err(anyhow::anyhow!("FFmpeg wait error: {}", e))
                 };
@@ -795,12 +774,14 @@ impl RecordingManager {
             _ = cancel_rx.changed() => {
                 info!("Recording #{} cancelled by user, stopping FFmpeg gracefully...", recording_id);
                 let mut gracefully_stopped = false;
+                let mut saved = false;
                 if let Some(mut stdin_pipe) = stdin {
                     use tokio::io::AsyncWriteExt;
                     if stdin_pipe.write_all(b"q\n").await.is_ok() && stdin_pipe.flush().await.is_ok() {
                         match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
                             Ok(Ok(status)) => {
                                 if status.success() {
+                                    saved = true;
                                     info!("Recording #{} stopped gracefully via stdin 'q' on user cancellation", recording_id);
                                 } else {
                                     warn!("Recording #{} FFmpeg exited with non-zero code {} after graceful cancel", recording_id, status.code().unwrap_or(-1));
@@ -819,7 +800,11 @@ impl RecordingManager {
                 }
                 (
                     StopReason::StoppedByUser,
-                    Err(anyhow::anyhow!("Recording cancelled by user")),
+                    if manual_stop && saved {
+                        Ok(())
+                    } else {
+                        Err(anyhow::anyhow!("Recording cancelled by user"))
+                    },
                 )
             }
 
@@ -948,24 +933,25 @@ impl RecordingManager {
 
     /// Stop all active recordings
     pub async fn stop_all_recordings(&self) -> Result<()> {
-        let recordings: Vec<i64> = {
-            let guard = self.active_recordings.lock();
-            guard.keys().copied().collect()
-        };
+        // wait_for_recording owns the active children. Signal all of them first
+        // so FFmpeg can flush the files in parallel while the app is exiting.
+        let recordings: Vec<_> = self.active_recordings.lock().iter()
+            .map(|(&id, handle)| (id, handle.cancel_tx.clone()))
+            .collect();
+        if recordings.is_empty() { return Ok(()); }
 
         info!("Stopping {} active recordings", recordings.len());
-
-        for schedule_id in recordings {
-            if let Some(mut handle) = self.active_recordings.lock().remove(&schedule_id) {
-                if let Some(mut process) = handle.process.take() {
-                    let _ = process.kill().await;
-                }
-
-                // Update status
-                let _ = self.db.update_schedule_status(schedule_id, ScheduleStatus::Canceled);
-            }
+        for (id, cancel) in recordings {
+            let _ = self.db.cancel_schedule(id);
+            let _ = cancel.send(true);
         }
 
+        // Do not hold a parking_lot guard while waiting for the workers to exit.
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while Instant::now() < deadline {
+            if self.active_recordings.lock().is_empty() { break; }
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
         Ok(())
     }
 
@@ -1214,7 +1200,7 @@ async fn probe_stream_type(stream_url: &str, user_agent: &str) -> StreamType {
             let detail = if e.is_timeout() {
                 "probe timed out after 4s".to_string()
             } else {
-                format!("probe request failed: {e}")
+                format!("probe request failed: {}", e.without_url())
             };
             println!(
                 "[DVR Recorder] Stream probe failed ({}), assuming a direct stream",
@@ -1408,6 +1394,56 @@ pub async fn convert_recording_to_format(
     Ok(())
 }
 
+// FFmpeg writes progress with CR and diagnostics with LF. Bound memory even for
+// multi-day live recordings and malformed inputs without any line breaks.
+// Only store recognized error categories. URLs and headers may contain secrets.
+#[derive(Default)]
+struct FfmpegMonitor {
+    line: Vec<u8>,
+    reason: Option<&'static str>,
+}
+
+impl FfmpegMonitor {
+    const LINE_LIMIT: usize = 8192;
+
+    fn consume(&mut self, data: &[u8], mut progress: impl FnMut(Option<f64>, Option<u64>)) {
+        for chunk in data.split_inclusive(|byte| matches!(byte, b'\r' | b'\n')) {
+            let end = matches!(chunk.last(), Some(b'\r' | b'\n'));
+            let len = (chunk.len() - usize::from(end)).min(Self::LINE_LIMIT - self.line.len());
+            self.line.extend_from_slice(&chunk[..len]);
+            if !end || self.line.is_empty() {
+                continue;
+            }
+
+            let line = String::from_utf8_lossy(&self.line);
+            let (time, size) = parse_ffmpeg_line(&line);
+            if time.is_some() || size.is_some() {
+                progress(time, size);
+            } else {
+                for (hint, reason) in [
+                    ("401 Unauthorized", "HTTP 401"),
+                    ("403 Forbidden", "HTTP 403"),
+                    ("404 Not Found", "HTTP 404"),
+                    ("429 Too Many Requests", "HTTP 429"),
+                    ("No space left on device", "no space left on device"),
+                    ("Permission denied", "permission denied"),
+                    ("Invalid data found", "invalid input data"),
+                    ("Connection refused", "connection refused"),
+                    ("timed out", "connection timed out"),
+                    ("Option not found", "unsupported option"),
+                    ("Invalid argument", "invalid argument"),
+                ] {
+                    if line.contains(hint) {
+                        self.reason.get_or_insert(reason);
+                        break;
+                    }
+                }
+            }
+            self.line.clear();
+        }
+    }
+}
+
 fn parse_ffmpeg_line(line: &str) -> (Option<f64>, Option<u64>) {
     let mut secs = None;
     let mut size_bytes = None;
@@ -1415,25 +1451,19 @@ fn parse_ffmpeg_line(line: &str) -> (Option<f64>, Option<u64>) {
     if let Some(pos) = line.rfind("time=") {
         let time_part = &line[pos + 5..];
         let val_str = time_part.split_whitespace().next().unwrap_or("");
-        let parts: Vec<&str> = val_str.split(':').collect();
-        if parts.len() == 3 {
-            if let (Ok(h), Ok(m), Ok(s)) = (
-                parts[0].parse::<f64>(),
-                parts[1].parse::<f64>(),
-                parts[2].parse::<f64>(),
-            ) {
-                secs = Some(h * 3600.0 + m * 60.0 + s);
-            }
+        let mut fields = val_str.split(':').map(str::parse::<f64>);
+        if let (Some(Ok(h)), Some(Ok(m)), Some(Ok(s)), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        {
+            secs = Some(h * 3600.0 + m * 60.0 + s);
         }
     }
     
     if let Some(pos) = line.rfind("size=") {
         let size_part = &line[pos + 5..];
         let val_str = size_part.split_whitespace().next().unwrap_or("");
-        let clean_val: String = val_str.chars().filter(|c| c.is_ascii_digit()).collect();
-        if let Ok(kb) = clean_val.parse::<u64>() {
-            size_bytes = Some(kb * 1024);
-        }
+        let digits = val_str.trim_end_matches(|c: char| !c.is_ascii_digit());
+        size_bytes = digits.parse::<u64>().ok().and_then(|kb| kb.checked_mul(1024));
     }
     
     (secs, size_bytes)
@@ -1524,6 +1554,22 @@ pub fn resolve_user_agent(app_handle: &tauri::AppHandle, source_id: &str) -> Str
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn bounded_recording_diagnostics_handle_chunk_edges_and_hide_provider_urls() {
+        let mut monitor = FfmpegMonitor::default();
+        for _ in 0..200 {
+            monitor.consume(&[b'x'; 4096], |_, _| panic!("not a progress line"));
+        }
+        assert_eq!(monitor.line.len(), FfmpegMonitor::LINE_LIMIT);
+        let mut progress = Vec::new();
+        for chunk in b"\nsize=  256KiB time=01:02:03.5 speed=1x\r\nhttps://user:pass@example.test/live?secret: HTTP error 403 Forbidden\n".chunks(7) {
+            monitor.consume(chunk, |s, b| progress.push((s, b)));
+        }
+        assert_eq!(progress, vec![(Some(3723.5), Some(262144))]);
+        assert_eq!(monitor.reason, Some("HTTP 403"));
+        assert!(monitor.line.is_empty());
+    }
 
     #[test]
     fn test_resolve_user_agent_source_custom() {

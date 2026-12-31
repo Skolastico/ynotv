@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useDownloadStore } from '../downloadStore';
 import { useSettingsStore } from '../settingsStore';
 
+const getFormat = vi.hoisted(() => vi.fn());
+vi.mock('../../db', () => ({ db: { dvrSettings: { get: getFormat } } }));
+
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn().mockResolvedValue(undefined),
 }));
@@ -22,6 +25,14 @@ describe('downloadStore folder organization', () => {
       separateDownloadFolders: true,
     });
     vi.clearAllMocks();
+    getFormat.mockResolvedValue(undefined);
+  });
+
+  it('uses the DVR container selection for direct movie downloads', async () => {
+    getFormat.mockResolvedValue({ value: 'mkv' });
+    await useDownloadStore.getState().startDownload('Movie', 'https://example.test/1.mp4');
+    expect(getFormat).toHaveBeenCalledWith('auto_convert_format');
+    expect(useDownloadStore.getState().downloads[0].savePath).toMatch(/Movie\.mkv$/);
   });
 
   it('keeps resumable downloads and their progress when clearing history', () => {

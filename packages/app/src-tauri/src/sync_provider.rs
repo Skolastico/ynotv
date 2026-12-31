@@ -5,6 +5,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use log::{error, info};
 
+fn xtream_endpoint(base: &str, user: &str, password: &str, action: &str) -> Result<reqwest::Url, String> {
+    let mut url = reqwest::Url::parse(&format!("{}/player_api.php", base))
+        .map_err(|_| "Invalid Xtream URL".to_string())?;
+    url.query_pairs_mut().append_pair("username", user).append_pair("password", password).append_pair("action", action);
+    Ok(url)
+}
+
 /// Extract Xtream stream_id from a channel URL.
 /// Matches patterns like /live/{user}/{pass}/{stream_id}.ts
 fn extract_xtream_stream_id(url: &str) -> Option<String> {
@@ -64,7 +71,10 @@ pub async fn sync_xtream_source(
 ) -> Result<XtreamSyncResult, String> {
     info!("[Xtream Sync] Starting native sync for {}", source_id);
 
-    let client_builder = Client::builder();
+    let client_builder = Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .read_timeout(std::time::Duration::from_secs(25))
+        .timeout(std::time::Duration::from_secs(180));
     let ua = match user_agent {
         Some(ref u) if !u.trim().is_empty() => u.clone(),
         _ => "VLC/3.0.18 LibVLC/3.0.18".to_string(),
@@ -74,24 +84,22 @@ pub async fn sync_xtream_source(
     let base_url = base_url.trim_end_matches('/');
 
     // 1. Fetch Categories
-    let cat_url = format!(
-        "{}/player_api.php?username={}&password={}&action=get_live_categories",
-        base_url, username, password
-    );
+    let cat_url = xtream_endpoint(base_url, &username, &password, "get_live_categories")?;
     
-    let cat_res = client.get(&cat_url).send().await.map_err(|e| {
-        let msg = format!("Failed to connect to Xtream categories: {}", e);
+    let cat_res = client.get(cat_url).send().await.map_err(|e| {
+        let msg = format!("Failed to connect to Xtream categories: {}", e.without_url());
         error!("[Xtream Sync] {}", msg);
         msg
     })?;
     
     let cat_res = cat_res.error_for_status().map_err(|e| {
-        let msg = format!("HTTP error from Xtream categories: {}", e);
+        let msg = format!("HTTP error from Xtream categories: {}", e.without_url());
         error!("[Xtream Sync] {}", msg);
         msg
     })?;
 
     let xtream_categories: Vec<XtreamCategory> = cat_res.json().await.map_err(|e| {
+        let e = e.without_url();
         error!("[Xtream Sync] Failed to parse categories: {}", e);
         e.to_string()
     })?;
@@ -113,24 +121,22 @@ pub async fn sync_xtream_source(
     }
 
     // 2. Fetch Streams
-    let stream_url = format!(
-        "{}/player_api.php?username={}&password={}&action=get_live_streams",
-        base_url, username, password
-    );
+    let stream_url = xtream_endpoint(base_url, &username, &password, "get_live_streams")?;
 
-    let stream_res = client.get(&stream_url).send().await.map_err(|e| {
-        let msg = format!("Failed to connect to Xtream streams: {}", e);
+    let stream_res = client.get(stream_url).send().await.map_err(|e| {
+        let msg = format!("Failed to connect to Xtream streams: {}", e.without_url());
         error!("[Xtream Sync] {}", msg);
         msg
     })?;
     
     let stream_res = stream_res.error_for_status().map_err(|e| {
-        let msg = format!("HTTP error from Xtream streams: {}", e);
+        let msg = format!("HTTP error from Xtream streams: {}", e.without_url());
         error!("[Xtream Sync] {}", msg);
         msg
     })?;
 
     let xtream_streams: Vec<XtreamStream> = stream_res.json().await.map_err(|e| {
+        let e = e.without_url();
         error!("[Xtream Sync] Failed to parse streams: {}", e);
         e.to_string()
     })?;
@@ -161,7 +167,7 @@ pub async fn sync_xtream_source(
 
         // Map Category IDs array
         let category_ids_json = if !cat_id_str.is_empty() {
-            Some(format!("[\"{}_{}\"]", source_id, cat_id_str))
+            Some(serde_json::json!([format!("{}_{}", source_id, cat_id_str)]).to_string())
         } else {
             Some("[]".to_string())
         };
@@ -200,26 +206,13 @@ pub async fn sync_xtream_source(
         });
     }
 
-    let mut parsed_category_ids = Vec::with_capacity(bulk_categories.len());
-    for b in &bulk_categories {
-        parsed_category_ids.push(b.category_id.clone());
-    }
-    let result_cats = db_bulk_ops::bulk_upsert_categories(&state.db, bulk_categories).map_err(|e| e.to_string())?;
-
-    let mut parsed_channel_ids = Vec::with_capacity(bulk_channels.len());
-    for b in &bulk_channels {
-        parsed_channel_ids.push(b.stream_id.clone());
-    }
-    let result_chans = db_bulk_ops::bulk_upsert_channels(&state.db, bulk_channels).map_err(|e| e.to_string())?;
-
-    info!("[Xtream Sync] Competed successfully: {} categories, {} channels", result_cats.inserted + result_cats.updated, result_chans.inserted + result_chans.updated);
-
-    Ok(XtreamSyncResult {
-        categories: result_cats,
-        channels: result_chans,
-        parsed_channel_ids,
-        parsed_category_ids,
-    })
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (categories, channels) = db_bulk_ops::sync_live_catalog(
+            &db, &source_id, &bulk_categories, &bulk_channels,
+        ).map_err(|e| e.to_string())?;
+        Ok(XtreamSyncResult { categories, channels })
+    }).await.map_err(|_| "Xtream import interrupted".to_string())?
 }
 
 // ============================================================================
@@ -247,52 +240,78 @@ fn stable_hash(s: &str) -> String {
     reversed
 }
 
-fn generate_stable_stream_id(source_id: &str, tvg_id: &str, url: &str, seen_ids: &mut HashSet<String>) -> String {
-    let sanitized_tvg_id = tvg_id.replace(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '_' && c != '-', "_");
+#[derive(Default)]
+struct StreamIds {
+    seen: HashSet<String>,
+    next_suffix: HashMap<String, usize>,
+}
 
-    if !sanitized_tvg_id.is_empty() {
-        let base_id = format!("{}_{}", source_id, sanitized_tvg_id);
-        if !seen_ids.contains(&base_id) {
-            seen_ids.insert(base_id.clone());
-            return base_id;
-        }
-
-        let url_hash = stable_hash(url);
-        let unique_id = format!("{}_{}", base_id, url_hash);
-        if !seen_ids.contains(&unique_id) {
-            seen_ids.insert(unique_id.clone());
+impl StreamIds {
+    fn next(&mut self, source_id: &str, tvg_id: &str, url: &str) -> String {
+        let unique_id = if tvg_id.is_empty() {
+            format!("{}_url_{}", source_id, stable_hash(url))
+        } else {
+            let sanitized = tvg_id.replace(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '_' | '-'), "_");
+            let base_id = format!("{}_{}", source_id, sanitized);
+            if self.seen.insert(base_id.clone()) {
+                return base_id;
+            }
+            format!("{}_{}", base_id, stable_hash(url))
+        };
+        if self.seen.insert(unique_id.clone()) {
             return unique_id;
         }
 
-        // If both tvg-id and URL collide, keep incrementing until unique.
-        let mut counter = 1;
+        // Repeated offline placeholders can share the same URL thousands of
+        // times. Resume at the first untried suffix, checking literal IDs too.
+        let counter = self.next_suffix.entry(unique_id.clone()).or_insert(1);
         loop {
             let final_id = format!("{}_{}", unique_id, counter);
-            if !seen_ids.contains(&final_id) {
-                seen_ids.insert(final_id.clone());
+            *counter += 1;
+            if self.seen.insert(final_id.clone()) {
                 return final_id;
             }
-            counter += 1;
         }
     }
+}
 
-    let url_hash = stable_hash(url);
-    let fallback_id = format!("{}_url_{}", source_id, url_hash);
-    
-    if !seen_ids.contains(&fallback_id) {
-        seen_ids.insert(fallback_id.clone());
-        return fallback_id;
-    }
-
-    let mut counter = 1;
-    loop {
-        let final_id = format!("{}_{}", fallback_id, counter);
-        if !seen_ids.contains(&final_id) {
-            seen_ids.insert(final_id.clone());
-            return final_id;
+fn split_extinf(line: &str) -> (&str, &str) {
+    let mut quote = None;
+    let mut previous = 0;
+    for (pos, b) in line.bytes().enumerate() {
+        if let Some(q) = quote {
+            if b == q {
+                quote = None;
+            }
+        } else if b == b',' {
+            return (&line[..pos], line[pos + 1..].trim());
+        } else if previous == b'=' && matches!(b, b'"' | b'\'') {
+            quote = Some(b);
         }
-        counter += 1;
+        if !b.is_ascii_whitespace() {
+            previous = b;
+        }
     }
+    // Preserve the old fallback for providers with a missing closing quote.
+    line.rsplit_once(',').unwrap_or((line, ""))
+}
+
+fn is_radio(attrs: &str, group: &str, url: &str) -> bool {
+    let tag = extract_m3u_attr(attrs, &["radio", "tvg-type"]);
+    group.eq_ignore_ascii_case("radio")
+        || ["true", "1", "yes", "radio"].iter().any(|key| tag.eq_ignore_ascii_case(key))
+        || url.split(['?', '#']).next().and_then(|path| path.rsplit_once('.'))
+            .is_some_and(|(_, ext)| ["mp3", "aac", "ogg", "opus", "flac"].iter()
+                .any(|value| ext.eq_ignore_ascii_case(value)))
+}
+
+// Keep the original URL (including the multicast '@') for MPV and stable IDs.
+fn is_m3u_stream_url(line: &str) -> bool {
+    let Some((scheme, target)) = line.split_once("://") else { return false };
+    !target.trim().is_empty()
+        && ["http", "https", "rtmp", "rtp", "udp", "rtsp"]
+            .iter()
+            .any(|value| scheme.eq_ignore_ascii_case(value))
 }
 
 fn create_m3u_category_id(source_id: &str, category_name: &str) -> String {
@@ -421,7 +440,7 @@ pub(crate) fn extract_m3u_attr(text: &str, keys: &[&str]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{create_m3u_category_id, extract_m3u_attr, read_local_playlist_file};
+    use super::{create_m3u_category_id, extract_m3u_attr, is_m3u_stream_url, parse_m3u, parse_m3u_at, read_local_playlist_file};
 
     #[test]
     fn reads_an_imported_playlist_and_strips_a_bom() {
@@ -463,6 +482,140 @@ mod tests {
         assert!(text.contains("http://x/2.ts"));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn m3u_accepts_multicast_and_network_streams_only() {
+        for url in ["rtp://239.254.96.96:8550", "rtp://@239.254.96.96:8550",
+                    "UDP://@239.1.1.1:1234", "rtsp://camera.local/live", "https://example.test/a"] {
+            assert!(is_m3u_stream_url(url));
+        }
+        for url in ["rtp://", "rtp:/bad", "file:///test", "data:hello", "notrtp://test"] {
+            assert!(!is_m3u_stream_url(url));
+        }
+    }
+
+    fn catalog_db() -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("
+            CREATE TABLE channels (
+                stream_id TEXT PRIMARY KEY, source_id TEXT, category_ids TEXT, name TEXT, channel_num INTEGER,
+                is_favorite INTEGER, enabled INTEGER, stream_type TEXT, stream_icon TEXT, epg_channel_id TEXT,
+                added TEXT, custom_sid TEXT, tv_archive INTEGER, direct_source TEXT, direct_url TEXT, xmltv_id TEXT,
+                series_no INTEGER, live INTEGER, provider_order INTEGER, is_adult INTEGER, xtream_stream_id TEXT,
+                tv_archive_duration INTEGER, catchup_type TEXT, catchup_source TEXT, catchup_days INTEGER, alias TEXT
+            );
+            CREATE INDEX channels_source ON channels(source_id);
+            CREATE TABLE categories (
+                category_id TEXT PRIMARY KEY, source_id TEXT, category_name TEXT, parent_id INTEGER,
+                enabled INTEGER, display_order INTEGER, channel_count INTEGER, filter_words TEXT, folder_id TEXT
+            );
+            CREATE TABLE channel_categories (
+                stream_id TEXT, source_id TEXT, category_id TEXT, PRIMARY KEY(stream_id, category_id)
+            );
+            CREATE INDEX members_source ON channel_categories(source_id);
+        ").unwrap();
+        conn
+    }
+
+    #[test]
+    fn relative_urls_use_the_nas_playlist_directory() {
+        let base = reqwest::Url::parse("http://nas.local:9191/list/TV.m3u?secret=hidden").unwrap();
+        let data = "#EXTM3U\n#EXTINF:-1,NAS\n../Media/News HD.ts?stream=1\n#EXTINF:-1,Radio\n/radio/fm\n\
+                    #EXTINF:-1,HLS\nlive.m3u8\n#EXTINF:-1,Skip\nfile:///C:/abc.ts\n#EXTINF:-1,Skip\nC:\\private.mp4\n";
+        let (_, channels, _) = parse_m3u_at(data, "nas", false, Some(&base));
+        assert_eq!(channels.len(), 3);
+        assert_eq!(channels[0].direct_url.as_deref(), Some("http://nas.local:9191/Media/News%20HD.ts?stream=1"));
+        assert_eq!(channels[1].direct_url.as_deref(), Some("http://nas.local:9191/radio/fm"));
+        assert_eq!(channels[2].direct_url.as_deref(), Some("http://nas.local:9191/list/live.m3u8"));
+    }
+
+    #[test]
+    fn radio_multicast_and_genres_survive_import() {
+        let data = "#EXTM3U\n#EXTINF:-1 radio=\"true\" group-title=\"Hits,Pop\",FM, 98\nhttps://example.test/a\n\
+                    #EXTINF:-1 group-title='Talk,News',Talk\nhttps://example.test/b.MP3?lang=pt\n\
+                    #EXTINF:-1,Video\nrtp://@239.254.96.96:8550\n";
+        let (groups, channels, _) = parse_m3u(data, "src", false);
+        assert_eq!(groups[0].category_name, "Hits,Pop");
+        assert_eq!(channels[0].name, "FM, 98");
+        assert_eq!(channels[0].stream_type.as_deref(), Some("radio"));
+        assert_eq!(channels[1].stream_type.as_deref(), Some("radio"));
+        assert_eq!(channels[2].stream_type.as_deref(), Some("live"));
+        assert_eq!(channels[2].direct_url.as_deref(), Some("rtp://@239.254.96.96:8550"));
+        let (genres, stations, _) = parse_m3u(data, "iprd", true);
+        assert_eq!(genres.len(), 5);
+        assert_eq!(stations[0].category_ids.as_deref(), Some("[\"iprd_hits\",\"iprd_pop\"]"));
+        assert!(stations.iter().all(|c| c.stream_type.as_deref() == Some("radio")));
+    }
+
+    #[test]
+    fn live_refresh_is_atomic_preserves_settings_and_ignores_empty_snapshots() {
+        use crate::db_bulk_ops::sync_live_rows;
+        let mut db = catalog_db();
+        let data = "#EXTINF:-1 tvg-id=\"a\" group-title=\"News\",A\nhttps://example.test/a\n\
+                    #EXTINF:-1 tvg-id=\"b\" group-title=\"Old\",B\nhttps://example.test/b\n";
+        for source in ["one", "two"] {
+            let (groups, channels, _) = parse_m3u(data, source, false);
+            let tx = db.transaction().unwrap();
+            sync_live_rows(&tx, source, &groups, &channels).unwrap();
+            tx.commit().unwrap();
+        }
+        db.execute_batch("UPDATE channels SET enabled=0, is_favorite=1, alias='My A' WHERE stream_id='one_a';
+                          UPDATE categories SET filter_words='[1]', folder_id='keep' WHERE category_id='one_news';").unwrap();
+        let (groups, mut channels, _) = parse_m3u(data, "one", false);
+        channels.truncate(1);
+        channels[0].name = "Updated".into();
+        let tx = db.transaction().unwrap();
+        assert!(sync_live_rows(&tx, "one", &[], &[]).is_err());
+        assert!(sync_live_rows(&tx, "two", &groups, &channels).is_err());
+        tx.commit().unwrap();
+
+        let count = |db: &rusqlite::Connection, sql| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM channels"), 4);
+        let mut invalid = channels.clone();
+        invalid[0].category_ids = Some("invalid-json".into());
+        let tx = db.transaction().unwrap();
+        assert!(sync_live_rows(&tx, "one", &groups[..1], &invalid).is_err());
+        tx.rollback().unwrap();
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM channels WHERE name='A'"), 2);
+        let tx = db.transaction().unwrap();
+        let (g, c) = sync_live_rows(&tx, "one", &groups[..1], &channels).unwrap();
+        assert_eq!((g.deleted, c.deleted), (1, 1));
+        tx.commit().unwrap();
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM channels"), 3);
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM channel_categories"), 3);
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM channels WHERE source_id='two'"), 2);
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM channels WHERE name='Updated' AND enabled=0 AND is_favorite=1 AND alias='My A'"), 1);
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM categories WHERE filter_words='[1]' AND folder_id='keep'"), 1);
+    }
+
+    #[test]
+    fn sync_large_playlist_without_ipc_or_parameter_limits() {
+        use crate::db_bulk_ops::sync_live_rows;
+        let mut db = catalog_db();
+        let fixture = std::env::var_os("YNOTV_TEST_RADIO_PLAYLIST");
+        let playlist = match &fixture {
+            Some(path) => std::fs::read_to_string(path).unwrap(),
+            None => "#EXTINF:-1 group-title=\"Test\",Unavailable\nhttps://example.test/offline\n".repeat(34_000),
+        };
+        let started = std::time::Instant::now();
+        let (groups, channels, _) = parse_m3u(&playlist, "large", fixture.is_some());
+        assert!(channels.len() > 20_000);
+        if fixture.is_some() {
+            assert!(channels.iter().all(|c| c.stream_type.as_deref() == Some("radio")));
+        }
+        let parse_ms = started.elapsed().as_millis();
+        let tx = db.transaction().unwrap();
+        let (_, full) = sync_live_rows(&tx, "large", &groups, &channels).unwrap();
+        tx.commit().unwrap();
+        let unique: usize = db.query_row("SELECT COUNT(*) FROM channels", [], |r| r.get(0)).unwrap();
+        assert_eq!(unique, channels.len());
+        let tx = db.transaction().unwrap();
+        let (_, reduced) = sync_live_rows(&tx, "large", &groups, &channels[..1]).unwrap();
+        assert_eq!(reduced.deleted, unique - 1);
+        tx.commit().unwrap();
+        println!("live catalog: {} channels, {} groups, parse {parse_ms} ms, write {} ms, prune {} ms",
+            unique, groups.len(), full.duration_ms, reduced.duration_ms);
     }
 
     #[test]
@@ -599,24 +752,18 @@ pub struct M3uSyncResult {
     pub categories: BulkResult,
     pub channels: BulkResult,
     pub epg_url: Option<String>,
-    pub parsed_channel_ids: Vec<String>,
-    pub parsed_category_ids: Vec<String>,
 }
 
 #[derive(Serialize)]
 pub struct XtreamSyncResult {
     pub categories: BulkResult,
     pub channels: BulkResult,
-    pub parsed_channel_ids: Vec<String>,
-    pub parsed_category_ids: Vec<String>,
 }
 
 #[derive(Serialize)]
 pub struct XtreamVodSyncResult {
     pub categories: BulkResult,
     pub content: BulkResult,
-    pub parsed_content_ids: Vec<String>,
-    pub parsed_category_ids: Vec<String>,
 }
 
 // Some Xtream endpoints send JSON arrays (or null/other types) where a string
@@ -806,6 +953,9 @@ pub async fn sync_m3u_source(
     info!("[M3U Sync] Starting native sync for {}", source_id);
 
     let client_builder = Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .read_timeout(std::time::Duration::from_secs(25))
+        .timeout(std::time::Duration::from_secs(180))
         .brotli(true)
         .deflate(true)
         .gzip(true);
@@ -816,29 +966,62 @@ pub async fn sync_m3u_source(
     let client = client_builder.user_agent(ua).build().map_err(|e| e.to_string())?;
 
     let response = client.get(&url).send().await.map_err(|e| {
-        let msg = format!("Failed to connect to M3U URL: {}", e);
+        let msg = format!("Failed to connect to M3U URL: {}", e.without_url());
         error!("[M3U Sync] {}", msg);
         msg
     })?;
 
     let response = response.error_for_status().map_err(|e| {
-        let msg = format!("HTTP error from M3U URL: {}", e);
+        let msg = format!("HTTP error from M3U URL: {}", e.without_url());
         error!("[M3U Sync] {}", msg);
         msg
     })?;
 
+    let playlist_url = response.url().clone();
     let content = response.text().await.map_err(|e| {
-        let msg = format!("Failed to read M3U content: {}", e);
+        let msg = format!("Failed to read M3U content: {}", e.without_url());
         error!("[M3U Sync] {}", msg);
         msg
     })?;
 
+    let iprd = url.starts_with("https://iprd-org.github.io/iprd/site_data/");
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (bulk_categories, bulk_channels, epg_url) = parse_m3u_at(&content, &source_id, iprd, Some(&playlist_url));
+        drop(content);
+        let (categories, channels) = db_bulk_ops::sync_live_catalog(
+            &db, &source_id, &bulk_categories, &bulk_channels,
+        ).map_err(|e| e.to_string())?;
+        Ok(M3uSyncResult { categories, channels, epg_url })
+    }).await.map_err(|_| "M3U import interrupted".to_string())?
+}
+
+#[cfg(test)]
+fn parse_m3u(content: &str, source_id: &str, iprd: bool) -> (Vec<BulkCategory>, Vec<BulkChannel>, Option<String>) {
+    parse_m3u_at(content, source_id, iprd, None)
+}
+
+fn relative_media_url(line: &str, playlist: Option<&reqwest::Url>) -> Option<reqwest::Url> {
+    let base = playlist?;
+    if is_m3u_stream_url(line) || line.contains('\\')
+        || line.split(['/', '?', '#']).next()?.contains(':') {
+        return None;
+    }
+    let path = line.split(['?', '#']).next()?;
+    let ext = path.rsplit('.').next()?;
+    if !line.contains('/') && !["ts", "m3u8", "mp4", "mkv", "aac", "mp3"].iter().any(|e| ext.eq_ignore_ascii_case(e)) {
+        return None;
+    }
+    base.join(line).ok().filter(|url| matches!(url.scheme(), "http" | "https"))
+}
+
+fn parse_m3u_at(content: &str, source_id: &str, iprd: bool, base: Option<&reqwest::Url>) -> (Vec<BulkCategory>, Vec<BulkChannel>, Option<String>) {
     let mut bulk_channels = Vec::new();
     let mut bulk_categories = Vec::new();
-    let mut categories_map = HashMap::new();
-    let mut seen_ids = HashSet::new();
+    let mut categories_map = HashSet::new();
+    let mut seen_ids = StreamIds::default();
 
-    let mut current_extinf: Option<String> = None;
+    let mut current_extinf: Option<&str> = None;
     let mut channel_counter = 0;
     let mut epg_url: Option<String> = None;
     let mut header_catchup_type: Option<String> = None;
@@ -847,7 +1030,7 @@ pub async fn sync_m3u_source(
 
     let extract_attr = extract_m3u_attr;
 
-    for line in content.lines().map(|l| l.trim()) {
+    for line in content.trim_start_matches('\u{feff}').lines().map(|l| l.trim()) {
         if line.is_empty() { continue; }
 
         if line.starts_with("#EXTM3U") {
@@ -881,7 +1064,7 @@ pub async fn sync_m3u_source(
         }
 
         if line.starts_with("#EXTINF:") {
-            current_extinf = Some(line.to_string());
+            current_extinf = Some(line);
             continue;
         }
 
@@ -890,23 +1073,23 @@ pub async fn sync_m3u_source(
         }
 
         if let Some(extinf) = current_extinf.take() {
-            if line.starts_with("http://") || line.starts_with("https://") || line.starts_with("rtmp://") {
+            let resolved = relative_media_url(line, base);
+            let line = resolved.as_ref().map(|u| u.as_str()).unwrap_or(line);
+            if is_m3u_stream_url(line) {
                 channel_counter += 1;
 
-                let duration_str = extinf[8..].split_whitespace().next().unwrap_or("-1").replace(",", "");
-                let _duration = duration_str.parse::<i32>().unwrap_or(-1);
-
-                let tvg_id = extract_attr(&extinf, &["tvg-id"]);
-                let tvg_name = extract_attr(&extinf, &["tvg-name"]);
-                let tvg_logo = extract_attr(&extinf, &["tvg-logo", "tvg-icon", "logo"]);
-                let group_title = extract_attr(&extinf, &["group-title", "group"]);
-                let tvg_chno_str = extract_attr(&extinf, &["tvg-chno", "tvg-ch", "channel-id"]);
+                let (extinf, title) = split_extinf(extinf);
+                let tvg_id = extract_attr(extinf, &["tvg-id"]);
+                let tvg_name = extract_attr(extinf, &["tvg-name"]);
+                let tvg_logo = extract_attr(extinf, &["tvg-logo", "tvg-icon", "logo"]);
+                let group_title = extract_attr(extinf, &["group-title", "group"]);
+                let tvg_chno_str = extract_attr(extinf, &["tvg-chno", "tvg-ch", "channel-id"]);
                 let tvg_chno = tvg_chno_str.parse::<i32>().ok();
                 
-                let catchup_attr = extract_attr(&extinf, &["catchup", "catchup-type", "catchup-mode"]);
-                let catchup_source_attr = extract_attr(&extinf, &["catchup-source", "catchup-url"]);
-                let catchup_days_attr = extract_attr(&extinf, &["catchup-days", "catchup-days-max", "catchup-range"]);
-                let timeshift_attr = extract_attr(&extinf, &["timeshift", "tvg-shift"]);
+                let catchup_attr = extract_attr(extinf, &["catchup", "catchup-type", "catchup-mode"]);
+                let catchup_source_attr = extract_attr(extinf, &["catchup-source", "catchup-url"]);
+                let catchup_days_attr = extract_attr(extinf, &["catchup-days", "catchup-days-max", "catchup-range"]);
+                let timeshift_attr = extract_attr(extinf, &["timeshift", "tvg-shift"]);
 
                 let catchup_type = if !catchup_attr.is_empty() {
                     Some(catchup_attr)
@@ -926,46 +1109,60 @@ pub async fn sync_m3u_source(
 
                 let tv_archive = if catchup_type.is_some() || catchup_source.is_some() || catchup_days.is_some() { 1 } else { 0 };
 
-                let display_name = if let Some(comma_pos) = extinf.rfind(',') {
-                    extinf[comma_pos + 1..].trim().to_string()
+                let display_name = if !title.is_empty() {
+                    title.to_string()
+                } else if !tvg_name.is_empty() {
+                    tvg_name
                 } else {
                     format!("Channel {}", channel_counter)
                 };
 
-                let stream_id = generate_stable_stream_id(&source_id, &tvg_id, line, &mut seen_ids);
-
+                let stream_id = seen_ids.next(source_id, &tvg_id, line);
+                let radio = iprd || is_radio(extinf, &group_title, line);
+                // IPRD groups contain comma-separated genres, not a single
+                // category. Ordinary M3Us keep their literal group name.
                 let mut category_ids = Vec::new();
-                let category_name = if group_title.is_empty() { "Uncategorized".to_string() } else { group_title.clone() };
-                let category_id = create_m3u_category_id(&source_id, &category_name);
-                category_ids.push(category_id.clone());
-
-                if !categories_map.contains_key(&category_id) {
-                    let display_order = bulk_categories.len() as i32;
-                    categories_map.insert(category_id.clone(), true);
-                    bulk_categories.push(BulkCategory {
-                        category_id,
-                        category_name,
-                        source_id: source_id.clone(),
-                        parent_id: None,
-                        enabled: None,
-                        display_order: Some(display_order),
-                        channel_count: None,
-                        filter_words: None,
-                        folder_id: None,
-                    });
+                let mut groups = if iprd {
+                    group_title.split(',').map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>()
+                } else if !group_title.is_empty() {
+                    vec![group_title.as_str()]
+                } else {
+                    Vec::new()
+                };
+                if groups.is_empty() {
+                    groups.push("Uncategorized");
+                }
+                for name in groups {
+                    let category_id = create_m3u_category_id(source_id, name);
+                    if !category_ids.contains(&category_id) {
+                        category_ids.push(category_id.clone());
+                    }
+                    if categories_map.insert(category_id.clone()) {
+                        bulk_categories.push(BulkCategory {
+                            category_id,
+                            category_name: name.to_string(),
+                            source_id: source_id.to_string(),
+                            parent_id: None,
+                            enabled: None,
+                            display_order: Some(bulk_categories.len() as i32),
+                            channel_count: None,
+                            filter_words: None,
+                            folder_id: None,
+                        });
+                    }
                 }
 
                 let xtream_stream_id = extract_xtream_stream_id(line);
                 bulk_channels.push(BulkChannel {
                     stream_id,
-                    source_id: source_id.clone(),
-                    category_ids: if category_ids.is_empty() { Some("[]".to_string()) } else { Some(format!("[\"{}\"]", category_ids[0])) },
-                    name: if !display_name.is_empty() { display_name } else { tvg_name.clone() },
+                    source_id: source_id.to_string(),
+                    category_ids: Some(serde_json::Value::from(category_ids).to_string()),
+                    name: display_name,
                     channel_num: tvg_chno,
                     provider_order: Some(channel_counter - 1),
                     is_favorite: None,
                     enabled: None,
-                    stream_type: Some("live".to_string()),
+                    stream_type: Some(if radio { "radio" } else { "live" }.to_string()),
                     stream_icon: Some(tvg_logo),
                     epg_channel_id: Some(tvg_id),
                     added: None,
@@ -987,27 +1184,7 @@ pub async fn sync_m3u_source(
         }
     }
 
-    let mut parsed_category_ids = Vec::with_capacity(bulk_categories.len());
-    for b in &bulk_categories {
-        parsed_category_ids.push(b.category_id.clone());
-    }
-    let result_cats = db_bulk_ops::bulk_upsert_categories(&state.db, bulk_categories).map_err(|e| e.to_string())?;
-    
-    let mut parsed_channel_ids = Vec::with_capacity(bulk_channels.len());
-    for b in &bulk_channels {
-        parsed_channel_ids.push(b.stream_id.clone());
-    }
-    let result_chans = db_bulk_ops::bulk_upsert_channels(&state.db, bulk_channels).map_err(|e| e.to_string())?;
-
-    info!("[M3U Sync] Competed successfully: {} categories, {} channels", result_cats.inserted + result_cats.updated, result_chans.inserted + result_chans.updated);
-
-    Ok(M3uSyncResult {
-        categories: result_cats,
-        channels: result_chans,
-        epg_url,
-        parsed_channel_ids,
-        parsed_category_ids,
-    })
+    (bulk_categories, bulk_channels, epg_url)
 }
 
 // ============================================================================
@@ -1026,6 +1203,9 @@ pub async fn sync_xtream_vod_movies(
     info!("[Xtream VOD Movies] Starting native sync for {}", source_id);
 
     let client_builder = Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .read_timeout(std::time::Duration::from_secs(25))
+        .timeout(std::time::Duration::from_secs(180))
         .brotli(true)
         .deflate(true)
         .gzip(true);
@@ -1039,24 +1219,22 @@ pub async fn sync_xtream_vod_movies(
     let base_url = base_url.trim_end_matches('/');
 
     // 1. Fetch Categories
-    let cat_url = format!(
-        "{}/player_api.php?username={}&password={}&action=get_vod_categories",
-        base_url, username, password
-    );
+    let cat_url = xtream_endpoint(base_url, &username, &password, "get_vod_categories")?;
     
-    let cat_res = client.get(&cat_url).send().await.map_err(|e| {
-        let msg = format!("Failed to connect to Xtream VOD categories: {}", e);
+    let cat_res = client.get(cat_url).send().await.map_err(|e| {
+        let msg = format!("Failed to connect to Xtream VOD categories: {}", e.without_url());
         error!("[Xtream VOD] {}", msg);
         msg
     })?;
     
     let cat_res = cat_res.error_for_status().map_err(|e| {
-        let msg = format!("HTTP error from Xtream VOD categories: {}", e);
+        let msg = format!("HTTP error from Xtream VOD categories: {}", e.without_url());
         error!("[Xtream VOD] {}", msg);
         msg
     })?;
 
     let xtream_categories: Vec<XtreamCategory> = cat_res.json().await.unwrap_or_else(|e| {
+        let e = e.without_url();
         error!("[Xtream VOD] Failed to parse categories: {}", e);
         Vec::new() // Fallback to empty if fails
     });
@@ -1075,26 +1253,23 @@ pub async fn sync_xtream_vod_movies(
     }
 
     // 2. Fetch Streams
-    let stream_url = format!(
-        "{}/player_api.php?username={}&password={}&action=get_vod_streams",
-        base_url, username, password
-    );
+    let stream_url = xtream_endpoint(base_url, &username, &password, "get_vod_streams")?;
 
     let start_dl = std::time::Instant::now();
-    let stream_res = client.get(&stream_url).send().await.map_err(|e| {
-        let msg = format!("Failed to connect to Xtream VOD streams: {}", e);
+    let stream_res = client.get(stream_url).send().await.map_err(|e| {
+        let msg = format!("Failed to connect to Xtream VOD streams: {}", e.without_url());
         error!("[Xtream VOD] {}", msg);
         msg
     })?;
     
     let stream_res = stream_res.error_for_status().map_err(|e| {
-        let msg = format!("HTTP error from Xtream VOD streams: {}", e);
+        let msg = format!("HTTP error from Xtream VOD streams: {}", e.without_url());
         error!("[Xtream VOD] {}", msg);
         msg
     })?;
     
     let bytes = stream_res.bytes().await.map_err(|e| {
-        let msg = format!("Failed to read Xtream VOD streams: {}", e);
+        let msg = format!("Failed to read Xtream VOD streams: {}", e.without_url());
         error!("[Xtream VOD] {}", msg);
         msg
     })?;
@@ -1105,6 +1280,7 @@ pub async fn sync_xtream_vod_movies(
         error!("[Xtream VOD] Failed to parse vod streams from slice: {}", e);
         e.to_string()
     })?;
+    drop(bytes);
     info!("[Xtream VOD] JSON decoding parsed {} streams in {}ms", xtream_streams.len(), start_parse.elapsed().as_millis());
 
     use crate::db_bulk_ops::BulkMovie;
@@ -1185,28 +1361,14 @@ pub async fn sync_xtream_vod_movies(
         });
     }
 
-    let mut parsed_category_ids = Vec::with_capacity(bulk_categories.len());
-    for b in &bulk_categories {
-        parsed_category_ids.push(b.category_id.clone());
-    }
-    
-    let result_cats = db_bulk_ops::bulk_upsert_vod_categories(&state.db, bulk_categories).map_err(|e| e.to_string())?;
-
-    let mut parsed_content_ids = Vec::with_capacity(bulk_movies.len());
-    for b in &bulk_movies {
-        parsed_content_ids.push(b.stream_id.clone());
-    }
-    
-    let result_content = db_bulk_ops::bulk_upsert_movies(&state.db, bulk_movies).map_err(|e| e.to_string())?;
-
-    info!("[Xtream VOD Movies] Sync successful: {} categories, {} movies", result_cats.inserted + result_cats.updated, result_content.inserted + result_content.updated);
-
-    Ok(XtreamVodSyncResult {
-        categories: result_cats,
-        content: result_content,
-        parsed_content_ids,
-        parsed_category_ids,
-    })
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (categories, content) = db_bulk_ops::sync_vod_catalog(
+            &db, &source_id, &bulk_categories,
+            db_bulk_ops::VodSnapshot::Movies(&bulk_movies),
+        ).map_err(|e| e.to_string())?;
+        Ok(XtreamVodSyncResult { categories, content })
+    }).await.map_err(|_| "VOD import interrupted".to_string())?
 }
 
 // ============================================================================
@@ -1225,6 +1387,9 @@ pub async fn sync_xtream_vod_series(
     info!("[Xtream VOD Series] Starting native sync for {}", source_id);
 
     let client_builder = Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .read_timeout(std::time::Duration::from_secs(25))
+        .timeout(std::time::Duration::from_secs(180))
         .brotli(true)
         .deflate(true)
         .gzip(true);
@@ -1237,24 +1402,22 @@ pub async fn sync_xtream_vod_series(
 
     let base_url = base_url.trim_end_matches('/');
 
-    let cat_url = format!(
-        "{}/player_api.php?username={}&password={}&action=get_series_categories",
-        base_url, username, password
-    );
+    let cat_url = xtream_endpoint(base_url, &username, &password, "get_series_categories")?;
     
-    let cat_res = client.get(&cat_url).send().await.map_err(|e| {
-        let msg = format!("Failed to connect to Xtream Series categories: {}", e);
+    let cat_res = client.get(cat_url).send().await.map_err(|e| {
+        let msg = format!("Failed to connect to Xtream Series categories: {}", e.without_url());
         error!("[Xtream Series] {}", msg);
         msg
     })?;
     
     let cat_res = cat_res.error_for_status().map_err(|e| {
-        let msg = format!("HTTP error from Xtream Series categories: {}", e);
+        let msg = format!("HTTP error from Xtream Series categories: {}", e.without_url());
         error!("[Xtream Series] {}", msg);
         msg
     })?;
 
     let xtream_categories: Vec<XtreamCategory> = cat_res.json().await.unwrap_or_else(|e| {
+        let e = e.without_url();
         error!("[Xtream Series] Failed to parse categories: {}", e);
         Vec::new()
     });
@@ -1272,26 +1435,23 @@ pub async fn sync_xtream_vod_series(
         });
     }
 
-    let stream_url = format!(
-        "{}/player_api.php?username={}&password={}&action=get_series",
-        base_url, username, password
-    );
+    let stream_url = xtream_endpoint(base_url, &username, &password, "get_series")?;
 
     let start_dl = std::time::Instant::now();
-    let stream_res = client.get(&stream_url).send().await.map_err(|e| {
-        let msg = format!("Failed to connect to Xtream Series streams: {}", e);
+    let stream_res = client.get(stream_url).send().await.map_err(|e| {
+        let msg = format!("Failed to connect to Xtream Series streams: {}", e.without_url());
         error!("[Xtream Series] {}", msg);
         msg
     })?;
     
     let stream_res = stream_res.error_for_status().map_err(|e| {
-        let msg = format!("HTTP error from Xtream Series streams: {}", e);
+        let msg = format!("HTTP error from Xtream Series streams: {}", e.without_url());
         error!("[Xtream Series] {}", msg);
         msg
     })?;
 
     let bytes = stream_res.bytes().await.map_err(|e| {
-        let msg = format!("Failed to read Xtream Series streams: {}", e);
+        let msg = format!("Failed to read Xtream Series streams: {}", e.without_url());
         error!("[Xtream Series] {}", msg);
         msg
     })?;
@@ -1302,6 +1462,7 @@ pub async fn sync_xtream_vod_series(
         error!("[Xtream Series] Failed to parse series streams from slice: {}", e);
         e.to_string()
     })?;
+    drop(bytes);
     info!("[Xtream Series] JSON decoding parsed {} streams in {}ms", xtream_streams.len(), start_parse.elapsed().as_millis());
 
     use crate::db_bulk_ops::BulkSeries;
@@ -1392,26 +1553,12 @@ pub async fn sync_xtream_vod_series(
         });
     }
 
-    let mut parsed_category_ids = Vec::with_capacity(bulk_categories.len());
-    for b in &bulk_categories {
-        parsed_category_ids.push(b.category_id.clone());
-    }
-    
-    let result_cats = db_bulk_ops::bulk_upsert_vod_categories(&state.db, bulk_categories).map_err(|e| e.to_string())?;
-
-    let mut parsed_content_ids = Vec::with_capacity(bulk_series.len());
-    for b in &bulk_series {
-        parsed_content_ids.push(b.series_id.clone());
-    }
-    
-    let result_content = db_bulk_ops::bulk_upsert_series(&state.db, bulk_series).map_err(|e| e.to_string())?;
-
-    info!("[Xtream VOD Series] Sync successful: {} categories, {} series", result_cats.inserted + result_cats.updated, result_content.inserted + result_content.updated);
-
-    Ok(XtreamVodSyncResult {
-        categories: result_cats,
-        content: result_content,
-        parsed_content_ids,
-        parsed_category_ids,
-    })
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (categories, content) = db_bulk_ops::sync_vod_catalog(
+            &db, &source_id, &bulk_categories,
+            db_bulk_ops::VodSnapshot::Series(&bulk_series),
+        ).map_err(|e| e.to_string())?;
+        Ok(XtreamVodSyncResult { categories, content })
+    }).await.map_err(|_| "VOD import interrupted".to_string())?
 }

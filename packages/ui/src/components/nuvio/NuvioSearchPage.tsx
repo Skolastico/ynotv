@@ -1,3 +1,4 @@
+import { CatalogPager } from '../../services/catalogPager';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
@@ -241,26 +242,20 @@ export function NuvioSearchPage({
   const [searchResults, setSearchResults] = useState<{ addon: InstalledAddon; catalog: StremioManifestCatalog; items: StremioMetaPreview[] }[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchDone, setSearchDone] = useState(false);
-  const discoverSkipRef = useRef(0);
-  const hasMoreDiscoverRef = useRef(true);
-  const discoverLoadingRef = useRef(false);
+  const discoverPager = useRef(new CatalogPager());
 
   const [searchCatalogDetail, setSearchCatalogDetail] = useState<{ addon: InstalledAddon; catalog: StremioManifestCatalog } | null>(null);
   const [searchDetailItems, setSearchDetailItems] = useState<StremioMetaPreview[]>([]);
   const [searchDetailLoading, setSearchDetailLoading] = useState(false);
-  const searchDetailSkipRef = useRef(0);
-  const hasMoreSearchDetailRef = useRef(true);
-  const searchDetailLoadingRef = useRef(false);
+  const searchDetailPager = useRef(new CatalogPager());
 
   const loadSearchDetail = useCallback(async (append = false) => {
     if (!searchCatalogDetail || !query) return;
-    if (append && searchDetailLoadingRef.current) return;
-
-    searchDetailLoadingRef.current = true;
+    if (!append) searchDetailPager.current = new CatalogPager();
+    const page = searchDetailPager.current;
+    const skip = page.begin();
+    if (skip === undefined) return;
     if (!append) {
-      searchDetailSkipRef.current = 0;
-      hasMoreSearchDetailRef.current = true;
-
       // Scroll container to top
       const el = document.querySelector('.nuvio-main');
       if (el) el.scrollTop = 0;
@@ -269,7 +264,7 @@ export function NuvioSearchPage({
     try {
       const extra: Record<string, string> = {
         search: query,
-        skip: String(searchDetailSkipRef.current),
+        skip: String(skip),
         limit: '50',
       };
 
@@ -279,35 +274,26 @@ export function NuvioSearchPage({
         searchCatalogDetail.catalog.id,
         extra
       );
-      const metas = resp?.metas || [];
-      if (append) {
-        setSearchDetailItems(prev => [...prev, ...metas]);
-      } else {
-        setSearchDetailItems(metas);
-      }
-      if (metas.length === 0) {
-        hasMoreSearchDetailRef.current = false;
-      } else {
-        const nextSkip = resp?.nextSkip;
-        searchDetailSkipRef.current = nextSkip != null ? nextSkip : searchDetailSkipRef.current + metas.length;
-      }
+      if (page !== searchDetailPager.current) return;
+      const added = page.accept(resp?.metas ?? [], resp?.nextSkip);
+      if (added.length) setSearchDetailItems(prev => append ? [...prev, ...added] : added);
     } catch {
-      if (!append) setSearchDetailItems([]);
+      if (!append && page === searchDetailPager.current) setSearchDetailItems([]);
     } finally {
-      setSearchDetailLoading(false);
-      searchDetailLoadingRef.current = false;
+      page.finish();
+      if (page === searchDetailPager.current) setSearchDetailLoading(false);
     }
   }, [searchCatalogDetail, query]);
 
   useEffect(() => {
     if (searchCatalogDetail) {
       setSearchDetailItems([]);
-      searchDetailSkipRef.current = 0;
-      hasMoreSearchDetailRef.current = true;
       loadSearchDetail(false);
     } else {
       setSearchDetailItems([]);
+      setSearchDetailLoading(false);
     }
+    return () => { searchDetailPager.current = new CatalogPager(); };
   }, [searchCatalogDetail, loadSearchDetail]);
 
   useEffect(() => {
@@ -321,7 +307,7 @@ export function NuvioSearchPage({
     const container = sentinel.closest('.nuvio-main');
     if (!container) return;
     const observer = new IntersectionObserver((entries) => {
-      if (entries[0]?.isIntersecting && hasMoreSearchDetailRef.current && !searchDetailLoadingRef.current) {
+      if (entries[0]?.isIntersecting) {
         loadSearchDetail(true);
       }
     }, { root: container, rootMargin: '600px' });
@@ -389,21 +375,17 @@ export function NuvioSearchPage({
   // Reset genre when catalog changes
   useEffect(() => {
     setSelectedGenre(null);
-    discoverSkipRef.current = 0;
-    hasMoreDiscoverRef.current = true;
   }, [selectedCatalogKey, selectedType]);
 
   // Load discover items with pagination
   const loadDiscover = useCallback(async (append = false) => {
     const catalog = discoverCatalogs.find(dc => dc.key === selectedCatalogKey);
     if (!catalog || !catalog.addon) return;
-    if (append && discoverLoadingRef.current) return;
-
-    discoverLoadingRef.current = true;
+    if (!append) discoverPager.current = new CatalogPager();
+    const page = discoverPager.current;
+    const skip = page.begin();
+    if (skip === undefined) return;
     if (!append) {
-      discoverSkipRef.current = 0;
-      hasMoreDiscoverRef.current = true;
-
       // Scroll parent container to top on new query/catalog change
       const el = document.querySelector('.nuvio-main');
       if (el) {
@@ -413,36 +395,29 @@ export function NuvioSearchPage({
     setDiscoverLoading(true);
     try {
       const extra: Record<string, string> = {
-        skip: String(discoverSkipRef.current),
+        skip: String(skip),
         limit: '50',
       };
       if (selectedGenre) extra.genre = selectedGenre;
 
       const resp = await fetchCatalog(catalog.addon.baseUrl, catalog.type, catalog.catalogId, extra);
-      const metas = resp?.metas || [];
-      if (append) {
-        setDiscoverItems(prev => [...prev, ...metas]);
-      } else {
-        setDiscoverItems(metas);
-      }
-      if (metas.length === 0) {
-        hasMoreDiscoverRef.current = false;
-      } else {
-        const nextSkip = resp?.nextSkip;
-        discoverSkipRef.current = nextSkip != null ? nextSkip : discoverSkipRef.current + metas.length;
-      }
+      if (page !== discoverPager.current) return;
+      const added = page.accept(resp?.metas ?? [], resp?.nextSkip);
+      if (added.length) setDiscoverItems(prev => append ? [...prev, ...added] : added);
     } catch {
-      if (!append) setDiscoverItems([]);
+      if (!append && page === discoverPager.current) setDiscoverItems([]);
     } finally {
-      setDiscoverLoading(false);
-      discoverLoadingRef.current = false;
+      page.finish();
+      if (page === discoverPager.current) setDiscoverLoading(false);
     }
   }, [discoverCatalogs, selectedCatalogKey, selectedGenre]);
 
   useEffect(() => {
     if (query) return;
     setDiscoverItems([]);
+    setDiscoverLoading(false);
     loadDiscover(false);
+    return () => { discoverPager.current = new CatalogPager(); };
   }, [loadDiscover, query]);
 
   useEffect(() => {
@@ -453,9 +428,6 @@ export function NuvioSearchPage({
         setSelectedType(cat.type === 'tv' ? 'series' : cat.type);
       }
       onQueryChange('');
-      setDiscoverItems([]);
-      discoverSkipRef.current = 0;
-      hasMoreDiscoverRef.current = true;
     }
   }, [initialCatalogKey, discoverCatalogs]);
 
@@ -497,7 +469,7 @@ export function NuvioSearchPage({
     const container = sentinel.closest('.nuvio-main');
     if (!container) return;
     const observer = new IntersectionObserver((entries) => {
-      if (entries[0]?.isIntersecting && hasMoreDiscoverRef.current && !discoverLoadingRef.current) {
+      if (entries[0]?.isIntersecting) {
         loadDiscover(true);
       }
     }, { root: container, rootMargin: '600px' });

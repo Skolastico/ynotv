@@ -98,6 +98,7 @@ interface ExtInfMetadata extends CatchupSettings {
   tvgLogo: string;
   tvgChno: number | null;  // Channel number for ordering
   groupTitle: string;
+  radio: boolean;
   displayName: string;
 }
 
@@ -131,6 +132,7 @@ const readEpgUrl = attributeReader('url-tvg', 'x-tvg-url');
 const readTvgId = attributeReader('tvg-id');
 const readTvgName = attributeReader('tvg-name');
 const readTvgLogo = attributeReader('tvg-logo', 'tvg-icon', 'logo');
+const readRadio = attributeReader('radio', 'tvg-type');
 const readGroup = attributeReader('group-title', 'group');
 const readChannelNumber = attributeReader('tvg-chno', 'tvg-ch', 'channel-id');
 const readCatchupType = attributeReader('catchup', 'catchup-type', 'catchup-mode');
@@ -169,7 +171,7 @@ function applyCatchup(line: string, settings: CatchupSettings): void {
 /**
  * Parse an M3U playlist content
  */
-export function parseM3U(content: string, sourceId: string): M3UParseResult {
+export function parseM3U(content: string, sourceId: string, radioPlaylist = false, playlistUrl?: string): M3UParseResult {
   const channels: Channel[] = [];
   const categoriesMap = new Map<string, Category>();
   const categoryIdsByName = new Map<string, string>();
@@ -188,7 +190,7 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
   while (cursor < content.length) {
     const newline = content.indexOf('\n', cursor);
     const end = newline === -1 ? content.length : newline;
-    const line = content.slice(cursor, end).trim();
+    let line = content.slice(cursor, end).trim();
     cursor = end + 1;
 
     // Skip empty lines
@@ -213,8 +215,17 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
       continue;
     }
 
+    // NAS playlists may be relative to a redirected HTTP response. Exclude drive
+    // names, file: links, unsupported schemes and arbitrary text between records.
+    if (currentMetadata && playlistUrl && !/^[a-z][\w+.-]*:/i.test(line) && !line.includes('\\')
+        && (line.includes('/') || /\.(?:ts|m3u8|mp4|mkv|aac|mp3)(?:[?#]|$)/i.test(line))) {
+      try {
+        const absolute = new URL(line, playlistUrl);
+        if (/^https?:$/.test(absolute.protocol)) line = absolute.href;
+      } catch { /* Invalid lines are skipped below. */ }
+    }
     // This should be a URL - create channel if we have metadata
-    if (currentMetadata && (line.startsWith('http://') || line.startsWith('https://') || line.startsWith('rtmp://'))) {
+    if (currentMetadata && /^(?:https?|rtmp|rtp|udp|rtsp):\/\/\S/i.test(line)) {
       channelCounter++;
 
       // Generate stable stream_id that persists across re-syncs
@@ -228,18 +239,22 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
 
       // Create category if needed — use "Uncategorized" when group-title is missing
       const categoryName = currentMetadata.groupTitle || 'Uncategorized';
-      let categoryId = categoryIdsByName.get(categoryName);
-      if (categoryId === undefined) {
-        categoryId = createCategoryId(sourceId, categoryName);
-        categoryIdsByName.set(categoryName, categoryId);
-        if (!categoriesMap.has(categoryId)) {
-          categoriesMap.set(categoryId, {
-            category_id: categoryId,
-            category_name: categoryName,
-            source_id: sourceId,
-            display_order: categoriesMap.size,
-          });
+      const genres = radioPlaylist ? categoryName.split(',').map(g => g.trim()).filter(Boolean) : [categoryName];
+      if (!genres.length) genres.push('Uncategorized');
+      const categoryIds: string[] = [];
+      for (const name of genres) {
+        let categoryId = categoryIdsByName.get(name);
+        if (categoryId === undefined) {
+          categoryId = createCategoryId(sourceId, name);
+          categoryIdsByName.set(name, categoryId);
+          if (!categoriesMap.has(categoryId)) {
+            categoriesMap.set(categoryId, {
+              category_id: categoryId, category_name: name,
+              source_id: sourceId, display_order: categoriesMap.size,
+            });
+          }
         }
+        if (!categoryIds.includes(categoryId)) categoryIds.push(categoryId);
       }
 
       // Create channel with stable stream_id
@@ -248,8 +263,10 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
         name: currentMetadata.displayName || currentMetadata.tvgName || `Channel ${channelCounter}`,
         stream_icon: currentMetadata.tvgLogo || '',
         epg_channel_id: currentMetadata.tvgId || '',
-        category_ids: [categoryId],
+        category_ids: categoryIds,
         direct_url: line,
+        ...((radioPlaylist || currentMetadata.radio || /^radio$/i.test(categoryName)
+          || /\.(?:mp3|aac|ogg|opus|flac)$/i.test(line.split(/[?#]/, 1)[0])) && { stream_type: 'radio' }),
         source_id: sourceId,
         tv_archive: currentMetadata.tvArchive ? 1 : 0,
         provider_order: channelCounter - 1, // 0-based position in M3U file
@@ -274,7 +291,23 @@ export function parseM3U(content: string, sourceId: string): M3UParseResult {
 
 /** Parse #EXTINF:duration key="value" key="value"...,Display Name */
 function parseExtInf(line: string, header: CatchupSettings): ExtInfMetadata {
-  const comma = line.lastIndexOf(',');
+  // A station name and a quoted attribute can both contain commas.
+  let comma = -1;
+  let quote = '';
+  let previous = '';
+  for (let i = 8; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === ',') {
+      comma = i;
+      break;
+    } else if ((ch === '"' || ch === "'") && previous === '=') {
+      quote = ch;
+    }
+    if (ch !== ' ' && ch !== '\t') previous = ch;
+  }
+  if (quote) comma = line.lastIndexOf(',');
   const attrs = comma === -1 ? line.slice(8) : line.slice(8, comma);
   const channelNumber = /tvg-ch|channel-id/i.test(attrs)
     ? parseInt(readChannelNumber(attrs), 10)
@@ -285,6 +318,7 @@ function parseExtInf(line: string, header: CatchupSettings): ExtInfMetadata {
     tvgLogo: readTvgLogo(attrs),
     tvgChno: Number.isNaN(channelNumber) ? null : channelNumber,
     groupTitle: readGroup(attrs),
+    radio: /^(?:true|1|yes|radio)$/i.test(readRadio(attrs)),
     displayName: comma === -1 ? '' : line.slice(comma + 1).trim(),
     tvArchive: header.tvArchive,
     catchupType: header.catchupType,
@@ -314,17 +348,18 @@ function createCategoryId(sourceId: string, groupTitle: string): string {
  * Fetch and parse an M3U playlist from URL
  */
 export async function fetchAndParseM3U(url: string, sourceId: string, userAgent?: string): Promise<M3UParseResult> {
+  const radioPlaylist = url.startsWith('https://iprd-org.github.io/iprd/site_data/');
   const headers: Record<string, string> = {};
   headers['User-Agent'] = userAgent || 'VLC/3.0.18 LibVLC/3.0.18';
 
   // Tauri Environment
-  if ((window as any).__TAURI__) {
-    const response = await tauriFetch(url, { method: 'GET', headers });
+  if (typeof window !== 'undefined' && (window as any).__TAURI__) {
+    const response = await tauriFetch(url, { method: 'GET', headers, connectTimeout: 8000, signal: AbortSignal.timeout(180_000) });
     if (!response.ok) {
       throw new Error(`Failed to fetch M3U: ${response.status} ${response.statusText}`);
     }
     const content = await response.text();
-    return parseM3U(content, sourceId);
+    return parseM3U(content, sourceId, radioPlaylist, response.url || url);
   }
 
   // Use Electron's fetch proxy if available (bypasses CORS + SSRF protection)
@@ -336,7 +371,7 @@ export async function fetchAndParseM3U(url: string, sourceId: string, userAgent?
     if (!result.data.ok) {
       throw new Error(`Failed to fetch M3U: ${result.data.status} ${result.data.statusText}`);
     }
-    return parseM3U(result.data.text, sourceId);
+    return parseM3U(result.data.text, sourceId, radioPlaylist, url);
   }
 
   // Fallback to regular fetch (Node.js or when CORS is not an issue)
@@ -347,5 +382,5 @@ export async function fetchAndParseM3U(url: string, sourceId: string, userAgent?
   }
 
   const content = await response.text();
-  return parseM3U(content, sourceId);
+  return parseM3U(content, sourceId, radioPlaylist, response.url || url);
 }

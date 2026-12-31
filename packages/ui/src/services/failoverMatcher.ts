@@ -1,3 +1,5 @@
+import { stripQualityTags } from '../utils/channelQuality';
+import { readGroupChannels } from './groupChannels';
 /**
  * Smart Failover Matching & Clustering Engine.
  *
@@ -12,9 +14,9 @@ import { db, type StoredChannel } from '../db';
 // ─── Regex & Pattern Definitions ─────────────────────────────────────────────
 
 const QUALITY_REGEX = /\b(4k|8k|uhd|fhd|hd|sd|hevc|1080p|1080i|720p|50fps|60fps|raw|low|hq|ᴴᴰ|ᴿᴬᵂ)\b/gi;
-const COUNTRY_EXTRACT_REGEX = /^(?:[•●★\-_|~:\s]*)\b(US|USA|UK|CA|AU|ES|FR|DE|IT|MX|LATIN|LATINO|NZ|IE)\b\s*[:|/\-•\s]+\s*/i;
-const BRACKET_COUNTRY_REGEX = /^(?:[•●★\-_|~:\s]*)\[(US|USA|UK|CA|AU|ES|FR|DE|IT|MX|LATIN|LATINO|NZ|IE)\]\s*/i;
-const PAREN_COUNTRY_REGEX = /^(?:[•●★\-_|~:\s]*)\((US|USA|UK|CA|AU|ES|FR|DE|IT|MX|LATIN|LATINO|NZ|IE)\)\s*/i;
+const COUNTRY_EXTRACT_REGEX = /^(?:[•●★\-_|~:\s]*)\b(US|USA|UK|CA|AU|PT|BR|ES|FR|DE|IT|MX|LATIN|LATINO|NZ|IE)\b\s*[:|/\-•\s]+\s*/i;
+const BRACKET_COUNTRY_REGEX = /^(?:[•●★\-_|~:\s]*)\[(US|USA|UK|CA|AU|PT|BR|ES|FR|DE|IT|MX|LATIN|LATINO|NZ|IE)\]\s*/i;
+const PAREN_COUNTRY_REGEX = /^(?:[•●★\-_|~:\s]*)\((US|USA|UK|CA|AU|PT|BR|ES|FR|DE|IT|MX|LATIN|LATINO|NZ|IE)\)\s*/i;
 
 const FEED_EAST_REGEX = /\b(east|\(e\)|est|\(east\)|este|\(ny\))\b/i;
 const FEED_WEST_REGEX = /\b(west|\(w\)|pst|\(west\)|oeste|\(la\))\b/i;
@@ -144,16 +146,16 @@ export function parseChannelInfo(name: string, stream_id = '', stripCountry = tr
 
   // 4. Extract Resolution / Quality
   let quality: '4k' | 'fhd' | 'hd' | 'sd' = 'sd';
-  if (/\b(4k|8k|uhd)\b/i.test(raw)) {
+  if (/\b(4k|8k|uhd|ultra[ -]?hd|2160p?)\b/i.test(raw)) {
     quality = '4k';
-  } else if (/\b(fhd|1080p|1080i|raw|ᴿᴬᵂ)\b/i.test(raw)) {
+  } else if (/\b(fhd|full[ -]?hd|1080[pi]?|raw|ᴿᴬᵂ)\b/i.test(raw)) {
     quality = 'fhd';
   } else if (/\b(hd|720p|ᴴᴰ)\b/i.test(raw)) {
     quality = 'hd';
   }
 
   // 5. Clean Base Name
-  let cleaned = raw
+  let cleaned = stripQualityTags(raw)
     .replace(QUALITY_REGEX, '')
     .replace(/\b(east|west|\(e\)|\(w\)|est|pst|\(east\)|\(west\)|\(ny\)|\(la\)|este|oeste)\b/gi, '')
     .replace(/\([^)]*\)/g, (match) => {
@@ -352,7 +354,7 @@ export async function getEnabledSourcesAndCategories(): Promise<{
 export async function fetchEligibleChannels(
   config?: FailoverMatchConfig
 ): Promise<StoredChannel[]> {
-  const { enabledSourceIds, enabledCategoryIds } = await getEnabledSourcesAndCategories();
+  const { enabledSourceIds } = await getEnabledSourcesAndCategories();
   if (enabledSourceIds.size === 0) return [];
 
   let targetSourceIds = Array.from(enabledSourceIds);
@@ -361,32 +363,7 @@ export async function fetchEligibleChannels(
   }
   if (targetSourceIds.length === 0) return [];
 
-  const sourcePlaceholders = targetSourceIds.map(() => '?').join(',');
-  let allChannels: StoredChannel[];
-
-  if (config?.categoryIds && config.categoryIds.length > 0) {
-    const catPlaceholders = config.categoryIds.map(() => '?').join(',');
-    const sql = `SELECT DISTINCT c.* FROM channels c CROSS JOIN json_each(c.category_ids) AS cat
-                 WHERE (c.enabled IS NULL OR c.enabled != 0)
-                   AND c.source_id IN (${sourcePlaceholders})
-                   AND cat.value IN (${catPlaceholders})`;
-    allChannels = await db.query<StoredChannel>(sql, [...targetSourceIds, ...config.categoryIds]);
-  } else {
-    const sql = `SELECT c.* FROM channels c
-                 WHERE (c.enabled IS NULL OR c.enabled != 0)
-                   AND c.source_id IN (${sourcePlaceholders})`;
-    allChannels = await db.query<StoredChannel>(sql, targetSourceIds);
-  }
-
-  // Filter out any channels belonging to disabled categories
-  return allChannels.filter((c) => {
-    if (c.enabled === false) return false;
-    const catIds = parseCategoryIds(c.category_ids);
-    if (catIds.length > 0 && enabledCategoryIds.size > 0) {
-      return catIds.some((id) => enabledCategoryIds.has(String(id)));
-    }
-    return true;
-  });
+  return readGroupChannels({ sources: targetSourceIds, categories: config?.categoryIds });
 }
 
 // ─── Single Channel Candidate Finder ─────────────────────────────────────────
@@ -514,6 +491,7 @@ export async function clusterChannelsIntoFailoverGroups(
     }
 
 
+    if (config?.groupQualityVariants === false) clusterKey += ':' + parsed.quality;
     if (!clusters.has(clusterKey)) {
       clusters.set(clusterKey, {
         name: displayName,

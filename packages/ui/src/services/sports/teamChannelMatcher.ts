@@ -174,6 +174,8 @@ export function splitTeamName(name: string): { city: string; nickname: string } 
 const NCAA_LEAGUE_IDS = new Set([
   'mens-college-basketball',
   'womens-college-basketball',
+  'mens-college-volleyball',
+  'womens-college-volleyball',
   'college-football',
   'college-baseball',
   'college-softball',
@@ -390,6 +392,13 @@ export function scoreChannelForTeam(
   team: SportsTeam,
   config?: LeagueAutoLinkConfig
 ): TeamChannelCandidate | null {
+  // Rotating event slots and decorative playlist separators are not durable
+  // links to a team. They remain available to manual channel selection.
+  const label = (channel.name ?? '').trim();
+  if (/^(?:#{3,}|[=*_─━]{4,})|(?:#{3,}|[=*_─━]{4,})$/u.test(label) ||
+      /(?:^|[|:·-]\s*)(?:next|ended|offline|upcoming|replay)\s*[|:·-]/i.test(label) ||
+      /\b(?:vs\.?|versus|v\.)\s+|\s+@\s+/i.test(label) ||
+      /\b(?:ppv|event)\s*#?\d+\b/i.test(label)) return null;
   const mode = config?.matchMode || 'both';
   const full = normalizeText(team.name);
   const short = normalizeText(team.shortName || '');

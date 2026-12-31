@@ -4,7 +4,7 @@ import { DialogSurface } from './common/DialogSurface';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
 import { db, type StoredChannel, type StoredCategory } from '../db';
-import { buildSearchQueryClauses } from '../utils/searchNormalization';
+import { readGroupChannels } from '../services/groupChannels';
 import { useSettingsStore, DEFAULT_MAX_SEARCH_RESULTS } from '../stores/settingsStore';
 import {
     addChannelToFailoverGroup,
@@ -135,7 +135,7 @@ function SortableFailoverChannelItem({
             )}
             <div className="cgm-ch-info" ref={setActivatorNodeRef} {...attributes}
                 onKeyDown={event => listeners?.onKeyDown?.(event)}>
-                <span className="cgm-ch-name">{ch.name}</span>
+                <span className="cgm-ch-name">{ch.alias || ch.name}</span>
                 {displaySource && (
                     <span className="cgm-ch-source">{getChannelSourceCategory(ch)}</span>
                 )}
@@ -174,40 +174,10 @@ function SearchResults({ query, groupChannelIds, onAdd, onRemove, enabledSourceI
 
         async function search() {
             try {
-                const maxSearchResults = useSettingsStore.getState().maxSearchResults ?? DEFAULT_MAX_SEARCH_RESULTS;
-
-                let enabledCategoryIds: Set<string> | null = null;
-                if (enabledSourceIds && enabledSourceIds.size > 0) {
-                    const allCategories = await db.categories.toArray();
-                    enabledCategoryIds = new Set(
-                        allCategories
-                            .filter(c => enabledSourceIds.has(String(c.source_id)) && c.enabled !== false)
-                            .map(c => c.category_id)
-                    );
-                }
-
-                const { sql: wordClauses, params: wordParams } = buildSearchQueryClauses('name', query);
-                let all: StoredChannel[];
-                if (enabledSourceIds && enabledSourceIds.size > 0) {
-                    const sourceList = Array.from(enabledSourceIds);
-                    const placeholders = sourceList.map(() => '?').join(',');
-                    all = await db.channels.whereRaw(
-                        `(${wordClauses}) AND source_id IN (${placeholders})`,
-                        [...wordParams, ...sourceList]
-                    ).limit(maxSearchResults).toArray();
-                } else {
-                    all = await db.channels.whereRaw(wordClauses, wordParams).limit(maxSearchResults).toArray();
-                }
-
-                const filtered = all.filter(c => {
-                    if (c.enabled === false) return false;
-                    if (enabledCategoryIds && enabledCategoryIds.size > 0) {
-                        const catIds = parseCategoryIds(c.category_ids);
-                        const hasEnabledCategory = catIds.some(id => enabledCategoryIds!.has(String(id)));
-                        if (!hasEnabledCategory) return false;
-                    }
-                    return true;
-                }).slice(0, maxSearchResults);
+                const filtered = await readGroupChannels({
+                    sources: Array.from(enabledSourceIds ?? []),
+                    query, limit: useSettingsStore.getState().maxSearchResults ?? DEFAULT_MAX_SEARCH_RESULTS,
+                });
                 if (isMounted) setResults(filtered);
             } catch (err) {
                 console.error('[FailoverGroupManager] Search error:', err);
@@ -215,8 +185,8 @@ function SearchResults({ query, groupChannelIds, onAdd, onRemove, enabledSourceI
             }
         }
 
-        search();
-        return () => { isMounted = false; };
+        const timer = setTimeout(search, 150);
+        return () => { isMounted = false; clearTimeout(timer); };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [query, enabledSourceIdsKey]);
 
@@ -253,7 +223,7 @@ function SearchResults({ query, groupChannelIds, onAdd, onRemove, enabledSourceI
                                     ) : (
                                         <TvSvg size={13} />
                                     )}
-                                    <span className="channel-node-label">{ch.name}</span>
+                                    <span className="channel-node-label">{ch.alias || ch.name}</span>
                                 </button>
                             );
                         })}
@@ -299,11 +269,8 @@ function TreeView({
         loadedCats.current.add(categoryId);
         setLoadingNode(categoryId);
         try {
-            const rawChannels = await db.channels.where('source_id').equals(sourceId).toArray();
-            const matching = rawChannels.filter(c => {
-                if (c.enabled === false) return false;
-                const catIds = parseCategoryIds(c.category_ids);
-                return catIds.includes(String(categoryId));
+            const matching = await readGroupChannels({
+                sources: Array.from(enabledSourceIds ?? [sourceId]), categories: [categoryId],
             });
             setLoadedChannels(prev => {
                 const existing = new Set(prev.map(p => p.stream_id));
@@ -316,7 +283,7 @@ function TreeView({
         } finally {
             setLoadingNode(null);
         }
-    }, []);
+    }, [enabledSourceIds]);
 
     if (!sourcesAndCategories) return <div className="cgm-empty">{t('failover.loadingSources')}</div>;
 
@@ -352,7 +319,7 @@ function TreeView({
                                                     if (!isCatExpanded) loadCategoryChannels(cat.category_id, source.id);
                                                 }}>
                                                 <span className="node-icon">{isCatExpanded ? '▼' : '▶'}</span>
-                                                <span>{cat.category_name}</span>
+                                                <span>{cat.alias || cat.category_name}</span>
                                                 {catChannels.length > 0 && <span className="cgm-count">{catChannels.length}</span>}
                                             </button>
                                             {isCatExpanded && (
@@ -370,7 +337,7 @@ function TreeView({
                                                                 ) : (
                                                                     <TvSvg size={13} />
                                                                 )}
-                                                                <span className="channel-node-label">{ch.name}</span>
+                                                                <span className="channel-node-label">{ch.alias || ch.name}</span>
                                                             </button>
                                                         );
                                                     })}
@@ -461,7 +428,7 @@ export function FailoverGroupManager({ groupId, groupName, onClose }: FailoverGr
 
     const categoryNameMap = React.useMemo(() => {
         if (!sourcesAndCategories) return new Map<string, string>();
-        return new Map(sourcesAndCategories.categories.map(c => [String(c.category_id), c.category_name]));
+        return new Map(sourcesAndCategories.categories.map(c => [String(c.category_id), c.alias || c.category_name]));
     }, [sourcesAndCategories]);
 
     const getChannelSourceCategory = (ch: GroupChannel): string => {
@@ -478,7 +445,7 @@ export function FailoverGroupManager({ groupId, groupName, onClose }: FailoverGr
             try {
                 const members = await getFailoverGroupMembers(groupId);
                 const streamIds = members.map(m => m.stream_id);
-                const chs = streamIds.length > 0 ? await db.channels.where('stream_id').anyOf(streamIds).toArray() : [];
+                const chs = streamIds.length > 0 ? await readGroupChannels({ members: streamIds, includeHidden: true }) : [];
                 const channelMap = new Map(chs.map(c => [c.stream_id, c]));
                 const ordered: GroupChannel[] = members
                     .map(m => {

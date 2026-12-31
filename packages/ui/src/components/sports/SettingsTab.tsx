@@ -29,10 +29,11 @@ export function SettingsTab({}: SettingsTabProps) {
     }
   }, [loaded, loadSettings]);
 
-  const categoryOrder = ['football', 'basketball', 'baseball', 'hockey', 'soccer', 'mma', 'golf', 'tennis', 'racing', 'rugby', 'rugby-league', 'australian-football'];
+  const categoryOrder = ['football', 'basketball', 'volleyball', 'baseball', 'hockey', 'soccer', 'mma', 'golf', 'tennis', 'racing', 'rugby', 'rugby-league', 'australian-football'];
   const categoryLabels: Record<string, string> = {
     football: 'Football',
     basketball: 'Basketball',
+    volleyball: 'Volleyball',
     baseball: 'Baseball',
     hockey: 'Hockey',
     soccer: 'Soccer',

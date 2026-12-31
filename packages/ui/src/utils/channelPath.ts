@@ -55,6 +55,7 @@ export interface FormatChannelPathOptions extends ResolveChannelCategoryOptions 
     favorites?: string;
     watchlist?: string;
     recentlyViewed?: string;
+    internetRadio?: string;
     allChannels?: string;
   };
 }
@@ -88,6 +89,7 @@ export function resolveChannelCategoryName(options: ResolveChannelCategoryOption
   const isSpecialView = !categoryId ||
     categoryId === '__favorites__' ||
     categoryId.startsWith('__favsrc_') ||
+    categoryId === '__radio__' ||
     categoryId === '__recent__' ||
     categoryId === '__watchlist__' ||
     Boolean(isWatchlistMode) ||
@@ -139,13 +141,16 @@ export function resolveChannelSourceName(
 export function resolveSpecialViewSuffix(
   categoryId?: string | null,
   isWatchlistMode?: boolean,
-  translations?: { favorites?: string; watchlist?: string; recentlyViewed?: string }
+  translations?: { favorites?: string; watchlist?: string; recentlyViewed?: string; internetRadio?: string }
 ): string {
   if (categoryId === '__favorites__' || (!!categoryId && categoryId.startsWith('__favsrc_'))) {
     return ` (${translations?.favorites || 'Favorites'})`;
   }
   if (isWatchlistMode || categoryId === '__watchlist__') {
     return ` (${translations?.watchlist || 'Watchlist'})`;
+  }
+  if (categoryId === '__radio__') {
+    return ` (${translations?.internetRadio || 'Internet radio'})`;
   }
   if (categoryId === '__recent__') {
     return ` (${translations?.recentlyViewed || 'Recently Viewed'})`;

@@ -639,6 +639,16 @@ export interface SettingsState {
   setStalkerCategoryCacheMinutes: (minutes: number) => void;
   stalkerServerSearchEnabled: boolean;
   setStalkerServerSearchEnabled: (enabled: boolean) => void;
+  viewFilterWords: Record<string, string[]>;
+  setViewFilterWords: (view: string, words: string[]) => void;
+  showIndividualChannels: boolean;
+  setShowIndividualChannels: (enabled: boolean) => void;
+  combineFailoverRows: boolean;
+  setCombineFailoverRows: (enabled: boolean) => void;
+  preferMeasuredQuality: boolean;
+  setPreferMeasuredQuality: (enabled: boolean) => void;
+  hideQualityTags: boolean;
+  setHideQualityTags: (enabled: boolean) => void;
   failoverGroupShowSource: boolean;
   setFailoverGroupShowSource: (enabled: boolean) => void;
   failoverAlwaysPlayPrimary: boolean;
@@ -1657,6 +1667,34 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setStalkerServerSearchEnabled: (enabled) => {
     set({ stalkerServerSearchEnabled: enabled });
     persistSettings({ stalkerServerSearchEnabled: enabled });
+  },
+  viewFilterWords: cachedSettings?.viewFilterWords ?? {},
+  setViewFilterWords: (view, words) => {
+    const viewFilterWords = { ...useSettingsStore.getState().viewFilterWords };
+    if (words.length) viewFilterWords[view] = words;
+    else delete viewFilterWords[view];
+    set({ viewFilterWords });
+    persistSettings({ viewFilterWords });
+  },
+  showIndividualChannels: cachedSettings?.showIndividualChannels ?? true,
+  setShowIndividualChannels: (enabled) => {
+    set({ showIndividualChannels: enabled });
+    persistSettings({ showIndividualChannels: enabled });
+  },
+  combineFailoverRows: cachedSettings?.combineFailoverRows ?? false,
+  setCombineFailoverRows: (enabled) => {
+    set({ combineFailoverRows: enabled });
+    persistSettings({ combineFailoverRows: enabled });
+  },
+  preferMeasuredQuality: cachedSettings?.preferMeasuredQuality ?? false,
+  setPreferMeasuredQuality: (enabled) => {
+    set({ preferMeasuredQuality: enabled });
+    persistSettings({ preferMeasuredQuality: enabled });
+  },
+  hideQualityTags: cachedSettings?.hideQualityTags ?? false,
+  setHideQualityTags: (enabled) => {
+    set({ hideQualityTags: enabled });
+    persistSettings({ hideQualityTags: enabled });
   },
   failoverGroupShowSource: false,
   setFailoverGroupShowSource: (enabled) => {

@@ -118,6 +118,8 @@ export function NavigationTab({
     if (initialSubTab) setActiveSubTab(initialSubTab);
   }, [initialSubTab]);
   const { t } = useTranslation('nav');
+  const individual = useSettingsStore(s => s.showIndividualChannels);
+  const setIndividual = useSettingsStore(s => s.setShowIndividualChannels);
   const storeShowVodAll = useSettingsStore((s) => s.showVodAll);
   const storeShowVodFavorites = useSettingsStore((s) => s.showVodFavorites);
   const storeShowVodPlaylists = useSettingsStore((s) => s.showVodPlaylists);
@@ -295,6 +297,14 @@ export function NavigationTab({
                     checked={showRecentlyViewed}
                     onChange={(e) => onShowRecentlyViewedChange(e.target.checked)}
                   />
+                  <span className="toggle-slider" />
+                </label>
+              </div>
+              <div className="timeshift-toggle-row">
+                <span className="timeshift-toggle-label">{i18n.t('live:individualChannels')}</span>
+                <label className="toggle-switch">
+                  <input aria-label={i18n.t('live:individualChannels')} type="checkbox" checked={individual}
+                    onChange={event => setIndividual(event.target.checked)} />
                   <span className="toggle-slider" />
                 </label>
               </div>

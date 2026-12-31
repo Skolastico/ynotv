@@ -1430,6 +1430,7 @@
       "missingUserCode": "Resposta de PIN do Simkl sem user_code"
     },
     "strem": {
+      "catalogScale": "Escala do catálogo",
       "title": "Reprodução Strem",
       "description": "Escolha como os streams dos complementos do Stremio são reproduzidos.",
       "pickerMode": "Modo de seletor de streams",
@@ -1800,6 +1801,7 @@
         "Layout": "Layout"
       },
       "actions": {
+        "toggleDeinterlace": "Desentrelaçamento (MPV)",
         "togglePlay": "Reproduzir / Pausar",
         "toggleMute": "Silenciar / Ativar som",
         "cycleSubtitle": "Alternar legendas (legado)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "Configurável em Configurações → Atalhos"
     },
     "exportImport": {
+      "favoriteWarning": "Só são exportados links diretos. Podem conter senhas. Mantenha o arquivo privado.",
       "autoBackup": {
         "title": "Backup Automático",
         "description": "Salva automaticamente um arquivo de backup em intervalos regulares, usando o mesmo formato da opção Exportar abaixo.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "Indefinidamente (até que o espaço seja necessário)",
       "days_one": "{{count}} dia",
       "days_other": "{{count}} dias",
-      "autoConvert": "Converter gravações automaticamente",
-      "autoConvertSub": "Converta automaticamente as gravações concluídas para MP4 ou MKV usando FFmpeg (cópia de stream sem perdas).",
+      "autoConvert": "Formato de gravações e downloads",
+      "autoConvertSub": "Aplica-se a gravações, filmes e episódios. O vídeo e o áudio são copiados sem recodificação.",
       "keepOriginal": "Nenhum (manter o .ts original)",
       "streamCompatibility": "Compatibilidade e segurança de streams",
       "streamCompatibilitySub": "Configure o rigor de segurança do FFmpeg ao gravar segmentos de streams.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} min"
     },
     "failover": {
+      "hideQualityTags": "Ocultar indicações de qualidade nos nomes dos canais",
+      "preferMeasuredQuality": "Preferir a maior resolução e taxa de bits medidas",
+      "combineFailoverRows": "Uma linha por grupo no guia",
       "deleteAll": "Excluir tudo",
       "deleteAllTooltip": "Excluir todos os grupos de failover e seus vínculos de canais",
       "deleteAllTitle": "Excluir todos os grupos de failover",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "O logo está bloqueado — alterar correspondência, fonte ou correspondência automática do EPG manterá este logo."
   },
   "live": {
+    "internetRadio": "Rádio pela internet",
     "groupPickerDescription": "Escolha um grupo para mostrar seus canais e programas no ar ao lado dos outros widgets.",
     "active": "Ativo",
     "clickPlusToSelect": "Clique em + para selecionar um canal",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} Séries de TV"
   },
   "player": {
+    "atTime": "Em um horário específico",
+    "cancelTimer": "Cancelar temporizador",
+    "playLater": "Reproduzir mais tarde",
+    "stopPlayback": "Parar a reprodução",
+    "playbackTimer": "Temporizador de reprodução",
+    "gridSize": "Até {{total}} canais",
+    "savedLayouts": "Layouts salvos",
+    "layoutName": "Nome do layout",
     "alignment": "Alinhamento",
     "aspectRatio": "Proporção de tela",
     "audioDelaySync": "Atraso / sincronização de áudio",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "Uma nova versão do ynoTV está disponível!",
     "currentLabel": "Atual:",
     "newLabel": "Nova:",
-    "guideAndRadioCpu": "O guia e o rádio usam menos CPU.",
-    "missingHlsSegment": "A transmissão ao vivo pode continuar se faltar um trecho de vídeo HLS.",
-    "unavailableChannels": "O player detecta canais indisponíveis mais rápido.",
+    "savedChannelGrids": "Salve e reabra grades de até 16 canais ao vivo.",
+    "instantRecording": "Clique em DVR para gravar. Clique de novo para parar.",
+    "safePlaylistSync": "Listas grandes usam menos memória ao sincronizar.",
     "whatsNew": "Novidades:",
     "later": "Depois",
     "updateNow": "Atualizar agora",

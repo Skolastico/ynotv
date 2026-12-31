@@ -667,7 +667,17 @@ pub async fn load_file<R: Runtime>(app: &AppHandle<R>, url: String) -> Result<()
         }
     };
 
-    mpv.command("loadfile", &[&url])
+    let args: &[&str] = &[&url];
+    #[cfg(windows)]
+    let args = if crate::mpv_windows::is_rtp(&url)
+        && mpv.get_property::<String>("options/demuxer-lavf-format").unwrap_or_default().is_empty()
+        && mpv.get_property::<String>("options/demuxer").unwrap_or_default().is_empty()
+    {
+        &[url.as_str(), "replace", "-1", "demuxer-lavf-format=mpegts"][..]
+    } else {
+        args
+    };
+    mpv.command("loadfile", args)
         .map_err(|e| format!("loadfile error: {:?}", e))?;
 
     let mut current = state.current_url.lock().unwrap();

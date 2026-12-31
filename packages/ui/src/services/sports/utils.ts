@@ -283,6 +283,7 @@ export function getAvailableCategories(): { id: string; name: string; leagues: s
   const categoryNames: Record<string, string> = {
     football: 'Football',
     basketball: 'Basketball',
+    volleyball: 'Volleyball',
     baseball: 'Baseball',
     hockey: 'Hockey',
     soccer: 'Soccer',
@@ -318,6 +319,7 @@ export async function getLeaguesBySport(sport: string): Promise<SportsLeague[]> 
   const mapping: Record<string, string[]> = {
     'football': ['nfl', 'college-football'],
     'basketball': ['nba', 'mens-college-basketball', 'wnba'],
+    'volleyball': ['mens-college-volleyball', 'womens-college-volleyball'],
     'baseball': ['mlb'],
     'hockey': ['nhl'],
     'soccer': [

@@ -165,14 +165,10 @@
 .watchlist-notification-progress-bar {
   height: 100%;
   background: var(--accent-primary, #00d4ff);
-  animation: progress 10s linear forwards;
+  transform-origin: left center;
+  animation: watchlist-countdown 10s linear forwards;
 }
 
-@keyframes progress {
-  from {
-    width: 100%;
-  }
-  to {
-    width: 0%;
-  }
+@keyframes watchlist-countdown {
+  to { transform: scaleX(0); }
 }

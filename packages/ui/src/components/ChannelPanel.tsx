@@ -1,3 +1,4 @@
+import { channelChoices, representsStream } from '../utils/channelQuality';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, memo } from 'react';
 import { useCompactWindow } from '../hooks/useCompactWindow';
 import { useTimeshift, type TimeshiftClock } from '../hooks/useTimeshift';
@@ -106,7 +107,7 @@ import { getChannelMetadataBySource, qualityLabelMatchesFilter, type QualityFilt
 import { MetadataBadge } from './MetadataBadge';
 import { EpgShiftModal } from './EpgShiftModal';
 import { dbEvents } from '../db/sqlite-adapter';
-import { primaryRect } from '../hooks/useMultiview';
+import { gridSide, secondaryIds } from '../utils/multiview';
 import type { LayoutMode, ViewerSlot, MultiviewEngineMode } from '../hooks/useMultiview';
 import './ChannelPanel.css';
 import { formatChannelFullPath, formatChannelDisplayPath } from '../utils/channelPath';
@@ -140,13 +141,13 @@ interface ChannelRowData {
   windowEnd: Date;
   pixelsPerHour: number;
   visibleHours: number;
-  handleChannelClick: (channel: StoredChannel) => void;
+  handleChannelClick: (channel: StoredChannel, autoSwitched?: boolean, categoryOverride?: string, directPlay?: boolean) => void;
   onPlayCatchup?: (channel: StoredChannel, programTitle: string, startTimeMs: number, durationMinutes: number, programDesc?: string) => void;
   handleFavoriteToggle: () => void;
   categoryId: string | null;
   activeRecordings: RecordingInfo[];
   currentLayout?: string;
-  onSendToSlot?: (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName?: string | null) => void;
+  onSendToSlot?: (slotId: number, channel: StoredChannel) => void;
   onPlayInPopout?: (channel: StoredChannel) => void;
   onPlayInExternal?: (channel: StoredChannel) => void;
   currentChannel?: StoredChannel | null;
@@ -171,7 +172,7 @@ const ChannelRowVirtuoso = memo(function ChannelRowVirtuoso({
   channel: StoredChannel;
   data: ChannelRowData;
 }) {
-  const isCurrentlyPlaying = (data.highlightChannel ?? data.currentChannel)?.stream_id === channel.stream_id;
+  const isCurrentlyPlaying = representsStream(channel, (data.highlightChannel ?? data.currentChannel)?.stream_id);
   const handlePlay = useCallback(() => {
     data.handleChannelClick(channel);
   }, [channel, data.handleChannelClick]);
@@ -187,6 +188,7 @@ const ChannelRowVirtuoso = memo(function ChannelRowVirtuoso({
       pixelsPerHour={data.pixelsPerHour}
       visibleHours={data.visibleHours}
       onPlay={handlePlay}
+      onPlayVariant={variant => data.handleChannelClick(variant, false, undefined, true)}
       onPlayCatchup={data.onPlayCatchup}
       onFavoriteToggle={data.handleFavoriteToggle}
       categoryId={data.categoryId}
@@ -231,6 +233,7 @@ const ChannelRowVirtuoso = memo(function ChannelRowVirtuoso({
 
   return prevProps.index === nextProps.index &&
          prevProps.channel.stream_id === nextProps.channel.stream_id &&
+         channelChoices(prevProps.channel) === channelChoices(nextProps.channel) &&
          prevProps.channel.is_favorite === nextProps.channel.is_favorite &&
          prevProps.channel.name === nextProps.channel.name &&
          prevProps.channel.stream_icon === nextProps.channel.stream_icon &&
@@ -269,7 +272,7 @@ interface SearchProgramRowData {
   handleSearchChannelClick: (channel: StoredChannel) => void;
   activeRecordings: RecordingInfo[];
   currentLayout?: string;
-  onSendToSlot?: (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName?: string | null) => void;
+  onSendToSlot?: (slotId: number, channel: StoredChannel) => void;
   onPlayInPopout?: (channel: StoredChannel) => void;
   onPlayInExternal?: (channel: StoredChannel) => void;
   includeSourceInSearch?: boolean;
@@ -357,7 +360,7 @@ interface ChannelPanelProps {
   categoryId: string | null;
   visible: boolean;
   categoryStripOpen: boolean;
-  onPlayChannel: (channel: StoredChannel) => void;
+  onPlayChannel: (channel: StoredChannel, autoSwitched?: boolean, categoryOverride?: string, directPlay?: boolean) => void;
   onPlayCatchup?: (channel: StoredChannel, programTitle: string, startTimeMs: number, durationMinutes: number, programDesc?: string) => void;
   onClose: () => void;
   error?: string | null;
@@ -372,11 +375,11 @@ interface ChannelPanelProps {
   // Multiview props
   currentLayout?: string;
   multiviewEngineMode?: MultiviewEngineMode;
-  onSendToSlot?: (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName?: string | null) => void;
+  onSendToSlot?: (slotId: number, channel: StoredChannel) => void;
   multiviewSlots?: ViewerSlot[];
-  onSwapWithMain?: (slotId: 2 | 3 | 4) => void;
-  onStopSlot?: (slotId: 2 | 3 | 4) => void;
-  onReloadSlot?: (slotId: 2 | 3 | 4) => void;
+  onSwapWithMain?: (slotId: number) => void;
+  onStopSlot?: (slotId: number) => void;
+  onReloadSlot?: (slotId: number) => void;
   showSettingsPopup?: boolean;
   // Search display props
   includeSourceInSearch?: boolean;
@@ -1286,7 +1289,7 @@ export function ChannelPanel({
     'playlist_category_links'
   );
 
-  const categoryName = playlistCatLink
+  const categoryName = categoryId === '__radio__' ? i18n.t('live:internetRadio') : playlistCatLink
     ? (playlistCatLink.displayName ?? t('linkedCategory'))
     : ((currentCategory?.alias || currentCategory?.category_name) ?? i18n.t('live:allChannels'));
 
@@ -1516,7 +1519,8 @@ export function ChannelPanel({
       translations: {
         favorites: i18n.t('live:favorites', { defaultValue: 'Favorites' }),
         watchlist: i18n.t('live:watchlist', { defaultValue: 'Watchlist' }),
-        recentlyViewed: i18n.t('live:recentlyViewed', { defaultValue: 'Recently Viewed' }),
+        internetRadio: i18n.t('live:internetRadio'),
+      recentlyViewed: i18n.t('live:recentlyViewed', { defaultValue: 'Recently Viewed' }),
       },
     });
   }, [
@@ -1549,7 +1553,8 @@ export function ChannelPanel({
       translations: {
         favorites: i18n.t('live:favorites', { defaultValue: 'Favorites' }),
         watchlist: i18n.t('live:watchlist', { defaultValue: 'Watchlist' }),
-        recentlyViewed: i18n.t('live:recentlyViewed', { defaultValue: 'Recently Viewed' }),
+        internetRadio: i18n.t('live:internetRadio'),
+      recentlyViewed: i18n.t('live:recentlyViewed', { defaultValue: 'Recently Viewed' }),
       },
     });
   }, [
@@ -1693,19 +1698,19 @@ export function ChannelPanel({
   const showMiniBar = visible && selectedChannel && epgView !== 'alternate';
 
   // Handle Channel Click: Preview vs Fullscreen
-  const handleChannelClick = useCallback((channel: StoredChannel) => {
+  const handleChannelClick = useCallback((channel: StoredChannel, autoSwitched?: boolean, categoryOverride?: string, directPlay?: boolean) => {
     blockAutoScrollRef.current = true;
     if (selectedChannel?.stream_id === channel.stream_id) {
       // Already selected/previewing -> check for double click to close guide
       const now = Date.now();
       const lastClick = lastChannelClickRef.current;
-      if (lastClick && lastClick.streamId === channel.stream_id && (now - lastClick.timestamp) <= DOUBLE_CLICK_MS) {
+      if (!directPlay && lastClick && lastClick.streamId === channel.stream_id && (now - lastClick.timestamp) <= DOUBLE_CLICK_MS) {
         // Double-click detected -> Go Fullscreen (Close Guide)
         onClose();
       } else {
         // Single click -> Replay the stream without closing LiveTV
         lastChannelClickRef.current = { streamId: channel.stream_id, timestamp: now };
-        onPlayChannel(channel);
+        onPlayChannel(channel, autoSwitched, categoryOverride, directPlay);
       }
     } else {
       // Select for preview and play immediately
@@ -1713,7 +1718,7 @@ export function ChannelPanel({
       setSelectedChannel(channel);
       // Also update last channel ref immediately for resize effect
       lastChannelIdRef.current = channel.stream_id;
-      onPlayChannel(channel);
+      onPlayChannel(channel, autoSwitched, categoryOverride, directPlay);
     }
   }, [selectedChannel?.stream_id, onClose, onPlayChannel]);
 
@@ -2378,7 +2383,7 @@ export function ChannelPanel({
     }
 
     const scrollChannel = highlightChannel ?? selectedChannel;
-    const index = filteredChannels.findIndex((c) => c.stream_id === scrollChannel.stream_id);
+    const index = filteredChannels.findIndex((c) => representsStream(c, scrollChannel.stream_id));
     if (index === -1) return;
 
     const { startIndex, endIndex } = visibleRangeRef.current;
@@ -2435,7 +2440,11 @@ export function ChannelPanel({
 
   const isMultiview = currentLayout && currentLayout !== 'main';
   const isHls = multiviewEngineMode === 'hls';
-  const showMultiviewGrid = isMultiview && (currentLayout === '2x2' || currentLayout === 'bigbottom');
+  const side = gridSide(currentLayout);
+  const showMultiviewGrid = isMultiview && (!!side || currentLayout === 'bigbottom');
+  const gridStyle = side > 2
+    ? { display: 'grid', gridTemplateColumns: `repeat(${side}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${side}, minmax(0, 1fr))` }
+    : undefined;
   const showMultiviewSplit = isMultiview && (currentLayout === 'pip' || currentLayout === 'sbs');
 
   // Handle Video Resizing for Preview Mode via ResizeObserver
@@ -2672,6 +2681,7 @@ export function ChannelPanel({
     epgView,
     currentLayout,
     multiviewEngineMode,
+    guideTransparent,
     showMultiviewGrid,
     showMultiviewSplit,
     currentChannel?.stream_id,
@@ -3023,7 +3033,7 @@ export function ChannelPanel({
 
         {/* The actual video is rendered by MPV "under" this transparent div */}
         {/* Only show placeholder when truly no channel is selected (not in watchlist/favorites mode with a selection) */}
-        {!selectedChannel && !isWatchlistMode && categoryId !== '__favorites__' && categoryId !== '__recent__' && (
+        {!selectedChannel && !isWatchlistMode && categoryId !== '__favorites__' && categoryId !== '__recent__' && categoryId !== '__radio__' && (
           <div className="guide-preview-placeholder" aria-hidden="true">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -3428,38 +3438,28 @@ export function ChannelPanel({
           <>
             {/* Multiview in the 3-column view: the video grid renders above
                 the schedule pane (renderAltRightPane), which stays visible. */}
-            <div className={`guide-multiview-3col ${showMultiviewGrid ? 'four-up' : 'two-up'}`}>
+            <div style={gridStyle} className={`guide-multiview-3col ${showMultiviewGrid ? 'four-up' : 'two-up'}`}>
               {/* Cell 1: Main MPV player */}
               <div id="epg-slot-container-1" className="guide-preview-grid-cell">
                 {renderPreviewPane()}
               </div>
-              {/* Cell 2: Viewer 2 */}
-              <div id="epg-slot-container-2" className="guide-preview-grid-cell" />
-              {showMultiviewGrid && (
-                <>
-                  {/* Cell 3: Viewer 3 */}
-                  <div id="epg-slot-container-3" className="guide-preview-grid-cell" />
-                  {/* Cell 4: Viewer 4 */}
-                  <div id="epg-slot-container-4" className="guide-preview-grid-cell" />
-                </>
-              )}
+              {secondaryIds(currentLayout).map(id => (
+                <div key={id} id={`epg-slot-container-${id}`} className="guide-preview-grid-cell" />
+              ))}
             </div>
             <div className="guide-info-pane alt-mode">
               {renderAltRightPane()}
             </div>
           </>
         ) : showMultiviewGrid ? (
-          <div className="guide-preview-line-1x4">
+          <div className="guide-preview-line-1x4" style={gridStyle}>
             {/* Cell 1: Main MPV player */}
             <div id="epg-slot-container-1" className="guide-preview-grid-cell">
               {renderPreviewPane()}
             </div>
-            {/* Cell 2: Viewer 2 */}
-            <div id="epg-slot-container-2" className="guide-preview-grid-cell" />
-            {/* Cell 3: Viewer 3 */}
-            <div id="epg-slot-container-3" className="guide-preview-grid-cell" />
-            {/* Cell 4: Viewer 4 */}
-            <div id="epg-slot-container-4" className="guide-preview-grid-cell" />
+            {secondaryIds(currentLayout).map(id => (
+              <div key={id} id={`epg-slot-container-${id}`} className="guide-preview-grid-cell" />
+            ))}
           </div>
         ) : (
           <>
@@ -3697,7 +3697,7 @@ export function ChannelPanel({
                     <span className="btn-label">{t('showSource')}</span>
                   </button>
                 )}
-                {isCustomCategory && categoryId !== '__favorites__' && categoryId !== '__recent__' && (
+                {isCustomCategory && categoryId !== '__favorites__' && categoryId !== '__recent__' && categoryId !== '__radio__' && (
                   <button
                     className={`guide-manage-channels-btn ${showCustomPlaylistName ? 'active-toggle' : ''}`}
                     onClick={() => {
@@ -3716,7 +3716,7 @@ export function ChannelPanel({
                     playlist editor): offer the show-source toggle only when the
                     category's channels span more than one source — a single-source
                     category would just show the same name on every channel. */}
-                {categoryId !== '__favorites__' && categoryId !== '__recent__' && !isCustomCategory && categorySpansMultipleSources && (
+                {categoryId !== '__favorites__' && categoryId !== '__recent__' && categoryId !== '__radio__' && !isCustomCategory && categorySpansMultipleSources && (
                   <button
                     className={`guide-manage-channels-btn ${showCategorySourceName ? 'active-toggle' : ''}`}
                     onClick={() => {

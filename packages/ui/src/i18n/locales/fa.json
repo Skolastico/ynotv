@@ -1430,6 +1430,7 @@
       "missingUserCode": "پاسخ PIN Simkl فاقد user_code است"
     },
     "strem": {
+      "catalogScale": "اندازه نمایش فهرست",
       "title": "پخش Strem",
       "description": "انتخاب کنید که استریم‌های افزونه‌های Stremio چگونه پخش شوند.",
       "pickerMode": "حالت انتخاب استریم",
@@ -1800,6 +1801,7 @@
         "Layout": "چیدمان"
       },
       "actions": {
+        "toggleDeinterlace": "حذف درهم‌بافتگی (MPV)",
         "togglePlay": "پخش / توقف",
         "toggleMute": "بی‌صدا / با صدا",
         "cycleSubtitle": "دور زدن زیرنویس‌ها (قدیمی)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "قابل پیکربندی در تنظیمات ← میانبرها"
     },
     "exportImport": {
+      "favoriteWarning": "فقط پیوندهای مستقیم صادر می‌شوند. ممکن است رمز عبور داشته باشند. فایل را به اشتراک نگذارید.",
       "autoBackup": {
         "title": "پشتیبان‌گیری خودکار",
         "description": "به‌طور خودکار در فواصل منظم یک فایل پشتیبان با همان قالب گزینه «صادرات» زیر ذخیره می‌کند.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "نامحدود (تا زمانی که فضا لازم شود)",
       "days_one": "{{count}} روز",
       "days_other": "{{count}} روز",
-      "autoConvert": "تبدیل خودکار ضبط‌ها",
-      "autoConvertSub": "ضبط‌های تکمیل‌شده را با استفاده از FFmpeg به‌طور خودکار به فرمت MP4 یا MKV تبدیل کنید (کپی بدون اتلاف استریم).",
+      "autoConvert": "قالب ضبط و دانلود",
+      "autoConvertSub": "برای ضبط‌ها، فیلم‌ها و قسمت‌ها. تصویر و صدا بدون کدگذاری مجدد کپی می‌شوند.",
       "keepOriginal": "هیچ (نگهداری .ts اصلی)",
       "streamCompatibility": "سازگاری و امنیت استریم",
       "streamCompatibilitySub": "سخت‌گیری امنیتی FFmpeg را هنگام ضبط بخش‌های استریم پیکربندی کنید.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} دقیقه"
     },
     "failover": {
+      "hideQualityTags": "پنهان کردن برچسب کیفیت در نام کانال‌ها",
+      "preferMeasuredQuality": "بالاترین وضوح و نرخ بیت اندازه‌گیری‌شده در اولویت باشد",
+      "combineFailoverRows": "یک ردیف در راهنما برای هر گروه",
       "deleteAll": "حذف همه",
       "deleteAllTooltip": "حذف همهٔ گروههای جایگزین و اتصال کانالهای آنها",
       "deleteAllTitle": "حذف همهٔ گروههای جایگزین",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "لوگو قفل شده است — تغییر تطابق، منبع یا تطابق خودکار EPG این لوگو را حفظ خواهد کرد."
   },
   "live": {
+    "internetRadio": "رادیوی اینترنتی",
     "groupPickerDescription": "گروهی را انتخاب کنید تا کانال‌ها و برنامه‌های در حال پخش آن در کنار سایر ابزارک‌ها نمایش داده شوند.",
     "active": "فعال",
     "clickPlusToSelect": "برای انتخاب کانال روی + کلیک کنید",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} سریال تلویزیونی"
   },
   "player": {
+    "atTime": "در زمان مشخص",
+    "cancelTimer": "لغو زمان‌سنج",
+    "playLater": "پخش در زمانی دیگر",
+    "stopPlayback": "توقف پخش",
+    "playbackTimer": "زمان‌سنج پخش",
+    "gridSize": "تا {{total}} کانال",
+    "savedLayouts": "چیدمان‌های ذخیره‌شده",
+    "layoutName": "نام چیدمان",
     "alignment": "تراز",
     "aspectRatio": "نسبت تصویر",
     "audioDelaySync": "تأخیر صدا / همگام‌سازی",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "نسخه جدیدی از ynoTV موجود است!",
     "currentLabel": "فعلی:",
     "newLabel": "جدید:",
-    "guideAndRadioCpu": "راهنمای برنامه‌ها و رادیو کمتر از پردازنده استفاده می‌کنند.",
-    "missingHlsSegment": "پخش زنده می‌تواند حتی در صورت نبود یک بخش HLS ادامه پیدا کند.",
-    "unavailableChannels": "پخش‌کننده کانال‌های خارج از دسترس را زودتر تشخیص می‌دهد.",
+    "savedChannelGrids": "چیدمان‌هایی با حداکثر ۱۶ شبکهٔ زنده را ذخیره و دوباره باز کنید.",
+    "instantRecording": "برای ضبط روی DVR کلیک کنید. برای توقف دوباره کلیک کنید.",
+    "safePlaylistSync": "همگام‌سازی فهرست‌های پخش بزرگ حافظهٔ کمتری مصرف می‌کند.",
     "whatsNew": "چه چیز جدید است:",
     "later": "بعداً",
     "updateNow": "به‌روزرسانی اکنون",

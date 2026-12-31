@@ -1,3 +1,4 @@
+import { dbEvents } from '../db/sqlite-adapter';
 import { db, updateCustomGroupChannelsBatch, type CustomGroup, type CustomGroupChannel } from '../db';
 
 
@@ -6,16 +7,34 @@ import { db, updateCustomGroupChannelsBatch, type CustomGroup, type CustomGroupC
  */
 export async function createCustomGroup(name: string): Promise<string> {
     const groupId = crypto.randomUUID();
-    const count = await db.customGroups.count();
+    const groups = await db.customGroups.toArray();
+    const next = groups.reduce((index, item) => Math.max(index, item.display_order + 1), 0);
 
     await db.customGroups.add({
         group_id: groupId,
         name,
-        display_order: count,
+        display_order: next,
         created_at: Date.now()
     });
 
     return groupId;
+}
+
+export function movedGroupOrder(groups: CustomGroup[], id: string, direction: -1 | 1): string[] | null {
+    const ids = groups.map(group => group.group_id);
+    const from = ids.indexOf(id);
+    const to = from + direction;
+    if (from < 0 || to < 0 || to >= ids.length) return null;
+    [ids[from], ids[to]] = [ids[to], ids[from]];
+    return ids;
+}
+
+export async function moveCustomGroup(groups: CustomGroup[], id: string, direction: -1 | 1) {
+    const ids = movedGroupOrder(groups, id, direction);
+    if (!ids) return;
+    await db.execute(`UPDATE custom_groups AS g SET display_order = j.key
+      FROM json_each(?) AS j WHERE g.group_id = j.value`, [JSON.stringify(ids)]);
+    dbEvents.notify('custom_groups', 'update');
 }
 
 /**

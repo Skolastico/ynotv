@@ -38,7 +38,7 @@ export async function getScoreboard(sportKey: string, date?: Date): Promise<Spor
 /**
  * Fetch a single sport's scores
  */
-async function fetchSportScores(sportKey: string): Promise<SportsEvent[]> {
+async function fetchSportScores(sportKey: string): Promise<SportsEvent[] | null> {
   const config = SPORT_CONFIG[sportKey];
   if (!config) return [];
 
@@ -52,7 +52,7 @@ async function fetchSportScores(sportKey: string): Promise<SportsEvent[]> {
   } catch (err) {
     console.error('[ESPN API] Error fetching', sportKey, err);
   }
-  return [];
+  return null;
 }
 
 /**
@@ -149,6 +149,7 @@ async function getScoresForLeaguesInternal(
   const totalBatches = batches.length;
   const totalApis = targetLeagues.length;
   let completedApis = 0;
+  let received = false;
   console.log(`[ESPN API] Fetching ${targetLeagues.length} leagues in ${totalBatches} batches of ${BATCH_SIZE}`);
 
   for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
@@ -166,7 +167,10 @@ async function getScoresForLeaguesInternal(
       try {
         const res = await fetchSportScores(sportKey);
         // Replace this league's events in the map with fresh data
-        leagueEventsMap.set(sportKey, res);
+        if (res !== null) {
+          received = true;
+          leagueEventsMap.set(sportKey, res);
+        }
       } catch (err) {
         console.error(`[ESPN API] Error in progressive fetch for ${sportKey}:`, err);
       } finally {
@@ -187,6 +191,7 @@ async function getScoresForLeaguesInternal(
     console.log(`[ESPN API] Batch ${batchIndex + 1}/${totalBatches} complete`);
   }
 
+  if (targetLeagues.length && !received) throw new Error('No live scoreboard available');
   // Final filter and sort
   const finalCombined: SportsEvent[] = [];
   for (const evs of leagueEventsMap.values()) {
@@ -244,83 +249,79 @@ export async function getLiveScoresForLeagues(
 /**
  * Fetch a single sport's upcoming scores
  */
-async function fetchSportUpcomingScores(sportKey: string, now: Date, endDate: Date): Promise<SportsEvent[]> {
+async function fetchSportUpcomingScores(
+  sportKey: string,
+  now: Date,
+  endDate: Date,
+  active: () => boolean,
+): Promise<SportsEvent[] | null> {
   const config = SPORT_CONFIG[sportKey];
   if (!config) return [];
 
-  try {
-    // Scoreboard date ranges currently fail for several leagues. Iterate the
-    // provider's calendar days, with at most one active request per league.
-    // UTC arithmetic on date labels avoids DST gaps and duplicate days.
-    const first = scoreboardDate(now.getTime());
-    const last = scoreboardDate(endDate.getTime());
-    const day = new Date(Date.UTC(+first.slice(0, 4), +first.slice(4, 6) - 1, +first.slice(6)));
-    const base = buildScoreboardUrl(config.sport, config.league);
-    const games = new Map<string, SportsEvent>();
-    for (let date = first; date <= last; date = day.toISOString().slice(0, 10).replace(/-/g, '')) {
-      // useUpcomingSports retains the compact events. Avoid caching weeks
-      // of the provider's raw scoreboard responses in the HTTP client too.
-      const data = await fetchJson<{ events: ESPNEvent[] }>(base + '?dates=' + date,
-        { ttlMs: 0, timeoutMs: 10_000, suppressWarns: true });
-      if (!data) break;
-      for (const raw of data.events ?? []) {
-        if (raw.status?.type?.state === 'pre') games.set(raw.id, mapESPNEvent(raw, sportKey));
-      }
-      day.setUTCDate(day.getUTCDate() + 1);
+  // ESPN accepts a calendar day for leagues which reject date ranges.
+  // UTC arithmetic on date labels avoids DST gaps and duplicate days.
+  const first = scoreboardDate(now.getTime());
+  const last = scoreboardDate(endDate.getTime());
+  const day = new Date(Date.UTC(+first.slice(0, 4), +first.slice(4, 6) - 1, +first.slice(6)));
+  const base = buildScoreboardUrl(config.sport, config.league);
+  const games = new Map<string, SportsEvent>();
+  let received = false;
+  let failures = 0;
+  for (let date = first; date <= last; date = day.toISOString().slice(0, 10).replace(/-/g, '')) {
+    if (!active()) return null;
+    day.setUTCDate(day.getUTCDate() + 1);
+    // Keep only mapped events. A missing day must not hide a whole week.
+    const data = await fetchJson<{ events: ESPNEvent[] }>(base + '?dates=' + date,
+      { ttlMs: 0, timeoutMs: 10_000, suppressWarns: true }).catch(() => null);
+    if (!Array.isArray(data?.events)) {
+      if (++failures >= 3) break;
+      continue;
     }
-    return [...games.values()];
-  } catch (err) {
-    console.error('[ESPN API] Error fetching upcoming', sportKey, err);
+    received = true;
+    failures = 0;
+    for (const raw of data.events) {
+      if (!raw?.id || raw.status?.type?.state !== 'pre') continue;
+      try {
+        const event = mapESPNEvent(raw, sportKey);
+        if (event.status === 'scheduled' && event.startTime >= now && event.startTime <= endDate) {
+          games.set(raw.id, event);
+        }
+      } catch { /* Skip just the malformed fixture. */ }
+    }
   }
-  return [];
+  return received ? [...games.values()] : null;
 }
 
-export async function getUpcomingEvents(days: number = 7, leagues?: string[]): Promise<SportsEvent[]> {
-  const targetLeagues = leagues || DEFAULT_UPCOMING_LEAGUES;
-  const allEvents: SportsEvent[] = [];
-
+export async function getUpcomingEvents(
+  days = 7,
+  leagues?: string[],
+  report?: (events: SportsEvent[]) => void,
+  active: () => boolean = () => true,
+): Promise<SportsEvent[]> {
+  const targetLeagues = [...new Set(leagues ?? DEFAULT_UPCOMING_LEAGUES)];
   const now = new Date();
-  const endDate = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
-  const endTime = endDate.getTime();
+  const endDate = new Date(now.getTime() + days * 86_400_000);
+  const games: SportsEvent[] = [];
+  let succeeded = targetLeagues.length === 0;
+  const byTime = (a: SportsEvent, b: SportsEvent) => a.startTime.getTime() - b.startTime.getTime();
 
-  // Split leagues into batches
-  const batches: string[][] = [];
   for (let i = 0; i < targetLeagues.length; i += BATCH_SIZE) {
-    batches.push(targetLeagues.slice(i, i + BATCH_SIZE));
+    if (!active()) break;
+    if (i > 0) await new Promise(resolve => setTimeout(resolve, BATCH_DELAY_MS));
+    const batch = targetLeagues.slice(i, i + BATCH_SIZE);
+    await Promise.all(batch.map(async league => {
+      const events = await fetchSportUpcomingScores(league, now, endDate, active);
+      if (events === null) return;
+      succeeded = true;
+      if (events.length) {
+        games.push(...events);
+        report?.([...games].sort(byTime));
+      }
+    }));
+    if (!succeeded && Date.now() - now.getTime() >= 30_000) break;
   }
-
-  const totalBatches = batches.length;
-  console.log(`[ESPN API Upcoming] Fetching ${targetLeagues.length} leagues in ${totalBatches} batches of ${BATCH_SIZE}`);
-
-  for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
-    const batch = batches[batchIndex];
-
-    // Wait between batches (except for first batch)
-    if (batchIndex > 0) {
-      console.log(`[ESPN API Upcoming] Waiting ${BATCH_DELAY_MS}ms before batch ${batchIndex + 1}/${totalBatches}`);
-      await new Promise(resolve => setTimeout(resolve, BATCH_DELAY_MS));
-    }
-
-    // Fetch current batch in parallel
-    console.log(`[ESPN API Upcoming] Fetching batch ${batchIndex + 1}/${totalBatches}: ${batch.join(', ')}`);
-    const batchPromises = batch.map(sportKey => fetchSportUpcomingScores(sportKey, now, endDate));
-    const batchResults = await Promise.all(batchPromises);
-
-    // Flatten batch results
-    const batchEvents = batchResults.flat();
-    allEvents.push(...batchEvents);
-
-    console.log(`[ESPN API Upcoming] Batch ${batchIndex + 1}/${totalBatches} complete: ${batchEvents.length} events`);
-  }
-
-  // Filter to only show scheduled games in the future within the specified range
-  return allEvents
-    .filter(e => {
-      if (e.status !== 'scheduled') return false;
-      const eventTime = e.startTime.getTime();
-      return eventTime >= now.getTime() && eventTime <= endTime;
-    })
-    .sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
+  if (!active() || !succeeded) throw new Error('No scoreboard available');
+  return games.sort(byTime);
 }
 
 export async function getLeagueEvents(leagueId: string, date?: Date): Promise<SportsEvent[]> {

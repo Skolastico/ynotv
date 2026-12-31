@@ -104,6 +104,33 @@ describe('game alerts', () => {
     ]);
   });
 
+  it('recovers after an unavailable day and supports both college volleyball feeds', async () => {
+    const { getUpcomingEvents } = await import('../scores');
+    for (const league of ['mens-college-volleyball', 'womens-college-volleyball']) {
+      const match = feed(0, 'pre');
+      match.events[0].date = '2026-03-08T18:00:00Z';
+      request.mockResolvedValueOnce(null).mockResolvedValueOnce(match);
+      const events = await getUpcomingEvents(1, [league, league]);
+      expect(events.map(e => e.league.sport)).toEqual(['volleyball']);
+      expect(request).toHaveBeenLastCalledWith('volleyball/' + league + '?dates=20260308', expect.anything());
+    }
+    expect(request).toHaveBeenCalledTimes(4);
+  });
+
+  it('returns a real empty result, but reports an unavailable feed and stops abandoned requests', async () => {
+    const { getUpcomingEvents, getLiveScores } = await import('../scores');
+    request.mockResolvedValue({ events: [] });
+    expect(await getUpcomingEvents(0, ['nba'])).toEqual([]);
+    request.mockResolvedValue(null);
+    await expect(getUpcomingEvents(14, ['nba'])).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(4);
+    await expect(getUpcomingEvents(14, ['nba'], undefined, () => false)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(4);
+    await expect(getLiveScores(['nba'])).rejects.toThrow();
+    request.mockResolvedValue({ events: [] });
+    expect(await getLiveScores(['nba'])).toEqual([]);
+  });
+
   it('persists selections, recovers from missing data, deduplicates changes and stops after the final', async () => {
     const stop = monitorGames();
     try {

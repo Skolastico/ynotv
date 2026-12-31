@@ -1,0 +1,26 @@
+.channel-name-filter,
+.channel-name-filter label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 0.83rem;
+}
+
+.channel-name-filter { padding: 10px 12px; }
+.channel-name-filter label { flex: 1 1 12rem; }
+.channel-name-filter input { min-width: 8rem; flex: 1 1 8rem; }
+.channel-name-filter :is(input, button) {
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--surface-border);
+  border-radius: 5px;
+  padding: 6px 8px;
+}
+
+.channel-name-filter button:enabled { color: var(--accent-primary); cursor: pointer; }
+.channel-name-filter button:disabled { color: var(--text-muted); }
+.channel-name-filter [role="alert"] { flex-basis: 100%; color: var(--status-live); }

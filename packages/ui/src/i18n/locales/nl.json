@@ -1430,6 +1430,7 @@
       "missingUserCode": "Simkl-pinantwoord mist user_code"
     },
     "strem": {
+      "catalogScale": "Catalogusschaal",
       "title": "Strem-weergave",
       "description": "Kies hoe streams van Stremio-addons worden afgespeeld.",
       "pickerMode": "Streamkiezermodus",
@@ -1800,6 +1801,7 @@
         "Layout": "Indeling"
       },
       "actions": {
+        "toggleDeinterlace": "De-interlacing (MPV)",
         "togglePlay": "Afspelen / Pauzeren",
         "toggleMute": "Dempen / Geluid aan",
         "cycleSubtitle": "Ondertitels doorlopen (verouderd)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "Configureerbaar in Instellingen → Sneltoetsen"
     },
     "exportImport": {
+      "favoriteWarning": "Alleen directe links worden geëxporteerd. Deze kunnen wachtwoorden bevatten. Deel het bestand niet.",
       "autoBackup": {
         "title": "Automatische back-up",
         "description": "Sla automatisch met regelmatige tussenpozen een back-upbestand op, in hetzelfde formaat als de Export-optic hieronder.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "Onbepaalde tijd (totdat ruimte nodig is)",
       "days_one": "{{count}} dag",
       "days_other": "{{count}} dagen",
-      "autoConvert": "Opnamen automatisch converteren",
-      "autoConvertSub": "Converteer voltooide opnamen automatisch naar MP4- of MKV-formaat met FFmpeg (verliesvrije streamkopie).",
+      "autoConvert": "Indeling voor opnamen en downloads",
+      "autoConvertSub": "Voor opnamen, films en afleveringen. Beeld en geluid worden zonder hercodering gekopieerd.",
       "keepOriginal": "Geen (origineel .ts behouden)",
       "streamCompatibility": "Streamcompatibiliteit en beveiliging",
       "streamCompatibilitySub": "Configureer de FFmpeg-beveiligingsstrengheid bij het opnemen van streamsegmenten.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} min"
     },
     "failover": {
+      "hideQualityTags": "Kwaliteitslabels in zendernamen verbergen",
+      "preferMeasuredQuality": "Hoogste gemeten resolutie en bitrate kiezen",
+      "combineFailoverRows": "Eén gidsrij per groep",
       "deleteAll": "Alles verwijderen",
       "deleteAllTooltip": "Alle failovergroepen en hun kanaalkoppelingen verwijderen",
       "deleteAllTitle": "Alle failovergroepen verwijderen",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "Logo is vergrendeld — wijziging van EPG-overeenkomst, bron of automatische overeenkomst behoudt dit logo."
   },
   "live": {
+    "internetRadio": "Internetradio",
     "groupPickerDescription": "Kies een groep om de zenders en lopende programma’s naast je andere widgets te tonen.",
     "active": "Actief",
     "clickPlusToSelect": "Klik + om een kanaal te selecteren",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} tv-series"
   },
   "player": {
+    "atTime": "Op een bepaald tijdstip",
+    "cancelTimer": "Timer annuleren",
+    "playLater": "Later afspelen",
+    "stopPlayback": "Afspelen stoppen",
+    "playbackTimer": "Afspeeltimer",
+    "gridSize": "Tot {{total}} kanalen",
+    "savedLayouts": "Opgeslagen indelingen",
+    "layoutName": "Naam van indeling",
     "alignment": "Uitlijning",
     "aspectRatio": "Beeldverhouding",
     "audioDelaySync": "Audiovertraging / synchronisatie",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "Een nieuwe versie van ynoTV is beschikbaar!",
     "currentLabel": "Huidig:",
     "newLabel": "Nieuw:",
-    "guideAndRadioCpu": "De gids en de radio belasten de processor minder.",
-    "missingHlsSegment": "Live-tv kan doorgaan als er een HLS-segment ontbreekt.",
-    "unavailableChannels": "De speler herkent niet-beschikbare zenders sneller.",
+    "savedChannelGrids": "Bewaar en heropen rasters met maximaal 16 livekanalen.",
+    "instantRecording": "Klik op DVR om op te nemen. Klik nogmaals om te stoppen.",
+    "safePlaylistSync": "Grote afspeellijsten gebruiken minder geheugen bij het synchroniseren.",
     "whatsNew": "Wat is er nieuw:",
     "later": "Later",
     "updateNow": "Nu updaten",

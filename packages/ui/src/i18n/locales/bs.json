@@ -1430,6 +1430,7 @@
       "missingUserCode": "Simkl PIN odgovor bez user_code"
     },
     "strem": {
+      "catalogScale": "Veličina prikaza kataloga",
       "title": "Strem reprodukcija",
       "description": "Izaberite kako se reprodukuju strimovi iz Stremio dodataka.",
       "pickerMode": "Režim birača strimova",
@@ -1800,6 +1801,7 @@
         "Layout": "Raspored"
       },
       "actions": {
+        "toggleDeinterlace": "Uklanjanje ispreplitanja (MPV)",
         "togglePlay": "Reprodukuj / Pauza",
         "toggleMute": "Utišaj / Uključi zvuk",
         "cycleSubtitle": "Promijeni titlove (starije)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "Podesivo u Podešavanja → Prečice"
     },
     "exportImport": {
+      "favoriteWarning": "Izvoze se samo direktni linkovi. Mogu sadržavati lozinke. Ne dijelite datoteku.",
       "autoBackup": {
         "title": "Automatska sigurnosna kopija",
         "description": "Automatski sprema datoteku sigurnosne kopije u redovitim intervalima, koristeći isti format kao opcija Izvoz ispod.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "Neograničeno (dok prostor ne bude potreban)",
       "days_one": "{{count}} dan",
       "days_other": "{{count}} dana",
-      "autoConvert": "Automatski konvertuj snimke",
-      "autoConvertSub": "Automatski konvertujte završene snimke u MP4 ili MKV koristeći FFmpeg (bezgubitno kopiranje strima).",
+      "autoConvert": "Format snimaka i preuzimanja",
+      "autoConvertSub": "Za snimke, filmove i epizode. Slika i zvuk se kopiraju bez ponovnog kodiranja.",
       "keepOriginal": "Nijedan (zadrži originalni .ts)",
       "streamCompatibility": "Kompatibilnost i bezbednost strimova",
       "streamCompatibilitySub": "Konfigurišite nivo bezbednosti FFmpeg-a pri snimanju segmenata strimova.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} min"
     },
     "failover": {
+      "hideQualityTags": "Sakrij oznake kvaliteta u nazivima kanala",
+      "preferMeasuredQuality": "Prednost najvišoj izmjerenoj rezoluciji i brzini prijenosa",
+      "combineFailoverRows": "Jedan red po grupi u vodiču",
       "deleteAll": "Obriši sve",
       "deleteAllTooltip": "Obriši sve grupe za prebacivanje i njihova povezivanja kanala",
       "deleteAllTitle": "Obriši sve grupe za prebacivanje",
@@ -2930,7 +2936,7 @@
       "goal": "Gol",
       "points": "Promjena rezultata",
       "correction": "Ispravka rezultata",
-      "period": "Period {{period}}",
+      "period": "{{period}}. period",
       "break": "Pauza",
       "resumed": "Nastavak igre",
       "finished": "Kraj utakmice",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "Logotip je zaključan — promjena EPG podudaranja, izvora ili automatskog podudaranja sačuvat će ovaj logotip."
   },
   "live": {
+    "internetRadio": "Internetski radio",
     "groupPickerDescription": "Odaberite grupu da biste prikazali njene kanale i trenutne programe uz druge vidžete.",
     "active": "Aktivan",
     "clickPlusToSelect": "Kliknite + da izaberete kanal",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} TV emisije"
   },
   "player": {
+    "atTime": "U određeno vrijeme",
+    "cancelTimer": "Otkaži tajmer",
+    "playLater": "Pusti kasnije",
+    "stopPlayback": "Zaustavi reprodukciju",
+    "playbackTimer": "Tajmer reprodukcije",
+    "gridSize": "Do {{total}} kanala",
+    "savedLayouts": "Sačuvani rasporedi",
+    "layoutName": "Naziv rasporeda",
     "alignment": "Poravnanje",
     "aspectRatio": "Odnos širine i visine",
     "audioDelaySync": "Kašnjenje zvuka / sinhronizacija",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "Dostupna je nova verzija ynoTV-a!",
     "currentLabel": "Trenutna:",
     "newLabel": "Nova:",
-    "guideAndRadioCpu": "Vodič i radio manje opterećuju procesor.",
-    "missingHlsSegment": "Prijenos uživo može se nastaviti čak i ako nedostaje HLS segment.",
-    "unavailableChannels": "Plejer brže prepoznaje nedostupne kanale.",
+    "savedChannelGrids": "Sačuvajte i ponovo otvorite rasporede sa do 16 kanala uživo.",
+    "instantRecording": "Kliknite na DVR za snimanje. Kliknite ponovo za zaustavljanje.",
+    "safePlaylistSync": "Sinhronizacija velikih lista za reprodukciju koristi manje memorije.",
     "whatsNew": "Šta je novo:",
     "later": "Kasnije",
     "updateNow": "Ažuriraj sada",

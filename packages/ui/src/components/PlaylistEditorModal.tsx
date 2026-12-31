@@ -1,3 +1,4 @@
+import { ChannelNameFilter } from './ChannelNameFilter';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n, { translateNativeError } from '../i18n';
@@ -535,7 +536,9 @@ function CategoryBlockCard({
 
       {isExpanded && (
         <div className="ple-block-expanded-content">
-
+          {block.type === 'native'
+            ? <ChannelNameFilter view={categoryId} nativeWords={block.category.filter_words ?? []} />
+            : <ChannelNameFilter view={'__plcat_' + block.linkId} />}
           <div className="ple-nested-section">
             {combinedChannels.length === 0 ? (
               <div className="ple-empty-hint">{t('categoryEmptyHint')}</div>
@@ -574,7 +577,7 @@ function CategoryBlockCard({
                         <span className="ple-nested-ch-logo-placeholder"><TvIcon size={14} style={{ opacity: 0.6 }} /></span>
                       )}
                       <span className="ple-nested-ch-name">
-                        {ch.name} {!ch.isManualAddition && <span className="ple-dynamic-badge">{t('dynamic')}</span>}
+                        {ch.alias || ch.name} {!ch.isManualAddition && <span className="ple-dynamic-badge">{t('dynamic')}</span>}
                       </span>
                       
                       <button

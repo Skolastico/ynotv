@@ -44,6 +44,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string> = {
     toggleStrem: 'x',
     toggleJellyfin: 'k',
     toggleShortcutsOverlay: '/',
+    toggleDeinterlace: 'd',
     toggleConnectionInfo: 'o',
     // Which mouse button triggers the app's built-in "go back" navigation
     // (close settings popup, stop playback, exit a view). Rebind or claim it

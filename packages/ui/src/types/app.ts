@@ -73,28 +73,12 @@ export type ShortcutAction =
     | 'toggleStrem'
     | 'toggleJellyfin'
     | 'toggleShortcutsOverlay'
+    | 'toggleDeinterlace'
     | 'toggleConnectionInfo'
     | 'mouseBackNavigation';
 
-export interface SavedChannelState {
-    channelName: string | null;
-    channelUrl: string | null;
-    sourceName: string | null;
-}
-
-export interface SavedSlotState {
-    id: 2 | 3 | 4;
-    channelName: string | null;
-    channelUrl: string | null;
-    sourceName: string | null;
-    active: boolean;
-}
-
-export interface SavedLayoutState {
-    layout: 'main' | 'pip' | '2x2' | 'bigbottom' | 'sbs';
-    mainChannel: SavedChannelState;
-    slots: SavedSlotState[];
-}
+import type { SavedLayoutState } from '../utils/multiview';
+export type { MainSlot as SavedChannelState, ViewerSlot as SavedSlotState, SavedLayoutState } from '../utils/multiview';
 
 export interface GlobalEpgLink {
     id: string;
@@ -249,6 +233,11 @@ export interface AppSettings {
     blurUnwatchedEpisodes?: boolean;
     useScrollwheelSeek?: boolean;
     useScrollwheelSeekInvert?: boolean;
+    viewFilterWords?: Record<string, string[]>;
+    showIndividualChannels?: boolean;
+    combineFailoverRows?: boolean;
+    preferMeasuredQuality?: boolean;
+    hideQualityTags?: boolean;
     failoverGroupShowSource?: boolean;
     failoverAlwaysPlayPrimary?: boolean;
     socks5ProxyProfiles?: SavedProxyProfile[];

@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { useToolbarDisclosure } from '../../hooks/useToolbarDisclosure';
 import { MultiviewCellMenu } from './MultiviewCellMenu';
 import Hls from 'hls.js';
+import { createHlsLoader } from '../../services/multiviewHls';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { PlayIcon, PauseIcon, ReloadIcon, StopIcon, VolumeIcon, AspectRatioIcon } from './MultiviewIcons';
 import { type AspectRatioMode, getAspectRatioLabel } from '../../services/tauri-bridge';
@@ -24,7 +25,9 @@ import './multiviewCellShared.css';
 import './HlsMultiviewCell.css';
 
 interface HlsMultiviewCellProps {
-    slotId: 2 | 3 | 4;
+    slotId: number;
+    userAgent?: string;
+    onUnsupported: () => void;
     channelName: string | null;
     channelUrl: string | null;
     sourceName: string | null;
@@ -37,6 +40,8 @@ interface HlsMultiviewCellProps {
 
 export function HlsMultiviewCell({
     slotId,
+    userAgent,
+    onUnsupported,
     channelName,
     channelUrl,
     sourceName,
@@ -75,7 +80,7 @@ export function HlsMultiviewCell({
         if (videoRef.current) {
             const video = videoRef.current;
             video.pause();
-            video.src = '';
+            video.removeAttribute('src');
             try {
                 video.load();
             } catch (e) {
@@ -100,7 +105,7 @@ export function HlsMultiviewCell({
 
         if (!channelUrl || !active || hidden) {
             video.pause();
-            video.src = '';
+            video.removeAttribute('src');
             try {
                 video.load();
             } catch (e) {
@@ -109,34 +114,21 @@ export function HlsMultiviewCell({
             return;
         }
 
-        // hls.js CANNOT play raw MPEG-TS (.ts) streams. It needs an HLS manifest (.m3u8).
-        // Many IPTV providers (like Xtream Codes) use .ts by default but support .m3u8 
-        // on the exact same path just by changing the extension.
-        let streamUrl = channelUrl;
-        try {
-            const parsed = new URL(streamUrl);
-            if (parsed.pathname.endsWith('.ts')) {
-                parsed.pathname = parsed.pathname.replace(/\.ts$/, '.m3u8');
-                streamUrl = parsed.toString();
-            }
-        } catch (e) {
-            if (streamUrl.endsWith('.ts')) {
-                streamUrl = streamUrl.replace(/\.ts$/, '.m3u8');
-            }
-        }
-
         if (Hls.isSupported()) {
             // IPTV live streams are plain (non low-latency) HLS. lowLatencyMode +
             // backBufferLength flushing is a known source of repeated black-frame /
             // rebuffer loops on such streams, so keep the normal buffer path and
             // give it generous headroom for multiview cells.
             const hls = new Hls({
+                loader: createHlsLoader(userAgent),
                 enableWorker: true,
+                capLevelToPlayerSize: true,
+                startLevel: -1,
                 lowLatencyMode: false,
-                backBufferLength: 90,
-                maxBufferLength: 30,
-                maxMaxBufferLength: 60,
-                maxBufferSize: 60 * 1000 * 1000,
+                backBufferLength: 8,
+                maxBufferLength: 12,
+                maxMaxBufferLength: 24,
+                maxBufferSize: 16 * 1000 * 1000,
                 liveSyncDurationCount: 3,
             });
             hlsRef.current = hls;
@@ -151,9 +143,21 @@ export function HlsMultiviewCell({
             // consecutive failures inside FATAL_RETRY_WINDOW_MS, so a glitchy
             // stream that occasionally drops is retried indefinitely while a
             // truly dead stream still gives up fast.
-            const MAX_FATAL_RETRIES = 3;
+            const MAX_FATAL_RETRIES = 2;
             hls.on(Hls.Events.ERROR, (_event, data) => {
-                if (!data.fatal) return;
+                if (!data.fatal || hlsRef.current !== hls) return;
+                const code = data.response?.code;
+                if (code === 401 || code === 403 || code === 404) {
+                    setHlsError('HTTP ' + code);
+                    destroyHls();
+                    return;
+                }
+                if (data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR ||
+                    data.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR ||
+                    data.details === Hls.ErrorDetails.BUFFER_INCOMPATIBLE_CODECS_ERROR) {
+                    onUnsupported();
+                    return;
+                }
                 console.warn('[HLS Error]', data.type, data.details);
 
                 if (data.type === Hls.ErrorTypes.NETWORK_ERROR || data.type === Hls.ErrorTypes.MEDIA_ERROR) {
@@ -171,7 +175,7 @@ export function HlsMultiviewCell({
                             clearTimeout(fatalRetryTimerRef.current);
                             fatalRetryTimerRef.current = null;
                         }
-                        setHlsError(`Fatal stream error: ${data.details}`);
+                        onUnsupported();
                         destroyHls();
                         return;
                     }
@@ -183,8 +187,10 @@ export function HlsMultiviewCell({
                     // ourselves so a dead stream doesn't flash black at full speed.
                     fatalRetryTimerRef.current = setTimeout(() => {
                         fatalRetryTimerRef.current = null;
+                        if (hlsRef.current !== hls) return;
                         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-                            hls.startLoad();
+                            if (hls.levels.length) hls.startLoad();
+                            else hls.loadSource(channelUrl);
                         } else {
                             hls.recoverMediaError();
                         }
@@ -196,48 +202,29 @@ export function HlsMultiviewCell({
                 }
             });
 
-            hls.loadSource(streamUrl);
-            hls.attachMedia(video);
-            
-            hls.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
-                video.muted = true;
-                video.play().catch(() => { /* autoplay blocked */ });
+            hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+                if (hlsRef.current === hls) hls.loadSource(channelUrl);
             });
+            hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                if (hlsRef.current !== hls) return;
+                video.muted = true;
+                void video.play().catch(() => {
+                    if (hlsRef.current === hls) setPlaying(false);
+                });
+            });
+            hls.attachMedia(video);
         } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-            // Safari native HLS support
-            video.src = streamUrl;
+            video.src = channelUrl;
             video.muted = true;
-            video.play().catch(() => { });
+            void video.play().catch(() => setPlaying(false));
         } else {
-            setHlsError('HLS is not supported in this environment.');
+            onUnsupported();
         }
-
-        return () => {
-            destroyHls();
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [channelUrl, active, hidden]);
-
-    // Reset volume & mute when new channel is loaded
-    useEffect(() => {
-        if (channelUrl && active) {
-            setVolume(100);
-            setMuted(true);
-            setHlsError(null);
-            if (videoRef.current) {
-                videoRef.current.muted = true;
-                videoRef.current.volume = 1;
-            }
-        }
-    }, [channelUrl, active]);
-
-    // Cleanup on unmount
-    useEffect(() => {
         return () => {
             if (fatalRetryTimerRef.current) clearTimeout(fatalRetryTimerRef.current);
             destroyHls();
         };
-    }, [destroyHls]);
+    }, [channelUrl, userAgent, active, hidden, destroyHls, onUnsupported]);
 
     const handleMuteToggle = (e: React.MouseEvent) => {
         e.stopPropagation();
@@ -264,7 +251,7 @@ export function HlsMultiviewCell({
         }
     };
 
-    const [playing, setPlaying] = useState(true);
+    const [playing, setPlaying] = useState(false);
     const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('fill');
     const [showAspectMenu, setShowAspectMenu] = useState(false);
     const aspectDisclosure = useToolbarDisclosure<HTMLDivElement>(showAspectMenu, setShowAspectMenu);

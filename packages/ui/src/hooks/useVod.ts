@@ -9,7 +9,8 @@ import { useEnabledSources } from './useChannels';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useToastStore } from '../stores/toastStore';
 import { getTmdbImageUrl, TMDB_POSTER_SIZES } from '../services/tmdb';
-import { getSearchVariants, matchesSearch } from '../utils/searchNormalization';
+import { getSearchVariants } from '../utils/searchNormalization';
+import { matchesLocalTitle, vodBrowseQuery, type VodCredit } from '../services/vodBrowseQuery';
 import {
   readStalkerCategoryCacheMarker,
   writeStalkerCategoryCacheMarker,
@@ -540,7 +541,9 @@ export function useWindowedMovies(
   categoryId: string | null,
   search?: string,
   sortBy: 'name' | 'added' | 'popularity' = 'name',
-  refreshTrigger?: boolean
+  refreshTrigger?: boolean,
+  active = true,
+  credit?: VodCredit
 ): WindowedResult<StoredMovie> {
   const [allItems, setAllItems] = useState<StoredMovie[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -581,6 +584,13 @@ export function useWindowedMovies(
   // so React 18 batches them into a single render—preventing the "No results found"
   // flash that occurred when a separate reset effect ran with loading still false.
   useEffect(() => {
+    if (!active) {
+      setAllItems([]);
+      setTotalCount(0);
+      setLoading(false);
+      return;
+    }
+    let current = true;
     const loadAll = async () => {
       // Reset items AND set loading in the same async call so React batches the
       // state updates together, avoiding the empty-state flash.
@@ -597,100 +607,16 @@ export function useWindowedMovies(
       try {
         const dbInstance = await (db as any).dbPromise;
 
-        // Build WHERE clause
-        // 1. Filter out disabled categories and disabled sources
-        const allCategories = await db.vodCategories.where('type').equals('movie').toArray();
-        const enabledCategories = allCategories.filter(c =>
-          c.enabled !== false && enabledSourceIds?.has(c.source_id)
-        );
-        const enabledBySource: Record<string, string[]> = {};
-        enabledCategories.forEach(c => {
-          if (!enabledBySource[c.source_id]) enabledBySource[c.source_id] = [];
-          enabledBySource[c.source_id].push(c.category_id);
-        });
-
-        // Collect all enabled category IDs across all sources for json_each
-        const allEnabledCategoryIds: string[] = [];
-        Object.values(enabledBySource).forEach(catIds => {
-          allEnabledCategoryIds.push(...catIds);
-        });
-
-        const params: any[] = [];
-        let whereClause = '';
-
-        // Build source conditions using json_each for efficient category matching
-        const sourceIds = Object.keys(enabledBySource);
-        if (sourceIds.length > 0 && allEnabledCategoryIds.length > 0) {
-          const sourcePlaceholders = sourceIds.map(() => '?').join(',');
-          const categoryPlaceholders = allEnabledCategoryIds.map(() => '?').join(',');
-          
-          // Use json_each to efficiently match category_ids JSON array.
-          // Movies with empty/null category_ids are also included via the orphan condition below.
-          whereClause = `source_id IN (${sourcePlaceholders}) AND (cat.value IN (${categoryPlaceholders}) OR cat.value IS NULL)`;
-          params.push(...sourceIds, ...allEnabledCategoryIds);
-        }
-
-        // Always include orphaned movies (no category) from enabled sources
-        const sourceList = Object.keys(enabledBySource);
-        const orphanCondition = sourceList.length > 0
-          ? `(source_id IN (${sourceList.map(() => '?').join(',')}) AND (category_ids IS NULL OR category_ids = '[]' OR NOT json_valid(category_ids)))`
-          : `(category_ids IS NULL OR category_ids = '[]' OR NOT json_valid(category_ids))`;
-        const orphanParams = sourceList.length > 0 ? [...sourceList] : [];
-
-        let finalWhere: string;
-        let finalParams: any[];
-        if (whereClause) {
-          finalWhere = `(${orphanCondition} OR (${whereClause}))`;
-          finalParams = [...orphanParams, ...params];
-        } else {
-          finalWhere = orphanCondition;
-          finalParams = orphanParams;
-        }
-
-        if (categoryId) {
-          // Use JSON-style matching with quotes to avoid substring matches
-          finalWhere += ' AND category_ids LIKE ?';
-          finalParams.push(`%"${categoryId}"%`);
-        }
-
-        if (search) {
-          const searchWords = search.trim().split(/\s+/).filter(Boolean);
-          const wordSqlParts: string[] = [];
-          for (const word of searchWords) {
-            const variants = getSearchVariants(word);
-            const fieldClauses: string[] = [];
-            for (const v of variants) {
-              fieldClauses.push(`name LIKE ?`, `title LIKE ?`);
-              finalParams.push(`%${v}%`, `%${v}%`);
-            }
-            wordSqlParts.push(`(${fieldClauses.join(' OR ')})`);
-          }
-          const searchClauses = wordSqlParts.join(' AND ');
-          if (searchClauses) {
-            finalWhere += ` AND (${searchClauses})`;
-          }
-        }
-
-        // Load all items (no LIMIT)
-        // Use LEFT JOIN json_each so movies with empty/null category_ids are not excluded
-        const orderColumn = sortBy === 'added' ? 'added' : sortBy === 'popularity' ? 'popularity' : 'name';
-        const orderDir = sortBy === 'added' ? 'DESC' : 'ASC';
-
-        const items = await dbInstance.select(
-          `SELECT DISTINCT m.* 
-           FROM vodMovies m 
-           LEFT JOIN json_each(m.category_ids) AS cat ON json_valid(m.category_ids) AND m.category_ids != '[]'
-           WHERE ${finalWhere} 
-           ORDER BY ${orderColumn} ${orderDir}`,
-          finalParams
-        );
-
+        if (!current) return;
+        const { sql, params } = vodBrowseQuery('movie', enabledSourceIds, categoryId, sortBy, search, credit);
+        const items = await dbInstance.select(sql, params);
+        if (!current) return;
         let mergedItems = items;
         if (search && search.trim().length > 0 && (categoryId === null || categoryId === 'local')) {
           try {
             const localEntries = readLocalLibrary();
             const matchingLocalMovies = localEntries
-              .filter((e) => e.type !== 'show' && !e.unavailable && (matchesSearch(e.title, search) || matchesSearch(e.filename, search)))
+              .filter((e) => e.type !== 'show' && !e.unavailable && (matchesLocalTitle(e.title, search, credit) || matchesLocalTitle(e.filename, search, credit)))
               .map(localEntryToStoredMovie);
 
             if (matchingLocalMovies.length > 0) {
@@ -717,12 +643,13 @@ export function useWindowedMovies(
       } catch (error) {
         console.error('[useWindowedMovies] Error loading movies:', error);
       } finally {
-        setLoading(false);
+        if (current) setLoading(false);
       }
     };
 
     loadAll();
-  }, [categoryId, search, sortBy, reloadToken, shouldRefresh, enabledSourceKey]);
+    return () => { current = false; };
+  }, [active, credit, categoryId, search, sortBy, reloadToken, shouldRefresh, enabledSourceKey]);
 
   const reset = useCallback(() => {
     setAllItems([]);
@@ -749,7 +676,9 @@ export function useWindowedSeries(
   categoryId: string | null,
   search?: string,
   sortBy: 'name' | 'added' | 'popularity' = 'name',
-  refreshTrigger?: boolean
+  refreshTrigger?: boolean,
+  active = true,
+  credit?: VodCredit
 ): WindowedResult<StoredSeries> {
   const [allItems, setAllItems] = useState<StoredSeries[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -778,6 +707,13 @@ export function useWindowedSeries(
   // so React 18 batches them into a single render—preventing the "No results found"
   // flash that occurred when a separate reset effect ran with loading still false.
   useEffect(() => {
+    if (!active) {
+      setAllItems([]);
+      setTotalCount(0);
+      setLoading(false);
+      return;
+    }
+    let current = true;
     const loadAll = async () => {
       // Reset items AND set loading in the same async call so React batches the
       // state updates together, avoiding the empty-state flash.
@@ -794,85 +730,10 @@ export function useWindowedSeries(
       try {
         const dbInstance = await (db as any).dbPromise;
 
-        // Build WHERE clause
-        // Filter out disabled categories and disabled sources
-        const allCategories = await db.vodCategories.where('type').equals('series').toArray();
-        const enabledCategories = allCategories.filter(c =>
-          c.enabled !== false && enabledSourceIds?.has(c.source_id)
-        );
-        const enabledBySource: Record<string, string[]> = {};
-        enabledCategories.forEach(c => {
-          if (!enabledBySource[c.source_id]) enabledBySource[c.source_id] = [];
-          enabledBySource[c.source_id].push(c.category_id);
-        });
-
-        // Collect all enabled category IDs across all sources
-        const allEnabledCategoryIds: string[] = [];
-        Object.values(enabledBySource).forEach(catIds => {
-          allEnabledCategoryIds.push(...catIds);
-        });
-
-        const params: any[] = [];
-        let whereClause = '';
-
-        // Build source conditions - series has additional category_id and _stalker_category fields
-        const sourceIds = Object.keys(enabledBySource);
-        if (sourceIds.length > 0 && allEnabledCategoryIds.length > 0) {
-          const sourcePlaceholders = sourceIds.map(() => '?').join(',');
-          const categoryPlaceholders = allEnabledCategoryIds.map(() => '?').join(',');
-          
-          // Match by source_id AND (category_id IN (...) OR _stalker_category IN (...) OR json_each match)
-          whereClause = `source_id IN (${sourcePlaceholders}) AND (
-            category_id IN (${categoryPlaceholders}) OR 
-            _stalker_category IN (${categoryPlaceholders}) OR
-            cat.value IN (${categoryPlaceholders})
-          )`;
-          params.push(...sourceIds, ...allEnabledCategoryIds, ...allEnabledCategoryIds, ...allEnabledCategoryIds);
-        }
-
-        const orphanCondition = `((category_ids IS NULL OR category_ids = '[]') AND category_id IS NULL AND _stalker_category IS NULL)`;
-        if (whereClause) {
-          whereClause = `(${orphanCondition} OR (${whereClause}))`;
-        } else {
-          whereClause = orphanCondition;
-        }
-
-        if (categoryId) {
-          whereClause += ' AND category_ids LIKE ?';
-          params.push(`%"${categoryId}"%`);
-        }
-
-        if (search) {
-          const searchWords = search.trim().split(/\s+/).filter(Boolean);
-          const wordSqlParts: string[] = [];
-          for (const word of searchWords) {
-            const variants = getSearchVariants(word);
-            const fieldClauses: string[] = [];
-            for (const v of variants) {
-              fieldClauses.push(`name LIKE ?`, `title LIKE ?`);
-              params.push(`%${v}%`, `%${v}%`);
-            }
-            wordSqlParts.push(`(${fieldClauses.join(' OR ')})`);
-          }
-          const searchClauses = wordSqlParts.join(' AND ');
-          if (searchClauses) {
-            whereClause += ` AND (${searchClauses})`;
-          }
-        }
-
-        // Load all items (no LIMIT)
-        const orderColumn = sortBy === 'added' ? 'added' : sortBy === 'popularity' ? 'popularity' : 'name';
-        const orderDir = sortBy === 'added' ? 'DESC' : 'ASC';
-
-        const items = await dbInstance.select(
-          `SELECT DISTINCT s.* 
-           FROM vodSeries s 
-           LEFT JOIN json_each(s.category_ids) AS cat ON json_valid(s.category_ids)
-           WHERE ${whereClause} 
-           ORDER BY ${orderColumn} ${orderDir}`,
-          params
-        );
-
+        if (!current) return;
+        const { sql, params } = vodBrowseQuery('series', enabledSourceIds, categoryId, sortBy, search, credit);
+        const items = await dbInstance.select(sql, params);
+        if (!current) return;
         let mergedItems = items;
         if (search && search.trim().length > 0 && (categoryId === null || categoryId === 'local')) {
           try {
@@ -883,9 +744,9 @@ export function useWindowedSeries(
                 if (g.kind !== 'show') return false;
                 if (g.episodes.length > 0 && g.episodes.every((ep) => ep.unavailable)) return false;
                 return (
-                  matchesSearch(g.head.title, search) ||
-                  matchesSearch(g.head.filename, search) ||
-                  g.episodes.some((ep) => !ep.unavailable && (matchesSearch(ep.title, search) || matchesSearch(ep.filename, search)))
+                  matchesLocalTitle(g.head.title, search, credit) ||
+                  matchesLocalTitle(g.head.filename, search, credit) ||
+                  g.episodes.some((ep) => !ep.unavailable && (matchesLocalTitle(ep.title, search, credit) || matchesLocalTitle(ep.filename, search, credit)))
                 );
               })
               .map(localGroupToStoredSeries);
@@ -914,12 +775,13 @@ export function useWindowedSeries(
       } catch (error) {
         console.error('[useWindowedSeries] Error loading series:', error);
       } finally {
-        setLoading(false);
+        if (current) setLoading(false);
       }
     };
 
     loadAll();
-  }, [categoryId, search, sortBy, shouldRefreshSeries, enabledSourceKey]);
+    return () => { current = false; };
+  }, [active, credit, categoryId, search, sortBy, shouldRefreshSeries, enabledSourceKey]);
 
   const reset = useCallback(() => {
     setAllItems([]);
@@ -948,10 +810,12 @@ export function usePaginatedMovies(
   categoryId: string | null,
   search?: string,
   sortBy: 'name' | 'added' = 'name',
-  refreshTrigger?: boolean
+  refreshTrigger?: boolean,
+  active = true,
+  credit?: VodCredit
 ) {
   // Use windowed query for proper infinite scroll
-  return useWindowedMovies(categoryId, search, sortBy, refreshTrigger);
+  return useWindowedMovies(categoryId, search, sortBy, refreshTrigger, active, credit);
 }
 
 /**
@@ -966,10 +830,12 @@ export function usePaginatedSeries(
   categoryId: string | null,
   search?: string,
   sortBy: 'name' | 'added' = 'name',
-  refreshTrigger?: boolean
+  refreshTrigger?: boolean,
+  active = true,
+  credit?: VodCredit
 ) {
   // Use windowed query for proper infinite scroll
-  return useWindowedSeries(categoryId, search, sortBy, refreshTrigger);
+  return useWindowedSeries(categoryId, search, sortBy, refreshTrigger, active, credit);
 }
 
 /**

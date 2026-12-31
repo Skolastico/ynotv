@@ -32,12 +32,19 @@ export function applyFilterWordsDetailed(
   filterWords.forEach(word => {
     const trimmed = word.trim();
     if (trimmed) {
-      // Escape special regex characters
-      const escapedWord = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const regex = new RegExp(escapedWord, 'gi');
+      // Only anchors are special. A common country prefix such as "US |"
+      // should never remove the middle of a channel name.
+      const prefix = trimmed.startsWith('^') || (trimmed.length > 1 && trimmed.endsWith('|'));
+      const suffix = trimmed.endsWith('$') && trimmed.length > 1;
+      const literal = trimmed.replace(/^\^|\$$/g, '').trim();
+      if (!literal) return;
+      const escapedWord = literal.replace(/[.*+?^\x24{}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp((prefix ? '^' : '') + escapedWord + (suffix ? '$' : ''), 'gi');
       if (regex.test(filteredName)) {
+        const next = filteredName.replace(regex, '').trim();
+        if (!next) return;
         matched.push(trimmed);
-        filteredName = filteredName.replace(regex, '').trim();
+        filteredName = next;
       }
     }
   });

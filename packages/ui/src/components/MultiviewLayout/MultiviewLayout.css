@@ -1,7 +1,7 @@
 /* ── HLS FIXED WRAPPER ───────────────────── */
 
 /* The HLS video cells are position:fixed overlays that track their grid
-   containers on a 50ms poll. Promote the wrapper to its own compositing layer
+   containers on layout changes. Promote the wrapper to its own compositing layer
    and isolate the subtree, so page-level re-composites — the continuously-
    animating liquid-glass blobs behind the guide/sports preview, neighbor
    restyles, native-window resizes — can't invalidate the <video> surface and
@@ -42,7 +42,7 @@
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7);
     z-index: 50;
     cursor: grab;
-    pointer-events: all;
+    pointer-events: none;
 }
 
 .layout-pip-overlay:active {
@@ -66,7 +66,8 @@
     overflow: hidden;
 }
 
-/* Close button (top-right) */
+/* PiP actions */
+.mv-pip-swap,
 .layout-pip-close {
     position: absolute;
     top: 6px;
@@ -255,4 +256,66 @@
     gap: 2px;
     pointer-events: all;
 }
+
+
+.layout-pip-container .multiview-cell-container { pointer-events: none; }
+.mv-pip-grip {
+    position: absolute;
+    inset: 0 74px auto 0;
+    height: 32px;
+    pointer-events: auto;
+    cursor: grab;
+    z-index: 1;
+}
+.mv-pip-swap { right: 38px; color: white; }
+.mv-pip-swap:hover { background: rgb(0 100 130 / 92%); }
+.mv-pip-swap svg, .layout-pip-close svg { pointer-events: none; }
+.mv-empty {
+    margin: auto;
+    align-self: center;
+    font-size: 13px;
+    color: rgb(255 255 255 / 54%);
+}
+.mv-return, .mv-expand {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border-radius: 6px;
+    border: 1px solid rgb(255 255 255 / 28%);
+    background: rgb(10 14 22 / 86%);
+    color: #fff;
+    pointer-events: auto;
+    cursor: pointer;
+}
+.mv-expand {
+    position: absolute;
+    inset: 12px 12px auto auto;
+    width: 32px;
+    height: 32px;
+    z-index: 6;
+    opacity: 0;
+}
+.hls-absolute-wrapper:hover .mv-expand, .layout-mpv-placeholder:hover .mv-expand,
+.mv-expand:focus-visible { opacity: 1; }
+.mv-return {
+    position: fixed;
+    top: 54px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 56;
+    padding: 8px 12px;
+    font-size: 13px;
+}
+.mv-expand:hover, .mv-return:hover { background: #193444; }
+.layout-mpv-placeholder.layout-focused-main {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    aspect-ratio: auto;
+    z-index: 50;
+}
+@media (hover: none) { .mv-expand { opacity: 1; } }
 

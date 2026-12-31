@@ -1,3 +1,5 @@
+import { CatalogPager } from '../../services/catalogPager';
+import { useUIStore } from '../../stores/uiStore';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
@@ -26,6 +28,7 @@ interface CatalogDetailViewProps {
 }
 
 export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetailViewProps) {
+  const landscape = useUIStore(s => s.stremioLandscape);
   useTranslation();
   const catalogKey = `${addon.id}:${catalog.type}:${catalog.id}`;
   const scrollPositions = useStremioCatalogScrollPositions();
@@ -48,17 +51,10 @@ export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetail
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const latestRequestRef = useRef(0);
+  const pager = useRef(new CatalogPager());
   const restoredScrollRef = useRef(false);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const loadingMoreRef = useRef(loadingMore);
-  const hasMoreRef = useRef(hasMore);
-  const itemsRef = useRef<StremioMetaPreview[]>(items);
   const PAGE_SIZE = 50;
-
-  useEffect(() => { loadingMoreRef.current = loadingMore; }, [loadingMore]);
-  useEffect(() => { hasMoreRef.current = hasMore; }, [hasMore]);
-  useEffect(() => { itemsRef.current = items; }, [items]);
 
   // Compute navigation filters
   const types = useMemo(() => {
@@ -150,9 +146,10 @@ export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetail
     setSelectedGenre('');
   };
 
-  const loadPage = useCallback(async (skip: number, replace = false) => {
-    if (!replace && (loadingMoreRef.current || !hasMoreRef.current)) return;
-    const requestId = ++latestRequestRef.current;
+  const loadPage = useCallback(async (replace = false) => {
+    const page = pager.current;
+    const skip = page.begin();
+    if (skip === undefined) return;
     if (replace) {
       setLoadingInitial(true);
       setError(null);
@@ -171,36 +168,18 @@ export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetail
       }
 
       const resp = await fetchCatalog(addon.baseUrl, catalog.type, catalog.id, extraParams);
-      if (requestId !== latestRequestRef.current) return;
-      const metas = resp?.metas || [];
-      
-      const prevItems = itemsRef.current;
-      const combined = replace ? metas : [...prevItems, ...metas];
-      const seen = new Set<string>();
-      const filtered = combined.filter((m) => {
-        const key = `${m.type}:${m.id}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-
-      const receivedAnyNew = filtered.length > prevItems.length;
-      setItems(filtered);
-
-      // If we are appending items but didn't actually add any new unique elements,
-      // it means the source has no more unique elements (or is repeating them).
-      if (!replace && !receivedAnyNew) {
-        setHasMore(false);
-      }
-
-      // If the response returns exactly 0 metas, we have reached the end.
-      if (metas.length === 0) {
-        setHasMore(false);
-      }
+      if (page !== pager.current) return;
+      const added = page.accept(resp?.metas ?? [], resp?.nextSkip);
+      setItems(previous => replace ? added : [...previous, ...added]);
+      setHasMore(page.hasMore);
     } catch {
-      if (requestId === latestRequestRef.current && replace) setError(i18n.t('stremio:failedLoadCatalog'));
+      if (page === pager.current) {
+        setHasMore(false);
+        if (replace) setError(i18n.t('stremio:failedLoadCatalog'));
+      }
     } finally {
-      if (requestId === latestRequestRef.current) {
+      page.finish();
+      if (page === pager.current) {
         if (replace) setLoadingInitial(false);
         else setLoadingMore(false);
       }
@@ -208,7 +187,9 @@ export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetail
   }, [addon.baseUrl, catalog.type, catalog.id, selectedGenre]);
 
   useEffect(() => {
-    latestRequestRef.current += 1;
+    pager.current = new CatalogPager();
+    setLoadingInitial(true);
+    setLoadingMore(false);
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
@@ -217,10 +198,11 @@ export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetail
     setError(null);
     restoredScrollRef.current = false;
     debounceTimerRef.current = setTimeout(() => {
-      void loadPage(0, true);
+      void loadPage(true);
     }, 150);
 
     return () => {
+      pager.current = new CatalogPager();
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
         debounceTimerRef.current = null;
@@ -237,7 +219,7 @@ export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetail
     const observer = new IntersectionObserver((entries) => {
       const first = entries[0];
       if (first?.isIntersecting) {
-        void loadPage(items.length, false);
+        void loadPage();
       }
     }, { root: mainEl, rootMargin: '400px' });
     observer.observe(sentinel);
@@ -364,10 +346,10 @@ export function CatalogDetailView({ addon, catalog, onItemClick }: CatalogDetail
                     onItemClick(item);
                   }}
                 >
-                  {item.poster && (
+                  {(item.poster || (landscape && item.background)) && (
                     <img
                       className="stremio-meta-poster"
-                      src={item.poster}
+                      src={landscape ? item.background || item.poster : item.poster}
                       alt={item.name}
                       loading="lazy"
                       onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}

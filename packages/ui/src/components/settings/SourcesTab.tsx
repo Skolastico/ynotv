@@ -2266,6 +2266,19 @@ export function SourcesTab({
                 >
                   {i18n.t('settings:sources.importFromFile')}
                 </button>
+                {!editingId && !formData.url.trim() && (
+                  <button
+                    type="button"
+                    className="import-btn"
+                    onClick={() => setFormData({
+                      ...formData, name: formData.name.trim() || 'IPRD',
+                      url: 'https://iprd-org.github.io/iprd/site_data/all_stations.m3u',
+                      liveTvOnly: true, autoLoadEpg: false, epgUrl: '',
+                    })}
+                  >
+                    {i18n.t('live:internetRadio')} · IPRD
+                  </button>
+                )}
                 <button
                   type="button"
                   className="change-file-btn"

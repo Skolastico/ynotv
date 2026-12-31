@@ -7,19 +7,34 @@
 3. Run the installer and open **Settings → Sources** to add your playlist or account.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\ynoTV-2.8.1-windows-x64-setup.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\ynoTV-2.9.0-windows-x64-setup.exe'
 ```
 
-Windows may show **Unknown publisher** for 2.8.1 because the installer has no Authenticode signature. A matching checksum confirms that your file matches the release. It does not establish the publisher's identity. [Microsoft explains publisher verification and SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
+Windows may show **Unknown publisher** for 2.9.0 because the installer has no Authenticode signature. A matching checksum confirms that your file matches the release. It does not establish the publisher's identity. [Microsoft explains publisher verification and SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
 
 Install this edition once to switch from the original project's updates. The app checks [Skolastico/ynotv](https://github.com/Skolastico/ynotv/releases/latest) on startup, asks before installing and verifies the Tauri update signature. The `.sig` and `latest.json` files are for the updater.
 
+See [Windows 2.9.0 changes and test coverage](windows-2.9.md) for the reports addressed in this version.
+
 ## Watching TV
 
-- Open the guide to preview a channel, search listings, set reminders or schedule recordings. Use catch-up where your provider offers it.
-- Use picture-in-picture or multiview to watch up to four streams. Your provider may limit simultaneous connections.
+- Hover over a program for its description. A bookmark shows which programs are on your watchlist. Dismiss an automatic switch during its countdown to stay on the current channel.
+- Click **DVR** in the player to record now. Click again to stop and save. Right-click for a timed recording or a custom title. A provider with a connection limit may require you to stop watching first.
+- Use the clock in the title bar to stop playback after a delay or at a specific time. Choose **Play later** on a channel, movie or episode to start it instead. Keep the app open. Setting a new timer replaces the previous one.
+- Open **View Layout** and choose a layout. Send channels to the numbered cells. Enter a name and click **Save** to reopen that grid from the same menu. Settings backups include named grids. Restore the matching sources before reopening them. The app resolves fresh stream links and leaves on-demand titles out of saved grids.
+- **Settings → Startup** can remember the last channels and reopen them on launch. In a grid, expand one view and press **Esc** to return. In picture-in-picture, use the swap button even in fullscreen.
+- A 4×4 grid can open 16 streams. Check your provider's connection limit and your PC's decoding capacity first. If HLS cannot play a stream in a secondary cell, the app can use MPV.
 - [Follow a game](match-alerts.md) for score alerts or [pair an Android TV](../android-tv/README.md#receive-accounts-from-windows) to send accounts from your PC.
 - Organize sources, edit guide entries and group duplicate channels for automatic fallback. The Windows app also supports VOD, local libraries, Stremio, Nuvio and Jellyfin.
+
+## Channels and radio
+
+- Under **Settings → Sources**, add an M3U source. Leave the address blank and choose **Internet radio · IPRD** to fill in the [public station list](https://iprd-org.github.io/iprd/catalog/). Save and sync, then choose Internet radio in the guide. Individual stations may be offline or region restricted.
+- A local M3U can include MPEG transport streams over RTP or UDP. Both `rtp://239.255.42.42:1234` and `rtp://@239.255.42.42:1234` keep their original address. Your network must carry multicast to this PC.
+- Use **Failover Groups** to scan for channel variants, review the matches and group the ones you want. The optional settings for a single row, measured quality and hidden quality labels are independent. Pick a specific version on the channel row to override automatic selection.
+- In the playlist editor or a custom group, use **Filter Words** to tidy display names. For example, `^US |` removes that prefix at the start of a name. The source stays unchanged.
+- Under **Settings → Import / Export**, export **Favorites · M3U** for another player. **Keep the file private.** Direct links can contain account credentials. Portal entries that require a fresh session cannot be exported as permanent links.
+- Under **Settings → DVR**, choose the output format for downloads. The app can remux into MKV or MP4 without re-encoding compatible streams. The provider must allow the download.
 
 ## Keyboard Shortcuts
 
@@ -35,6 +50,7 @@ All shortcuts are fully customizable in Settings > Shortcuts.
 | Mute / Unmute | `M` |
 | Select Subtitle (Modal) | `J` |
 | Select Audio Track (Modal) | `A` |
+| Toggle deinterlacing in MPV | `D` |
 | Toggle Fullscreen | `F` |
 | Replay Last Stream | `Q` |
 
@@ -50,6 +66,7 @@ All shortcuts are fully customizable in Settings > Shortcuts.
 | Action | Default |
 |---|---|
 | Toggle Live TV (Guide + Categories) | `L` |
+| Transparent guide | `Z` |
 | Toggle Guide | `G` |
 | Toggle Categories | `C` |
 | Toggle DVR | `R` |
@@ -77,24 +94,24 @@ All shortcuts are fully customizable in Settings > Shortcuts.
 
 ```
 %APPDATA%\com.ynotv.app\
-├── settings.json          # Sources, shortcuts, and preferences
+├── .settings.dat        # Sources, shortcuts, and preferences
 └── .windows-state.json    # Window size and position
 ```
 
 ### Database (SQLite)
 
 ```
-%LOCALAPPDATA%\com.ynotv.app\app.db
+%APPDATA%\com.ynotv.app\ynotv.db
 ```
 
 The database stores channels, categories, EPG programs (7-day window), VOD movies and series, watchlist entries, reminders, DVR schedules and recordings, channel metadata, and source sync timestamps.
 
 ### Logs
 
-Enable debug logging under **Settings > Debug** to write to the following file.
+Open **Settings → Debug** to inspect logs. On Windows the log folder is usually here.
 
 ```
-%APPDATA%\com.ynotv.app\logs\app.log
+%LOCALAPPDATA%\com.ynotv.app\logs\
 ```
 
 ### DVR Recordings
@@ -102,7 +119,7 @@ Enable debug logging under **Settings > Debug** to write to the following file.
 The recording directory is configurable in Settings > DVR. By default, recordings go to the following folder.
 
 ```
-%USERPROFILE%\Videos\ynoTV Recordings\
+%USERPROFILE%\Videos\IPTV-Recordings\
 ```
 
 ## Screenshots from the original Windows app

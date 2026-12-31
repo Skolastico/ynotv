@@ -2,6 +2,52 @@ import { describe, expect, it } from 'vitest';
 import { parseM3U } from '../m3u-parser';
 
 describe('M3U playlist imports', () => {
+  it('resolves NAS paths against the playlist without copying the query or importing local files', () => {
+    const data = [
+      '#EXTM3U', '#EXTINF:-1,NAS', '../Media/News HD.ts?stream=1',
+      '#EXTINF:-1,Radio', '/radio/fm', '#EXTINF:-1,HLS', 'live.m3u8',
+      '#EXTINF:-1,Skip', 'file:///C:/something.mp4', '#EXTINF:-1,Skip', 'C:\\private.mp4',
+    ].join('\n');
+    const { channels } = parseM3U(data, 'nas', false, 'http://nas.local:9191/list/TV.m3u?secret=hidden');
+    expect(channels.map(c => c.direct_url)).toEqual([
+      'http://nas.local:9191/Media/News%20HD.ts?stream=1', 'http://nas.local:9191/radio/fm', 'http://nas.local:9191/list/live.m3u8',
+    ]);
+    expect(parseM3U(data, 'nas').channels).toHaveLength(0);
+  });
+
+  it('identifies audio and keeps commas inside station names and genre tags', () => {
+    const data = [
+      '#EXTM3U',
+      '#EXTINF:-1 radio="true" group-title="Hits,Pop",Lisboa, FM',
+      'https://example.test/a',
+      "#EXTINF:-1 group-title='Talk,News',Local, AM",
+      'https://example.test/b.MP3?lang=pt',
+      '#EXTINF:-1 tvg-type="radio",Local',
+      'https://example.test/c/live',
+      '#EXTINF:-1,Video',
+      'https://example.test/tv?poster=.mp3',
+    ].join('\n');
+    const { channels, categories } = parseM3U(data, 'source');
+    expect(channels.map(c => c.stream_type)).toEqual(['radio', 'radio', 'radio', undefined]);
+    expect(channels[0].name).toBe('Lisboa, FM');
+    expect(channels[1].name).toBe('Local, AM');
+    expect(categories[0].category_name).toBe('Hits,Pop');
+    expect(parseM3U(data, 'source', true).channels.every(c => c.stream_type === 'radio')).toBe(true);
+  });
+
+  it('keeps RTP multicast URLs, including @, alongside HTTP, UDP and RTSP channels', () => {
+    const urls = ['rtp://239.254.96.96:8550', 'rtp://@239.254.96.96:8550', 'UDP://@239.1.2.3:1234',
+      'rtsp://example.test/live', 'http://example.test/live.ts'];
+    const input = ['#EXTM3U', ...[...urls, 'file:///local', 'rtp://'].map((url, i) =>
+      `#EXTINF:-1 tvg-id="epg${i}" group-title="Network",Station ${i}\n${url}`)].join('\r\n');
+    const { channels, categories } = parseM3U(input, 'source');
+    expect(channels.map(channel => channel.direct_url)).toEqual(urls);
+    expect(categories.map(category => category.category_name)).toEqual(['Network']);
+    expect(channels[1]).toMatchObject({
+      name: 'Station 1', epg_channel_id: 'epg1', category_ids: [categories[0].category_id],
+    });
+  });
+
   it('preserves quote and alias priority, category ordering and the last unterminated line', () => {
     const playlist = [
       '\uFEFF#EXTM3U x-tvg-url="backup" url-tvg=guide.xml',

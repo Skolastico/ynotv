@@ -32,6 +32,8 @@ function buildESPNLogoUrl(teamId: string, sportKey: string): string | undefined 
   const sportPathMap: Record<string, string> = {
     'nfl': 'nfl',
     'college-football': 'ncaa',
+    'mens-college-volleyball': 'ncaa',
+    'womens-college-volleyball': 'ncaa',
     'nba': 'nba',
     'mens-college-basketball': 'ncaa',
     'womens-college-basketball': 'ncaa',
@@ -545,6 +547,7 @@ export function getCategoryDisplayName(categoryId: string): string {
   const categoryNames: Record<string, string> = {
     football: 'Football',
     basketball: 'Basketball',
+    volleyball: 'Volleyball',
     baseball: 'Baseball',
     hockey: 'Hockey',
     soccer: 'Soccer',

@@ -3,19 +3,8 @@ import type { LayoutMode } from '../../hooks/useMultiview';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
 
-export interface SavedLayoutState {
-  layout: LayoutMode;
-  mainChannel: {
-    channelName: string | null;
-    channelUrl: string | null;
-  };
-  slots: {
-    id: 2 | 3 | 4;
-    channelName: string | null;
-    channelUrl: string | null;
-    active: boolean;
-  }[];
-}
+import { fitsSlot, isSavedLayout, type SavedLayoutState } from '../../utils/multiview';
+export type { SavedLayoutState } from '../../utils/multiview';
 
 interface StartupTabProps {
   rememberLastChannels: boolean;
@@ -30,13 +19,17 @@ interface StartupTabProps {
 export function StartupTab({
   rememberLastChannels,
   reopenLastOnStartup,
-  savedLayoutState,
+  savedLayoutState: saved,
   startupView,
   onRememberLastChannelsChange,
   onReopenLastOnStartupChange,
   onStartupViewChange,
 }: StartupTabProps) {
   useTranslation();
+  const savedLayoutState = isSavedLayout(saved) ? saved : null;
+  const visibleSlots = savedLayoutState
+    ? savedLayoutState.slots.filter(s => s.active && fitsSlot(savedLayoutState.layout, s.id))
+    : [];
   const [localValue, setLocalValue] = useState(rememberLastChannels);
   const [localReopenValue, setLocalReopenValue] = useState(reopenLastOnStartup);
 
@@ -69,6 +62,9 @@ export function StartupTab({
     switch (layout) {
       case 'main': return i18n.t('settings:startup.layouts.main');
       case 'pip': return i18n.t('settings:startup.layouts.pip');
+      case 'sbs': return i18n.t('player:layoutSbs');
+      case '3x3': return '3 × 3';
+      case '4x4': return '4 × 4';
       case '2x2': return i18n.t('settings:startup.layouts.grid2x2');
       case 'bigbottom': return i18n.t('settings:startup.layouts.bigbottom');
       default: return layout;
@@ -77,8 +73,8 @@ export function StartupTab({
 
   const getActiveChannelCount = (): number => {
     if (!savedLayoutState) return 0;
-    let count = savedLayoutState.mainChannel.channelUrl ? 1 : 0;
-    count += savedLayoutState.slots.filter(s => s.active).length;
+    let count = (savedLayoutState.mainChannel.streamId || savedLayoutState.mainChannel.channelUrl) ? 1 : 0;
+    count += visibleSlots.length;
     return count;
   };
 
@@ -221,10 +217,9 @@ export function StartupTab({
                   {i18n.t('settings:startup.mainChannel', { name: savedLayoutState.mainChannel.channelName })}
                 </div>
               )}
-              {savedLayoutState.slots.filter(s => s.active).length > 0 && (
+              {visibleSlots.length > 0 && (
                 <div style={{ marginTop: '0.25rem' }}>
-                  {savedLayoutState.slots
-                    .filter(s => s.active)
+                  {visibleSlots
                     .map(s => i18n.t('settings:startup.slotChannel', { id: s.id, name: s.channelName }))
                     .join(', ')}
                 </div>

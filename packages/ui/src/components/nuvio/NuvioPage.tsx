@@ -1,3 +1,4 @@
+import { CatalogPager } from '../../services/catalogPager';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n, { translateNativeError } from '../../i18n';
@@ -811,21 +812,15 @@ function NuvioPageContent({
   const [activeSourceIndex, setActiveSourceIndex] = useState(0);
 
   // Pagination state for folder detail grid
-  const [folderSkip, setFolderSkip] = useState(0);
+  const folderPager = useRef(new CatalogPager());
   const [hasMoreFolderItems, setHasMoreFolderItems] = useState(true);
   const [loadingMoreFolderItems, setLoadingMoreFolderItems] = useState(false);
   const folderGridContainerRef = useRef<HTMLDivElement | null>(null);
   const folderSentinelRef = useRef<HTMLDivElement | null>(null);
 
   // Refs for observer closure safety
-  const loadingMoreFolderRef = useRef(loadingMoreFolderItems);
-  const hasMoreFolderRef = useRef(hasMoreFolderItems);
-  const folderSkipRef = useRef(folderSkip);
   const selectedFolderRef = useRef(selectedFolder);
   const activeSourceIndexRef = useRef(activeSourceIndex);
-  useEffect(() => { loadingMoreFolderRef.current = loadingMoreFolderItems; }, [loadingMoreFolderItems]);
-  useEffect(() => { hasMoreFolderRef.current = hasMoreFolderItems; }, [hasMoreFolderItems]);
-  useEffect(() => { folderSkipRef.current = folderSkip; }, [folderSkip]);
   useEffect(() => { selectedFolderRef.current = selectedFolder; }, [selectedFolder]);
   useEffect(() => { activeSourceIndexRef.current = activeSourceIndex; }, [activeSourceIndex]);
 
@@ -963,7 +958,7 @@ function NuvioPageContent({
 
     const observer = new IntersectionObserver((entries) => {
       if (entries[0]?.isIntersecting) {
-        if (loadingMoreFolderRef.current || !hasMoreFolderRef.current || !selectedFolderRef.current) return;
+        if (!selectedFolderRef.current) return;
         loadFolderSourceItems(selectedFolderRef.current, activeSourceIndexRef.current, true);
       }
     }, { root: container, rootMargin: '600px' });
@@ -1582,9 +1577,7 @@ function NuvioPageContent({
     setSelectedFolder(folder);
     setSelectedFolderCollectionTitle(collectionTitle);
     setActiveSourceIndex(0);
-    setFolderSkip(0);
-    setHasMoreFolderItems(true);
-    setLoadingMoreFolderItems(false);
+
     loadFolderSourceItems(folder, 0, false);
     
     if (el) {
@@ -1594,6 +1587,7 @@ function NuvioPageContent({
   };
 
   const handleBackFromFolder = () => {
+    folderPager.current = new CatalogPager();
     setSelectedFolder(null);
     setTimeout(() => {
       const el = document.querySelector('.nuvio-main');
@@ -1604,41 +1598,38 @@ function NuvioPageContent({
   };
 
   const loadFolderSourceItems = async (folder: NuvioCollectionFolder, sourceIndex: number, append = false) => {
+    if (!append) folderPager.current = new CatalogPager();
+    const page = folderPager.current;
+    const skip = page.begin();
+    if (skip === undefined) return;
+    const receive = (items: StremioMetaPreview[], nextSkip?: number) => {
+      if (page !== folderPager.current) return;
+      const added = page.accept(items, nextSkip);
+      setHasMoreFolderItems(page.hasMore);
+      if (added.length) setFolderItems(previous => append ? [...previous, ...added] : added);
+    };
     if (append) {
-      if (loadingMoreFolderRef.current || !hasMoreFolderRef.current) return;
-      loadingMoreFolderRef.current = true;
       setLoadingMoreFolderItems(true);
     } else {
       setLoadingFolderItems(true);
+      setLoadingMoreFolderItems(false);
       setFolderItems([]);
       setFolderError(null);
-      setFolderSkip(0);
+
       setHasMoreFolderItems(true);
     }
     try {
       const sources = getResolvedSources(folder);
       const source = sources[sourceIndex];
       
-      if (!append) {
-        console.log('[NuvioPage] loadFolderSourceItems - source:', JSON.parse(JSON.stringify(source)));
-        console.log('[NuvioPage] enabledAddons:', useNuvioAddonStore.getState().enabledAddons.map(a => ({ id: a.id, manifestId: a.manifest?.id, baseUrl: a.baseUrl, catalogs: a.manifest?.catalogs })));
-      }
-
       if (!source) {
         setFolderError(t('folderNoSource'));
       } else if (source.provider === 'tmdb' || source.provider === 'trakt') {
         const activeAddons = useNuvioAddonStore.getState().enabledAddons;
-        const skip = append ? folderSkipRef.current : 0;
+
         const metas = await resolveSourceItems(source, activeAddons, { limit: 100, skip });
-        if (append) {
-          setFolderItems(prev => [...prev, ...metas]);
-          setFolderSkip(skip + metas.length);
-          if (metas.length === 0) setHasMoreFolderItems(false);
-        } else {
-          setFolderItems(metas);
-          setFolderSkip(metas.length);
-          if (metas.length === 0) setHasMoreFolderItems(false);
-        }
+        receive(metas, source.provider === 'tmdb' && source.tmdbId &&
+          source.tmdbSourceType?.toLowerCase() === 'collection' ? 0 : undefined);
       } else if (source.provider && source.provider !== 'addon') {
         setFolderError(i18n.t('nuvio:providerNotRecognized', { provider: source.provider }));
       } else {
@@ -1679,7 +1670,7 @@ function NuvioPageContent({
               );
             }
           } else {
-            const skip = append ? folderSkipRef.current : 0;
+
             const extra: Record<string, string> = {};
             const normalizedGenre = normalizeGenre(source.genre);
             if (normalizedGenre) extra.genre = normalizedGenre;
@@ -1692,16 +1683,7 @@ function NuvioPageContent({
               catalogId,
               extra
             );
-            const metas = resp?.metas || [];
-            if (append) {
-              setFolderItems(prev => [...prev, ...metas]);
-              setFolderSkip(skip + metas.length);
-              if (metas.length === 0) setHasMoreFolderItems(false);
-            } else {
-              setFolderItems(metas);
-              setFolderSkip(metas.length);
-              if (metas.length === 0) setHasMoreFolderItems(false);
-            }
+            receive(resp?.metas ?? [], resp?.nextSkip);
           }
         } else {
           if (!append) {
@@ -1711,16 +1693,16 @@ function NuvioPageContent({
         }
       }
     } catch (e) {
+      if (folderPager.current !== page) return;
       if (!append) {
         console.error('[NuvioPage] Failed to fetch folder items:', e);
         setFolderError(t('failedLoadCatalogItems'));
       }
     } finally {
-      if (append) {
-        loadingMoreFolderRef.current = false;
-        setLoadingMoreFolderItems(false);
-      } else {
-        setLoadingFolderItems(false);
+      if (page === folderPager.current) {
+        page.finish();
+        if (append) setLoadingMoreFolderItems(false);
+        else setLoadingFolderItems(false);
       }
     }
   };
@@ -2360,9 +2342,7 @@ function NuvioPageContent({
                           className={`nuvio-folder-detail-tab-btn ${activeSourceIndex === idx ? 'active' : ''}`}
                           onClick={() => {
                             setActiveSourceIndex(idx);
-                            setFolderSkip(0);
-                            setHasMoreFolderItems(true);
-                            setLoadingMoreFolderItems(false);
+
                             loadFolderSourceItems(selectedFolder, idx, false);
                           }}
                         >

@@ -130,6 +130,12 @@ export function FailoverTab() {
   const [creating, setCreating] = useState(false);
   const [showAutoCluster, setShowAutoCluster] = useState(false);
   const [displaySource, setDisplaySource] = useState(false);
+  const combineFailoverRows = useSettingsStore(s => s.combineFailoverRows);
+  const setCombineFailoverRows = useSettingsStore(s => s.setCombineFailoverRows);
+  const preferMeasuredQuality = useSettingsStore(s => s.preferMeasuredQuality);
+  const setPreferMeasuredQuality = useSettingsStore(s => s.setPreferMeasuredQuality);
+  const hideQualityTags = useSettingsStore(s => s.hideQualityTags);
+  const setHideQualityTags = useSettingsStore(s => s.setHideQualityTags);
   const failoverAlwaysPlayPrimary = useSettingsStore((s) => s.failoverAlwaysPlayPrimary);
   const setFailoverAlwaysPlayPrimary = useSettingsStore((s) => s.setFailoverAlwaysPlayPrimary);
   const failoverKeepView = useSettingsStore((s) => s.failoverKeepView);
@@ -167,7 +173,7 @@ export function FailoverTab() {
         setSourceNameMap(sMap);
 
         const allCategories = await db.categories.toArray();
-        const cMap = new Map(allCategories.map(c => [String(c.category_id), c.category_name]));
+        const cMap = new Map(allCategories.map(c => [String(c.category_id), c.alias || c.category_name]));
         setCategoryNameMap(cMap);
       } catch (e) {
         console.error('[FailoverTab] Failed to load source/category maps:', e);
@@ -289,6 +295,20 @@ export function FailoverTab() {
         {i18n.t('settings:failover.desc')}
       </p>
 
+      <div className="failover-quality-options">
+        <label className="failover-display-source-label">
+          <input type="checkbox" checked={combineFailoverRows} onChange={e => setCombineFailoverRows(e.target.checked)} />
+          {i18n.t('settings:failover.combineFailoverRows')}
+        </label>
+        <label className="failover-display-source-label">
+          <input type="checkbox" checked={preferMeasuredQuality} onChange={e => setPreferMeasuredQuality(e.target.checked)} />
+          {i18n.t('settings:failover.preferMeasuredQuality')}
+        </label>
+        <label className="failover-display-source-label">
+          <input type="checkbox" checked={hideQualityTags} onChange={e => setHideQualityTags(e.target.checked)} />
+          {i18n.t('settings:failover.hideQualityTags')}
+        </label>
+      </div>
       <div className="failover-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
           {!creating && (
@@ -319,7 +339,8 @@ export function FailoverTab() {
           >
             <input
               type="checkbox"
-              checked={failoverAlwaysPlayPrimary}
+              disabled={preferMeasuredQuality}
+              checked={!preferMeasuredQuality && failoverAlwaysPlayPrimary}
               onChange={e => setFailoverAlwaysPlayPrimary(e.target.checked)}
             />
             {i18n.t('settings:failover.alwaysPlayPrimary', { defaultValue: 'Always Play Primary' })}

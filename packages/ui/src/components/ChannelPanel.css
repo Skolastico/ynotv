@@ -4254,3 +4254,45 @@ html[data-theme]:has(.guide-transparent-mode) .category-strip {
 .modern-ui-v3 .guide-panel.alt-row-layout .guide-top-section.alternate-view > .guide-preview-pane {
   border-right: none;
 }
+
+.guide-quality-picker {
+  flex: 0 0 3.25rem;
+  min-width: 0;
+  width: 3.25rem;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--surface-border);
+  border-radius: 5px;
+  padding: 3px 1px;
+  cursor: pointer;
+}
+
+.guide-quality-picker:is(:hover, :focus-visible) {
+  border-color: var(--accent-primary);
+}
+
+.epg-watchlist-mark {
+  color: var(--accent-primary);
+  display: inline-block;
+  vertical-align: -0.15em;
+  margin-inline-end: 0.35em;
+  flex-shrink: 0;
+}
+
+.multiview-slot-select {
+  width: min(112px, 100%);
+  border: 1px solid rgb(255 255 255 / 24%);
+  border-radius: 6px;
+  background: #19212c;
+  color: #fff;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.multiview-slots-container:focus-within {
+  pointer-events: auto;
+  opacity: 1;
+}

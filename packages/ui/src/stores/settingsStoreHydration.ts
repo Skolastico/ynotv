@@ -41,6 +41,7 @@ const THEME_IDS: ReadonlySet<string> = new Set([
 ]);
 
 const BOOLEAN_KEYS = new Set([
+  'showIndividualChannels', 'combineFailoverRows', 'preferMeasuredQuality', 'hideQualityTags',
   'rememberLastChannels', 'reopenLastOnStartup', 'timeshiftEnabled', 'includeSourceInSearch',
   'includeSourceInVodSearch', 'includeAllChannelsToPlaylist', 'hideDisabledSources',
   'useAdvancedSearchForRegular', 'searchCustomPlaylists', 'channelInfoOverlayEnabled',
@@ -383,6 +384,12 @@ async function hydrateSettingsStore(): Promise<void> {
         blurUnwatchedEpisodes: data.blurUnwatchedEpisodes ?? false,
         useScrollwheelSeek: data.useScrollwheelSeek ?? false,
         useScrollwheelSeekInvert: data.useScrollwheelSeekInvert ?? false,
+        viewFilterWords: Object.fromEntries(Object.entries(data.viewFilterWords ?? {})
+          .filter((pair): pair is [string, string[]] => Array.isArray(pair[1]) && pair[1].every(word => typeof word === 'string'))),
+        showIndividualChannels: data.showIndividualChannels ?? true,
+        combineFailoverRows: data.combineFailoverRows ?? false,
+        preferMeasuredQuality: data.preferMeasuredQuality ?? false,
+        hideQualityTags: data.hideQualityTags ?? false,
         failoverGroupShowSource: data.failoverGroupShowSource ?? false,
         failoverAlwaysPlayPrimary: data.failoverAlwaysPlayPrimary ?? false,
         failoverKeepView: data.failoverKeepView ?? false,

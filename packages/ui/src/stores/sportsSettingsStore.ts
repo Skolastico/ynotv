@@ -15,6 +15,8 @@ export const ALL_LEAGUES: LeagueConfig[] = [
   { id: 'nba', name: 'NBA', sport: 'basketball', category: 'basketball' },
   { id: 'mens-college-basketball', name: 'NCAAM', sport: 'basketball', category: 'basketball' },
   { id: 'womens-college-basketball', name: 'NCAAW', sport: 'basketball', category: 'basketball' },
+  { id: 'mens-college-volleyball', name: "NCAA Men's Volleyball", sport: 'volleyball', category: 'volleyball' },
+  { id: 'womens-college-volleyball', name: "NCAA Women's Volleyball", sport: 'volleyball', category: 'volleyball' },
   { id: 'wnba', name: 'WNBA', sport: 'basketball', category: 'basketball' },
   
   { id: 'mlb', name: 'MLB', sport: 'baseball', category: 'baseball' },

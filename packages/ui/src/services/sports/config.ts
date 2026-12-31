@@ -17,6 +17,8 @@ export const SPORT_CONFIG: Record<string, SportConfig> = {
   'nba': { sport: 'basketball', league: 'nba', name: 'NBA', category: 'basketball' },
   'mens-college-basketball': { sport: 'basketball', league: 'mens-college-basketball', name: 'NCAAM', category: 'basketball' },
   'womens-college-basketball': { sport: 'basketball', league: 'womens-college-basketball', name: 'NCAAW', category: 'basketball' },
+  'mens-college-volleyball': { sport: 'volleyball', league: 'mens-college-volleyball', name: "NCAA Men's Volleyball", category: 'volleyball' },
+  'womens-college-volleyball': { sport: 'volleyball', league: 'womens-college-volleyball', name: "NCAA Women's Volleyball", category: 'volleyball' },
   'wnba': { sport: 'basketball', league: 'wnba', name: 'WNBA', category: 'basketball' },
   
   // Baseball
@@ -126,6 +128,7 @@ export const DEFAULT_UPCOMING_LEAGUES = [
 export const CATEGORY_NAMES: Record<string, string> = {
   football: 'Football',
   basketball: 'Basketball',
+  volleyball: 'Volleyball',
   baseball: 'Baseball',
   hockey: 'Hockey',
   soccer: 'Soccer',

@@ -1,4 +1,6 @@
-import { useRef, useState, useLayoutEffect } from 'react';
+import { needsNativePlayback } from '../../services/multiviewHls';
+import { gridSide, fitsSlot, type LayoutMode } from '../../utils/multiview';
+import { useRef, useState, useLayoutEffect, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useToolbarDisclosure } from '../../hooks/useToolbarDisclosure';
 import { HlsMultiviewCell } from '../MultiviewCell/HlsMultiviewCell';
@@ -12,126 +14,123 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import '../MultiviewCell/multiviewCellShared.css';
 import './MultiviewLayout.css';
 
-interface HlsAbsoluteWrapperProps {
-    slotId: 2 | 3 | 4;
+interface ViewerLayerProps {
+    slot: ViewerSlot;
+    layout: LayoutMode;
     activeView: string;
-    layout: string;
     hidden?: boolean;
-    active: boolean;
-    children: React.ReactNode;
+    engine: MultiviewEngineMode;
+    focus: number | null;
+    expand: () => void;
+    onSwapWithMain: () => void;
+    onStop: () => void;
+    onReload: () => void;
 }
 
-function HlsAbsoluteWrapper({ slotId, activeView, layout, hidden, active, children }: HlsAbsoluteWrapperProps) {
-    const [style, setStyle] = useState<React.CSSProperties>({ display: 'none' });
-    const lastStyleKeyRef = useRef<string>('');
-    const zoomRef = useRef<number>(1);
-
-    // Pick the DOM container that defines where this slot's video lives:
-    // the EPG preview grid (Guide), the Sports preview pane, or the Hero
-    // multiview layout grids. All multiview engines render as DOM elements, so
-    // any container works as long as it's on screen in the active view.
-    const containerId = () => {
-        if (activeView === 'guide') return `epg-slot-container-${slotId}`;
-        if (activeView === 'sports') return `sports-slot-container-${slotId}`;
-        return `multiview-slot-container-${slotId}`;
-    };
-
-    const zIndexFor = (view: string) => {
-        if (view === 'guide') return 1000;
-        if (view === 'sports') return 1000; // above .sports-hub (z-index: 100)
-        return 10;
-    };
-
+// Keep the same media element mounted while moving between player, guide and sports.
+// Observe the actual target instead of reading layout 20 times/sec for each video.
+function ViewerLayer({ slot, activeView, layout, hidden, engine, focus, expand, ...actions }: ViewerLayerProps) {
+    const ref = useRef<HTMLDivElement>(null);
+    const [fallback, setFallback] = useState(false);
+    const unsupported = useCallback(() => setFallback(true), []);
+    const native = engine === 'mpv_canvas' || fallback || needsNativePlayback(slot.channelUrl ?? '');
+    const focused = focus === slot.id;
     useLayoutEffect(() => {
-        // Reset the cache whenever the effect re-runs (view/layout/container
-        // change) so the first updatePosition call always paints fresh.
-        lastStyleKeyRef.current = '';
-
-        // Cache --app-zoom once per effect run + window resize instead of
-        // reading getComputedStyle on every 50ms poll tick (forced style
-        // recalculation churn across all slots).
-        const readZoom = () => {
-            zoomRef.current = parseFloat(
-                getComputedStyle(document.documentElement).getPropertyValue('--app-zoom').trim()
-            ) || 1;
-        };
-        readZoom();
-
-        const updatePosition = () => {
-            if (!active) {
-                lastStyleKeyRef.current = '';
-                // Skip the re-render when the wrapper is already hidden — the
-                // old code set a fresh object every 50ms even while hidden.
-                setStyle(prev => (prev.display === 'none' ? prev : { display: 'none' }));
+        const node = ref.current;
+        if (!node) return;
+        const prefix = activeView === 'guide' ? 'epg' : activeView === 'sports' ? 'sports' : 'multiview';
+        const id = prefix + '-slot-container-' + slot.id;
+        let target: HTMLElement | null = null;
+        let frame = 0;
+        const update = () => {
+            frame = 0;
+            const next = document.getElementById(id);
+            if (next) mounts.disconnect();
+            else if (!hidden && activeView !== 'none') {
+                // A lazy guide or sports view may not have mounted yet. Stop
+                // scanning its subtree once this slot has its ResizeObserver.
+                mounts.observe(document.body, { childList: true, subtree: true });
+            }
+            if (next !== target) {
+                resize.disconnect();
+                styles.disconnect();
+                target = next;
+                if (target) {
+                    resize.observe(target);
+                    const parent = target.closest('.layout-pip-overlay, .sports-mv-layout, .guide-top-section');
+                    if (parent) styles.observe(parent, { attributes: true, attributeFilter: ['style', 'class'] });
+                    styles.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+                }
+            }
+            const rect = target?.getBoundingClientRect();
+            if (hidden || !target || !rect?.width || !rect.height) {
+                node.style.display = 'none';
                 return;
             }
-
-            const id = containerId();
-            const el = document.getElementById(id);
-            if (!el) {
-                lastStyleKeyRef.current = '';
-                setStyle(prev => (prev.display === 'none' ? prev : { display: 'none' }));
-                return;
-            }
-
-            const zoom = zoomRef.current;
-            const rect = el.getBoundingClientRect();
-            const key = `${rect.left}|${rect.top}|${rect.width}|${rect.height}|${zoom}`;
-            // The 50ms interval calls this constantly; skip the setState (and the
-            // resulting video-layer re-composite) when the cell hasn't actually
-            // moved. Re-rendering identical geometry 20x/sec is what made HLS
-            // cells flicker/black-paint intermittently in WebView2.
-            if (key === lastStyleKeyRef.current) return;
-            lastStyleKeyRef.current = key;
-            setStyle({
-                position: 'fixed',
-                left: `${rect.left / zoom}px`,
-                top: `${rect.top / zoom}px`,
-                width: `${rect.width / zoom}px`,
-                height: `${rect.height / zoom}px`,
-                zIndex: zIndexFor(activeView),
-                pointerEvents: 'auto',
-                borderRadius: window.getComputedStyle(el).borderRadius,
-                overflow: 'hidden',
+            const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-zoom')) || 1;
+            Object.assign(node.style, {
+                display: 'block', position: 'fixed', overflow: 'hidden',
+                left: (focused ? 0 : rect.left / zoom) + 'px',
+                top: (focused ? 0 : rect.top / zoom) + 'px',
+                width: (focused ? window.innerWidth : rect.width) / zoom + 'px',
+                height: (focused ? window.innerHeight : rect.height) / zoom + 'px',
+                zIndex: activeView === 'none' ? (focused ? '54' : layout === 'pip' ? '49' : '10') : '1000',
+                borderRadius: focused ? '0' : getComputedStyle(target).borderRadius,
             });
         };
-
-        updatePosition();
-
-        let observer: ResizeObserver | null = null;
-        const targetEl = document.getElementById(containerId());
-        if (targetEl) {
-            observer = new ResizeObserver(() => {
-                requestAnimationFrame(updatePosition);
-            });
-            observer.observe(targetEl);
-        }
-
-        const onResize = () => {
-            readZoom();
-            updatePosition();
+        const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+        const resize = new ResizeObserver(schedule);
+        const styles = new MutationObserver(schedule);
+        const mounts = new MutationObserver(() => {
+            if (!target?.isConnected && document.getElementById(id)) schedule();
+        });
+        update();
+        schedule();
+        const onTransition = (event: Event) => {
+            if (event.target instanceof Element && target && event.target.contains(target)) schedule();
         };
-        window.addEventListener('resize', onResize);
-        
-        // Sync position frequently to follow React layout transitions and state updates smoothly
-        const intervalId = setInterval(updatePosition, 50);
-
+        window.addEventListener('resize', schedule);
+        document.addEventListener('transitionend', onTransition, true);
         return () => {
-            if (observer) observer.disconnect();
-            window.removeEventListener('resize', onResize);
-            clearInterval(intervalId);
+            cancelAnimationFrame(frame);
+            mounts.disconnect();
+            styles.disconnect();
+            resize.disconnect();
+            document.removeEventListener('transitionend', onTransition, true);
+            window.removeEventListener('resize', schedule);
         };
-    }, [slotId, activeView, layout, hidden, active]);
+    }, [slot.id, layout, activeView, hidden, focused]);
 
+    const props = {
+        slotId: slot.id, active: slot.active, channelName: slot.channelName,
+        channelUrl: slot.channelUrl, sourceName: slot.sourceName, userAgent: slot.userAgent,
+        hidden, ...actions,
+    };
     return (
-        <div className="hls-absolute-wrapper" style={{ ...style, transition: 'none' }}>
-            {children}
+        <div ref={ref} className="hls-absolute-wrapper"
+            data-engine={native ? 'mpv' : 'hls'}
+            style={{ visibility: focus && !focused ? 'hidden' : 'visible' }}>
+            {native ? <CanvasMultiviewCell {...props} /> :
+                <HlsMultiviewCell {...props} onUnsupported={unsupported} />}
+            {activeView === 'none' && layout !== 'pip' && !focus && <ExpandButton onClick={expand} />}
         </div>
     );
 }
 
+function ExpandButton({ onClick }: { onClick: () => void }) {
+    const { t } = useTranslation('common');
+    return (
+        <button className="mv-expand" title={t('expand')} aria-label={t('expand')}
+            onClick={event => { event.stopPropagation(); onClick(); }}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+                <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
+            </svg>
+        </button>
+    );
+}
+
 interface MultiviewLayoutProps {
-    layout: 'main' | 'pip' | '2x2' | 'bigbottom' | 'sbs';
+    layout: LayoutMode;
     slots: ViewerSlot[];
     engineMode: MultiviewEngineMode;
     mainChannelName: string | null;
@@ -143,14 +142,14 @@ interface MultiviewLayoutProps {
     onMainTogglePlayPause: () => void;
     onMainToggleMute: () => void;
     onMainSetVolume: (vol: number) => void;
-    onSwapWithMain: (slotId: 2 | 3 | 4) => void;
+    onSwapWithMain: (slotId: number) => void;
     onMainStop: () => void;
     onMainReload: () => void;
-    onStop: (slotId: 2 | 3 | 4) => void;
-    onReload: (slotId: 2 | 3 | 4) => void;
-    onSetProperty: (slotId: 2 | 3 | 4, property: string, value: any) => void;
+    onStop: (slotId: number) => void;
+    onReload: (slotId: number) => void;
+    onSetProperty: (slotId: number, property: string, value: any) => void;
     onReposition?: () => void;
-    onSwitchLayout?: (layout: 'main' | 'pip' | '2x2' | 'bigbottom' | 'sbs') => void;
+    onSwitchLayout?: (layout: LayoutMode) => void;
     hidden?: boolean;
     activeView: string;
     syncMpvGeometry?: () => void;
@@ -182,6 +181,23 @@ export function MultiviewLayout({
     syncMpvGeometry,
 }: MultiviewLayoutProps) {
     const { t } = useTranslation('player');
+    const [focus, setFocus] = useState<number | null>(null);
+    const side = gridSide(layout);
+    const visible = slots.filter(s => fitsSlot(layout, s.id));
+    const active = visible.filter(s => s.active);
+    const focused = focus && (focus === 1 || active.some(s => s.id === focus)) && activeView === 'none' ? focus : null;
+    useLayoutEffect(() => { setFocus(null); }, [layout, activeView]);
+    useEffect(() => {
+        if (!focused) return;
+        const escape = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape') return;
+            event.stopImmediatePropagation();
+            event.preventDefault();
+            setFocus(null);
+        };
+        window.addEventListener('keydown', escape, true);
+        return () => window.removeEventListener('keydown', escape, true);
+    }, [focused]);
     const [showMainAspectMenu, setShowMainAspectMenu] = useState(false);
     const aspectDisclosure = useToolbarDisclosure<HTMLDivElement>(showMainAspectMenu, setShowMainAspectMenu);
     const audioMaxVolume = useSettingsStore((s) => s.subtitleSettings?.audioMaxVolume || 100);
@@ -212,27 +228,28 @@ export function MultiviewLayout({
             }
         };
 
-        const observer = new ResizeObserver(() => {
-            requestAnimationFrame(updatePosition);
-        });
+        let frame = 0;
+        const schedule = () => {
+            if (!frame) frame = requestAnimationFrame(() => { frame = 0; updatePosition(); });
+        };
+        const observer = new ResizeObserver(schedule);
         observer.observe(placeholder);
 
-        window.addEventListener('resize', updatePosition);
+        window.addEventListener('resize', schedule);
 
         // Immediate sync on mount, plus one-shot after the next paint so the
         // geometry reflects the settled post-commit layout.
         updatePosition();
-        const rafId = requestAnimationFrame(() => requestAnimationFrame(updatePosition));
+        schedule();
 
         return () => {
             observer.disconnect();
-            window.removeEventListener('resize', updatePosition);
-            cancelAnimationFrame(rafId);
+            window.removeEventListener('resize', schedule);
+            cancelAnimationFrame(frame);
         };
-    }, [layout, activeView, syncMpvGeometry]);
+    }, [layout, activeView, syncMpvGeometry, focused]);
 
-    const isHls = engineMode === 'hls';
-    const isCanvas = engineMode === 'mpv_canvas';
+
 
     // Render slot placeholder inside the layouts for in-DOM positioning
     const cell = (slot: ViewerSlot) => (
@@ -241,7 +258,9 @@ export function MultiviewLayout({
             id={`multiview-slot-container-${slot.id}`} 
             className="multiview-cell-container hls-cell-container"
             style={{ background: 'transparent' }}
-        />
+        >
+            {!slot.active && <span className="mv-empty" title={t('sendToViewer')}>{t('viewerLabel', { slot: slot.id })}</span>}
+        </div>
     );
 
     if (layout === 'main') {
@@ -250,6 +269,8 @@ export function MultiviewLayout({
     }
 
     const mainControls = (
+        <>
+        {!focused && activeView === 'none' && <ExpandButton onClick={() => setFocus(1)} />}
         <div className="multiview-cell-controls primary-mpv-controls" onClick={(e) => e.stopPropagation()}>
             <div className="multiview-cell-controls-left">
                 <span className="multiview-cell-controls-slot">1</span>
@@ -330,8 +351,10 @@ export function MultiviewLayout({
                 </button>
             </div>
         </div>
+        </>
     );
 
+    const mainClass = 'layout-mpv-placeholder' + (focused === 1 ? ' layout-focused-main' : '');
     const layoutContent = (() => {
         if (layout === 'pip') {
             return (
@@ -342,17 +365,24 @@ export function MultiviewLayout({
                     style={{ display: hidden || activeView !== 'none' ? 'none' : undefined }}
                 >
                     <div className="layout-pip-container">
+                        <div className="mv-pip-grip" />
+                        {slot2.active && (
+                            <button className="mv-pip-swap" title={t('clickToSwapMain', { name: slot2.channelName })}
+                                aria-label={t('clickToSwap')} onClick={event => {
+                                    event.stopPropagation();
+                                    onSwapWithMain(2);
+                                }}>
+                                <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.5" fill="none" aria-hidden>
+                                    <path d="M2 5h12l-3-3M14 11H2l3 3" />
+                                </svg>
+                            </button>
+                        )}
                         <button
                             className="layout-pip-close"
                             onClick={(e) => {
                                 e.stopPropagation();
                                 onStop(2);
-                                // If the pip slot had no active stream, don't
-                                // strand the user in an empty pip layout — the
-                                // close button promises a return to Main View.
-                                if (!slot2.active) {
-                                    onSwitchLayout?.('main');
-                                }
+                                onSwitchLayout?.('main');
                             }}
                             title={t('closeReturnMain')}
                         >
@@ -368,18 +398,15 @@ export function MultiviewLayout({
             );
         }
 
-        if (layout === '2x2') {
+        if (side > 0) {
             return (
-                <div className="layout-2x2-cells" data-engine={engineMode} style={{ display: hidden || activeView !== 'none' ? 'none' : undefined }}>
-                    {/* Top-left grid cell: occupied by primary MPV (renders behind this div).
-                        Must always be rendered so slots 2/3/4 land in the correct grid positions.
-                        CSS removes the box-shadow curtain in HLS mode. */}
-                    <div className="layout-mpv-placeholder layout-2x2-mpv">
-                        {mainControls}
-                    </div>
-                    {cell(slot2)}
-                    {cell(slot3)}
-                    {cell(slot4)}
+                <div className="layout-2x2-cells" data-engine={engineMode} style={{
+                    display: hidden || activeView !== 'none' ? 'none' : undefined,
+                    gridTemplateColumns: `repeat(${side}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${side}, minmax(0, 1fr))`,
+                }}>
+                    <div className={mainClass + ' layout-2x2-mpv'}>{mainControls}</div>
+                    {visible.map(cell)}
                 </div>
             );
         }
@@ -387,7 +414,7 @@ export function MultiviewLayout({
         if (layout === 'sbs') {
             return (
                 <div className="layout-sbs-cells" data-engine={engineMode} style={{ display: hidden || activeView !== 'none' ? 'none' : undefined }}>
-                    <div className="layout-mpv-placeholder layout-sbs-mpv">
+                    <div className={mainClass + ' layout-sbs-mpv'}>
                         {mainControls}
                     </div>
                     {cell(slot2)}
@@ -413,7 +440,7 @@ export function MultiviewLayout({
                     {/* Top grid row: primary MPV renders behind this placeholder.
                         Must always be rendered so layout-bottom-bar stays in grid row 2.
                         CSS removes the box-shadow curtain in HLS mode. */}
-                    <div className="layout-mpv-placeholder layout-bigbottom-mpv">
+                    <div className={mainClass + ' layout-bigbottom-mpv'}>
                         {mainControls}
                     </div>
                     <div className="layout-bottom-bar">
@@ -430,49 +457,23 @@ export function MultiviewLayout({
 
     return (
         <>
-            {isHls && slots.map(slot => (
-                <HlsAbsoluteWrapper 
-                    key={slot.id} 
-                    slotId={slot.id as 2 | 3 | 4} 
-                    activeView={activeView}
-                    layout={layout}
-                    hidden={hidden}
-                    active={slot.active}
-                >
-                    <HlsMultiviewCell
-                        slotId={slot.id as 2 | 3 | 4}
-                        channelName={slot.channelName}
-                        channelUrl={slot.channelUrl}
-                        sourceName={slot.sourceName}
-                        active={slot.active}
-                        onSwapWithMain={() => onSwapWithMain(slot.id)}
-                        onStop={() => onStop(slot.id)}
-                        onReload={() => onReload(slot.id)}
-                    />
-                </HlsAbsoluteWrapper>
+            {active.map(slot => (
+                <ViewerLayer key={slot.id + '-' + slot.revision + '-' + engineMode}
+                    slot={slot} layout={layout} activeView={activeView} hidden={hidden} engine={engineMode}
+                    focus={focused} expand={() => setFocus(slot.id)}
+                    onSwapWithMain={() => onSwapWithMain(slot.id)}
+                    onStop={() => onStop(slot.id)}
+                    onReload={() => onReload(slot.id)}
+                />
             ))}
-            {isCanvas && slots.map(slot => (
-                <HlsAbsoluteWrapper 
-                    key={slot.id} 
-                    slotId={slot.id as 2 | 3 | 4} 
-                    activeView={activeView}
-                    layout={layout}
-                    hidden={hidden}
-                    active={slot.active}
-                >
-                    <CanvasMultiviewCell
-                        slotId={slot.id as 2 | 3 | 4}
-                        channelName={slot.channelName}
-                        channelUrl={slot.channelUrl}
-                        sourceName={slot.sourceName}
-                        active={slot.active}
-                        onSwapWithMain={() => onSwapWithMain(slot.id)}
-                        onStop={() => onStop(slot.id)}
-                        onReload={() => onReload(slot.id)}
-                        hidden={hidden}
-                    />
-                </HlsAbsoluteWrapper>
-            ))}
+            {focused && (
+                <button className="mv-return" onClick={() => setFocus(null)} title="Esc">
+                    <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" strokeWidth="1.5" aria-hidden>
+                        <path d="M1 1h5v5H1zM10 1h5v5h-5zM1 10h5v5H1zM10 10h5v5h-5z" />
+                    </svg>
+                    {t('backToOverview')} · {active.length + (mainChannelName ? 1 : 0)}
+                </button>
+            )}
             {layoutContent}
         </>
     );

@@ -100,20 +100,15 @@ export function usePopoutPlayer(): PopoutPlayerState {
       // If already open, just swap the URL
       if (isOpen) {
         logInfo('[Popout] Already open, swapping to new URL');
-        await Bridge.popoutLoad(url);
+        await Bridge.popoutLoad(url, userAgent);
         setContent(newContent);
         setIsLoading(false);
       } else {
-        logInfo('[Popout] Opening popout with URL:', url);
-        await Bridge.popoutOpen(url, alwaysOnTop, customParams);
+        logInfo('[Popout] Opening popout');
+        await Bridge.popoutOpen(url, alwaysOnTop, customParams, userAgent);
         setContent(newContent);
         setIsOpen(true);
         setIsLoading(false);
-      }
-
-      // Optionally set user-agent
-      if (userAgent) {
-        await Bridge.popoutSetProperty('user-agent', userAgent).catch(() => {});
       }
 
       // Optionally stop main player (based on settings or explicit override)
@@ -138,10 +133,7 @@ export function usePopoutPlayer(): PopoutPlayerState {
     setIsLoading(true);
     try {
       const resolved = await resolvePlayUrl(channel.source_id, channel.direct_url);
-      await Bridge.popoutLoad(resolved.url);
-      if (resolved.userAgent) {
-        await Bridge.popoutSetProperty('user-agent', resolved.userAgent).catch(() => {});
-      }
+      await Bridge.popoutLoad(resolved.url, resolved.userAgent);
       setContent({ type: 'channel', channel });
     } catch (e) {
       logWarn('[Popout] Failed to swap channel:', e);
@@ -158,10 +150,7 @@ export function usePopoutPlayer(): PopoutPlayerState {
     setIsLoading(true);
     try {
       const resolved = await resolvePlayUrl(info.source_id || '', info.url);
-      await Bridge.popoutLoad(resolved.url);
-      if (resolved.userAgent) {
-        await Bridge.popoutSetProperty('user-agent', resolved.userAgent).catch(() => {});
-      }
+      await Bridge.popoutLoad(resolved.url, resolved.userAgent);
       setContent({ type: 'vod', info });
     } catch (e) {
       logWarn('[Popout] Failed to swap VOD:', e);

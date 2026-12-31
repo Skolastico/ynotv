@@ -1,3 +1,4 @@
+import { gridSide, type LayoutPreset } from '../../utils/multiview';
 import { useState, useEffect } from 'react';
 import { useToolbarDisclosure } from '../../hooks/useToolbarDisclosure';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +11,11 @@ interface LayoutPickerProps {
     engineMode: MultiviewEngineMode;
     onEngineChange: (mode: MultiviewEngineMode) => void;
     isHeroPage?: boolean;
+    presets: LayoutPreset[];
+    canSave: boolean;
+    onSave: (name: string) => boolean;
+    onRestore: (preset: LayoutPreset) => void;
+    onRemove: (name: string) => void;
     onOpenChange?: (open: boolean) => void;
 }
 
@@ -39,31 +45,25 @@ const LAYOUTS: { mode: LayoutMode; labelKey: string; descKey: string }[] = [
         labelKey: 'layout2x2',
         descKey: 'layout2x2Desc',
     },
+    { mode: '3x3', labelKey: 'layout2x2', descKey: 'layout2x2Desc' },
+    { mode: '4x4', labelKey: 'layout2x2', descKey: 'layout2x2Desc' },
 ];
 
-const LAYOUT_LABEL_KEYS: Record<string, string> = {
-    layoutMain: 'layoutMain',
-    layoutPip: 'layoutPip',
-    layoutSbs: 'layoutSbs',
-    layoutBigBottom: 'layoutBigBottom',
-    layout2x2: 'layout2x2',
-};
-
-const LAYOUT_DESC_KEYS: Record<string, string> = {
-    layoutMainDesc: 'layoutMainDesc',
-    layoutPipDesc: 'layoutPipDesc',
-    layoutSbsDesc: 'layoutSbsDesc',
-    layoutBigBottomDesc: 'layoutBigBottomDesc',
-    layout2x2Desc: 'layout2x2Desc',
-};
-
-export function LayoutPicker({ currentLayout, onSelect, engineMode, onEngineChange, isHeroPage, onOpenChange }: LayoutPickerProps) {
-    const { t } = useTranslation('player');
+export function LayoutPicker({ currentLayout, onSelect, engineMode, onEngineChange, onOpenChange, presets, onSave, onRestore, onRemove, canSave }: LayoutPickerProps) {
+    const { t, i18n } = useTranslation('player');
+    const [name, setName] = useState('');
+    const [confirm, setConfirm] = useState('');
+    const canSubmit = canSave && name.trim() && !presets.some(p => p.name === name.trim());
+    const label = (mode: LayoutMode) => {
+        const size = gridSide(mode);
+        return size > 2 ? size + ' × ' + size : t((LAYOUTS.find(l => l.mode === mode)?.labelKey || 'layoutMain') as never);
+    };
     const [open, setOpen] = useState(false);
     const disclosure = useToolbarDisclosure<HTMLDivElement>(open, setOpen);
 
     useEffect(() => {
         onOpenChange?.(open);
+        if (!open) { setName(''); setConfirm(''); }
     }, [open, onOpenChange]);
 
     const handleSelect = (mode: LayoutMode) => {
@@ -78,7 +78,7 @@ export function LayoutPicker({ currentLayout, onSelect, engineMode, onEngineChan
                 className={`layout-picker-btn title-bar-settings-btn ${currentLayout !== 'main' ? 'layout-picker-btn-active' : ''}`}
                 aria-expanded={open}
                 onClick={() => setOpen(o => !o)}
-                title={t('layoutLabel', { layout: t(LAYOUT_LABEL_KEYS[LAYOUTS.find(l => l.mode === currentLayout)?.labelKey || 'layoutMain'] as never) })}
+                title={t('layoutLabel', { layout: label(currentLayout) })}
             >
                 <LayoutIcon mode={currentLayout} />
             </button>
@@ -112,6 +112,31 @@ export function LayoutPicker({ currentLayout, onSelect, engineMode, onEngineChan
 
                     <div className="layout-picker-divider" />
 
+                    {presets.length > 0 && (
+                        <section aria-label={t('savedLayouts')}>
+                            <div className="layout-picker-header">{t('savedLayouts')}</div>
+                            {presets.map(preset => (
+                                <div key={preset.name} className="lp-saved">
+                                    <button className="layout-picker-option" title={preset.name}
+                                        onClick={() => { onRestore(preset); setOpen(false); }}>
+                                        <LayoutPreview mode={preset.layout} />
+                                        <span className="lp-saved-name">{preset.name}</span>
+                                    </button>
+                                    <button type="button" className="lp-remove"
+                                        title={i18n.t('common:delete') + ' ' + preset.name}
+                                        aria-label={i18n.t('common:delete') + ' ' + preset.name}
+                                        onClick={() => {
+                                            if (confirm === preset.name) { onRemove(preset.name); setConfirm(''); }
+                                            else setConfirm(preset.name);
+                                        }}
+                                        onBlur={() => setConfirm('')}>
+                                        {confirm === preset.name ? i18n.t('common:delete') : '×'}
+                                    </button>
+                                </div>
+                            ))}
+                            <div className="layout-picker-divider" />
+                        </section>
+                    )}
                     {LAYOUTS.map(layout => (
                         <button
                             key={layout.mode}
@@ -123,14 +148,25 @@ export function LayoutPicker({ currentLayout, onSelect, engineMode, onEngineChan
                                 <LayoutPreview mode={layout.mode} />
                             </div>
                             <div className="layout-picker-option-text">
-                                <span className="layout-picker-option-label">{t(LAYOUT_LABEL_KEYS[layout.labelKey] as never)}</span>
-                                <span className="layout-picker-option-desc">{t(LAYOUT_DESC_KEYS[layout.descKey] as never)}</span>
+                                <span className="layout-picker-option-label">{label(layout.mode)}</span>
+                                <span className="layout-picker-option-desc">{gridSide(layout.mode) > 2
+                                    ? t('gridSize', { total: gridSide(layout.mode) ** 2 }) : t(layout.descKey as never)}</span>
                             </div>
                             {layout.mode === currentLayout && (
                                 <span className="layout-picker-check">✓</span>
                             )}
                         </button>
                     ))}
+                    {canSave && (
+                        <form className="lp-save" onSubmit={event => {
+                            event.preventDefault();
+                            if (canSubmit && onSave(name)) setName('');
+                        }}>
+                            <input maxLength={60} value={name} onChange={event => setName(event.target.value)}
+                                placeholder={t('layoutName')} aria-label={t('layoutName')} />
+                            <button type="submit" disabled={!canSubmit}>{i18n.t('common:save')}</button>
+                        </form>
+                    )}
                 </div>
             )}
         </div>
@@ -165,7 +201,7 @@ function LayoutIcon({ mode }: { mode: LayoutMode }) {
             </svg>
         );
     }
-    if (mode === '2x2') {
+    if (gridSide(mode)) {
         // 4-cell grid
         return (
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -208,12 +244,13 @@ function LayoutPreview({ mode }: { mode: LayoutMode }) {
                     <div className="lp-cell lp-cell-secondary" />
                 </div>
             )}
-            {mode === '2x2' && (
-                <div className="lp-grid-2x2">
-                    <div className="lp-cell lp-cell-main" />
-                    <div className="lp-cell lp-cell-secondary" />
-                    <div className="lp-cell lp-cell-secondary" />
-                    <div className="lp-cell lp-cell-secondary" />
+            {gridSide(mode) > 0 && (
+                <div className="lp-grid-2x2" style={{
+                    gridTemplateColumns: `repeat(${gridSide(mode)}, 1fr)`,
+                    gridTemplateRows: `repeat(${gridSide(mode)}, 1fr)`,
+                }}>
+                    {Array.from({ length: gridSide(mode) ** 2 }, (_, index) =>
+                        <div key={index} className={index ? 'lp-cell lp-cell-secondary' : 'lp-cell lp-cell-main'} />)}
                 </div>
             )}
             {mode === 'bigbottom' && (

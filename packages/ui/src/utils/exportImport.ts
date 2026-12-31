@@ -663,6 +663,7 @@ async function buildExportData(): Promise<ExportData> {
             'sportsLiveSidebarWidget',
             'sportsPreviewHeight',
             'multiviewEngineMode',
+            'ynotv:multiviewPresets',
             'showCategorySourceName',
             'ynotv_app_icon',
             'ynotv.local.hide_unavailable'

@@ -23,7 +23,7 @@
     border-radius: 10px;
     padding: 6px;
     box-sizing: border-box;
-    width: min(250px, 100vw / var(--app-zoom, 1) - 16px);
+    width: min(282px, 100vw / var(--app-zoom, 1) - 16px);
     max-height: calc(100vh / var(--app-zoom, 1) - 50px);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -298,3 +298,32 @@
     width: 100%;
     aspect-ratio: 16 / 9;
 }
+
+.layout-picker-dropdown .lp-saved,
+.layout-picker-dropdown .lp-save {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.lp-saved .layout-picker-option { min-width: 0; flex: 1; }
+.lp-saved .layout-preview { flex: 0 0 36px; }
+.lp-saved-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
+.lp-save {
+    padding: 8px 4px 4px;
+    margin-top: 6px;
+    border-top: 1px solid rgb(255 255 255 / 12%);
+}
+.lp-save input, .lp-save button, .lp-saved .lp-remove {
+    color: #fff;
+    font: inherit;
+    font-size: 12px;
+    padding: 8px;
+    border-radius: 6px;
+    background: rgb(255 255 255 / 7%);
+    border: 1px solid transparent;
+}
+.lp-save input { flex: 1; min-width: 0; border-color: rgb(255 255 255 / 16%); }
+.lp-save button { cursor: pointer; color: #87eaff; }
+.lp-save button:disabled { opacity: 0.42; cursor: default; }
+.lp-saved .lp-remove { min-width: 30px; background: transparent; cursor: pointer; }
+.lp-saved .lp-remove:hover { background: rgb(255 104 104 / 18%); }

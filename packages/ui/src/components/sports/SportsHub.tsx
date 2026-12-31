@@ -1,3 +1,4 @@
+import { gridSide, secondaryIds } from '../../utils/multiview';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { SportsEvent, SportsTeam, SportsLeague, SportsTabId } from '@ynotv/core';
@@ -992,8 +993,12 @@ export function SportsMultiviewOverlay({
 
   return (
     <div
-      className={`sports-mv-layout sports-mv-${displayLayout}`}
+      className={`sports-mv-layout sports-mv-${gridSide(displayLayout) ? '2x2' : displayLayout}`}
       style={{
+        ...(gridSide(displayLayout) > 2 ? {
+          gridTemplateColumns: `repeat(${gridSide(displayLayout)}, minmax(0, 1fr))`,
+          gridTemplateRows: `repeat(${gridSide(displayLayout)}, minmax(0, 1fr))`,
+        } : {}),
         left: `${rect.left / zoom}px`,
         top: `${rect.top / zoom}px`,
         width: `${rect.width / zoom}px`,
@@ -1016,15 +1021,11 @@ export function SportsMultiviewOverlay({
               {mainControls}
             </div>
           </div>
-          <div className="sports-mv-quad">
-            <div id="sports-slot-container-2" className="sports-mv-slot" />
-          </div>
-          <div className="sports-mv-quad">
-            <div id="sports-slot-container-3" className="sports-mv-slot" />
-          </div>
-          <div className="sports-mv-quad">
-            <div id="sports-slot-container-4" className="sports-mv-slot" />
-          </div>
+          {secondaryIds(displayLayout).map(id => (
+            <div className="sports-mv-quad" key={id}>
+              <div id={`sports-slot-container-${id}`} className="sports-mv-slot" />
+            </div>
+          ))}
         </>
       )}
     </div>

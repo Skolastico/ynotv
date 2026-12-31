@@ -1,3 +1,4 @@
+import { useUIStore } from '../../stores/uiStore';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
@@ -56,6 +57,7 @@ async function fetchCloudCatalogPage(key: string, page: number): Promise<{ items
 }
 
 export function CloudCatalogDetailView({ cloudCatalogKey, onItemClick, onBack }: CloudCatalogDetailViewProps) {
+  const landscape = useUIStore(s => s.stremioLandscape);
   useTranslation();
   const [items, setItems] = useState<StremioMetaPreview[]>([]);
   const [loading, setLoading] = useState(true);
@@ -279,10 +281,10 @@ export function CloudCatalogDetailView({ cloudCatalogKey, onItemClick, onBack }:
                     onItemClick(item);
                   }}
                 >
-                  {item.poster && (
+                  {(item.poster || (landscape && item.background)) && (
                     <img
                       className="stremio-meta-poster"
-                      src={item.poster}
+                      src={landscape ? item.background || item.poster : item.poster}
                       alt={item.name}
                       loading="lazy"
                       onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}

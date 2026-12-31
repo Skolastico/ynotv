@@ -25,6 +25,11 @@ export async function fetchJson<T>(url: string, options?: FetchOptions): Promise
   const now = Date.now();
   const ttl = options?.ttlMs ?? CACHE_TTL_MS;
 
+  // Discard expired payloads even when that date or game is never requested again.
+  for (const [key, entry] of responseCache) {
+    if (entry.expiry <= now) responseCache.delete(key);
+  }
+
   // 1. Return cached data if still valid
   const cached = responseCache.get(targetUrl);
   if (ttl > 0 && cached && cached.expiry > now) {
@@ -38,9 +43,9 @@ export async function fetchJson<T>(url: string, options?: FetchOptions): Promise
 
   // 3. Execute HTTP fetch
   const fetchPromise = (async (): Promise<T | null> => {
-    const controller = options?.timeoutMs ? new AbortController() : undefined;
-    const timer = controller ? setTimeout(() => controller.abort(), options?.timeoutMs) : undefined;
-    const signal = controller?.signal;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), options?.timeoutMs ?? 15_000);
+    const signal = controller.signal;
     try {
       const requestHeaders = {
         'User-Agent':
@@ -57,6 +62,7 @@ export async function fetchJson<T>(url: string, options?: FetchOptions): Promise
         try {
           response = await tauriFetch(targetUrl, { method: 'GET', headers: requestHeaders, signal });
         } catch {
+          if (signal.aborted) return null;
           const getNativeFetch = () =>
             typeof window !== 'undefined' && typeof window.fetch === 'function'
               ? window.fetch.bind(window)
@@ -71,6 +77,7 @@ export async function fetchJson<T>(url: string, options?: FetchOptions): Promise
         try {
           response = await getNativeFetch()(targetUrl, { method: 'GET', signal });
         } catch {
+          if (signal.aborted) return null;
           response = await tauriFetch(targetUrl, { method: 'GET', headers: requestHeaders, signal });
         }
       }
@@ -101,7 +108,10 @@ export async function fetchJson<T>(url: string, options?: FetchOptions): Promise
       console.log('[ESPN API] Response received:', targetUrl);
 
       // Cache successful response
-      if (ttl > 0) responseCache.set(targetUrl, { data, expiry: Date.now() + ttl });
+      if (ttl > 0) {
+        responseCache.set(targetUrl, { data, expiry: Date.now() + ttl });
+        if (responseCache.size > 64) responseCache.delete(responseCache.keys().next().value!);
+      }
       return data;
     } catch (err) {
       if (!options?.suppressWarns) {

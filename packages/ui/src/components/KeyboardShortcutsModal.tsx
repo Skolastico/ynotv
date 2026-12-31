@@ -32,6 +32,7 @@ const GROUPS: ShortcutGroup[] = [
             { action: 'seekBackward', label: 'Seek Backward 10s' },
             { action: 'selectSubtitle', label: 'Select Subtitle' },
             { action: 'selectAudio', label: 'Select Audio Track' },
+            { action: 'toggleDeinterlace', label: 'Deinterlacing (MPV)' },
             { action: 'toggleFullscreen', label: 'Toggle Fullscreen' },
             { action: 'toggleStats', label: 'Stream Statistics' },
             { action: 'toggleConnectionInfo', label: 'Connection / Account Info' },

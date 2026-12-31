@@ -1,23 +1,21 @@
+import { secondaryIds } from '../utils/multiview';
 import { useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import type { StoredChannel } from '../db';
 import type { LayoutMode, ViewerSlot } from '../hooks/useMultiview';
 import { applyTvFocus } from '../services/spatialNavigation';
 import { DialogSurface } from './common/DialogSurface';
 import './MultiviewPlayTargetPicker.css';
 
 interface MultiviewPlayTargetPickerProps {
-  /** Channel to send to a screen. null hides the picker. */
-  channel: StoredChannel | null;
+  title: string | null;
   /** Current multiview layout — decides which slots exist as targets. */
   layout: LayoutMode;
   /** Live slot state — lets each button show what's playing there now. */
   slots?: ViewerSlot[];
   /** Currently playing main channel name (for the Main Player button). */
   mainChannelName?: string | null;
-  onPlayMain: (channel: StoredChannel) => void;
-  onSendToSlot: (slotId: 2 | 3 | 4, channel: StoredChannel) => void;
+  onSelect: (slotId: number) => void;
   onClose: () => void;
 }
 
@@ -31,40 +29,31 @@ interface MultiviewPlayTargetPickerProps {
  * users can navigate it and Back closes it.
  */
 export function MultiviewPlayTargetPicker({
-  channel,
+  title: channelName,
   layout,
   slots,
   mainChannelName,
-  onPlayMain,
-  onSendToSlot,
+  onSelect,
   onClose,
 }: MultiviewPlayTargetPickerProps) {
   const { t } = useTranslation(['sports', 'player']);
 
-  // The slots available in the current layout. pip and sbs only have one
-  // secondary slot; 2x2 and bigbottom have three.
-  const slotTargets = useMemo(() => {
-    if (layout === 'pip' || layout === 'sbs') return [2] as (2 | 3 | 4)[];
-    if (layout === '2x2' || layout === 'bigbottom') return [2, 3, 4] as (2 | 3 | 4)[];
-    return [] as (2 | 3 | 4)[];
-  }, [layout]);
+  const slotTargets = useMemo(() => secondaryIds(layout), [layout]);
 
   // Drop the D-pad highlight on the first target when opened (controller
   // flows), so users can press OK / Down without a dead first press.
   useEffect(() => {
-    if (!channel) return;
+    if (!channelName) return;
     if (!document.body.classList.contains('tv-nav-active')) return;
     const first = document.querySelector<HTMLElement>('.mvtp-target');
     if (first) applyTvFocus(first);
-  }, [channel]);
+  }, [channelName]);
 
-  if (!channel) return null;
-
-  const channelName = channel.alias || channel.name;
+  if (!channelName) return null;
 
   // "Screen 2 — ESPN" style label: the channel name is appended outside the
   // translation so no locale placeholders are involved.
-  const slotLabel = (slotId: 2 | 3 | 4) => {
+  const slotLabel = (slotId: number) => {
     const base = t('sports:screenNum', { num: slotId, defaultValue: `Screen ${slotId}` });
     const slot = slots?.find((s) => s.id === slotId);
     const playing = slot?.active ? slot.channelName : null;
@@ -107,7 +96,7 @@ export function MultiviewPlayTargetPicker({
         </div>
 
         <div className="mvtp-targets">
-          <button className="mvtp-target mvtp-main" title={mainLabel} onClick={() => onPlayMain(channel)}>
+          <button className="mvtp-target mvtp-main" title={mainLabel} onClick={() => onSelect(1)}>
             <span className="mvtp-target-slot">1</span>
             <span className="mvtp-target-label">{mainLabel}</span>
           </button>
@@ -116,7 +105,7 @@ export function MultiviewPlayTargetPicker({
               key={slotId}
               className="mvtp-target"
               title={slotLabel(slotId)}
-              onClick={() => onSendToSlot(slotId, channel)}
+              onClick={() => onSelect(slotId)}
             >
               <span className="mvtp-target-slot">{slotId}</span>
               <span className="mvtp-target-label">{slotLabel(slotId)}</span>

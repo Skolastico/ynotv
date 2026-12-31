@@ -1,31 +1,12 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { clearSubtitleIntent } from '../utils/subtitleIntent';
+import {
+    allSlotIds, emptySlot, fitsSlot, gridSide,
+    type LayoutMode, type MainSlot, type MultiviewEngineMode, type ViewerSlot,
+} from '../utils/multiview';
 
-export type LayoutMode = 'main' | 'pip' | '2x2' | 'bigbottom' | 'sbs';
-export type MultiviewEngineMode = 'mpv_canvas' | 'hls';
+export type { LayoutMode, MainSlot, MultiviewEngineMode, ViewerSlot } from '../utils/multiview';
 
-export interface ViewerSlot {
-    id: 2 | 3 | 4;
-    channelName: string | null;
-    channelUrl: string | null;
-    sourceName: string | null;
-    active: boolean;
-}
-
-export interface MainSlot {
-    channelName: string | null;
-    channelUrl: string | null;
-    sourceName: string | null;
-}
-
-const EMPTY_SLOTS: ViewerSlot[] = [
-    { id: 2, channelName: null, channelUrl: null, sourceName: null, active: false },
-    { id: 3, channelName: null, channelUrl: null, sourceName: null, active: false },
-    { id: 4, channelName: null, channelUrl: null, sourceName: null, active: false },
-];
-
-/** Scale factor applied to mpv_set_geometry coordinates to account for DPR */
 function dpr() {
     return window.devicePixelRatio || 1;
 }
@@ -38,10 +19,11 @@ export function primaryRect(mode: LayoutMode, _engineMode?: MultiviewEngineMode)
     const gap = Math.round(2 * d);
 
     switch (mode) {
-        case '2x2': {
-            const cw = Math.floor((W - gap) / 2);
-            const ch = Math.floor((H - gap) / 2);
-            return { x: 0, y: 0, w: cw, h: ch };
+        case '2x2':
+        case '3x3':
+        case '4x4': {
+            const n = gridSide(mode);
+            return { x: 0, y: 0, w: Math.floor((W - (n - 1) * gap) / n), h: Math.floor((H - (n - 1) * gap) / n) };
         }
         case 'bigbottom': {
             const cellW = Math.floor((W - 2 * gap) / 3);
@@ -68,272 +50,81 @@ export function primaryRect(mode: LayoutMode, _engineMode?: MultiviewEngineMode)
     }
 }
 
+
 export function useMultiview() {
     const [layout, setLayout] = useState<LayoutMode>('main');
-    const [slots, setSlots] = useState<ViewerSlot[]>(EMPTY_SLOTS.map(s => ({ ...s })));
-    const mainSlotRef = useRef<MainSlot>({ channelName: null, channelUrl: null, sourceName: null });
-    const layoutRef = useRef<LayoutMode>('main');
-    const slotsRef = useRef<ViewerSlot[]>(slots);
+    const [slots, setSlots] = useState(() => allSlotIds.map(emptySlot));
+    const [engineMode, setMode] = useState<MultiviewEngineMode>(() =>
+        localStorage.getItem('multiviewEngineMode') === 'mpv_canvas' ? 'mpv_canvas' : 'hls');
+    const layoutRef = useRef(layout);
+    const engineModeRef = useRef(engineMode);
+    const slotsRef = useRef(slots);
+    const latestGeometry = useRef(0);
 
-    // Engine mode: 'mpv_canvas' uses in-DOM <canvas> via libmpv; 'hls' uses in-DOM <video> via hls.js
-    const [engineMode, setEngineModeState] = useState<MultiviewEngineMode>(() => {
-        const saved = localStorage.getItem('multiviewEngineMode');
-        // HLS is the default engine; only an explicit 'mpv_canvas' choice opts
-        // into the canvas engine.
-        return saved === 'mpv_canvas' ? 'mpv_canvas' : 'hls';
-    });
-    const engineModeRef = useRef<MultiviewEngineMode>(engineMode);
-    useEffect(() => { engineModeRef.current = engineMode; }, [engineMode]);
-
-    const setEngineMode = useCallback(async (mode: MultiviewEngineMode) => {
-        const prev = engineModeRef.current;
-        engineModeRef.current = mode;
-        setEngineModeState(mode);
-        localStorage.setItem('multiviewEngineMode', mode);
-
-        // When switching away from canvas mode, stop canvas streaming slots
-        if (prev === 'mpv_canvas' && mode !== 'mpv_canvas') {
-            await invoke('multiview_canvas_stop_all').catch(() => { });
-        }
-    }, []);
-
-    useEffect(() => { layoutRef.current = layout; }, [layout]);
-    useEffect(() => { slotsRef.current = slots; }, [slots]);
-
-    /** Resize primary MPV HWND to match the current layout mode on Hero page */
     const syncMpvGeometry = useCallback(async (mode?: LayoutMode) => {
+        const generation = ++latestGeometry.current;
         const m = mode ?? layoutRef.current;
         const placeholder = m !== 'main' ? document.querySelector('.layout-mpv-placeholder') : null;
-        
-        let r = { x: 0, y: 0, w: 0, h: 0 };
-        let hasPlaceholder = false;
-
-        if (placeholder) {
-            try {
-                const rect = placeholder.getBoundingClientRect();
-                const d = dpr();
-                r = {
-                    x: Math.round(rect.left * d),
-                    y: Math.round(rect.top * d),
-                    w: Math.round(rect.width * d),
-                    h: Math.round(rect.height * d),
-                };
-                hasPlaceholder = true;
-            } catch (e) {
-                // Fallback to primaryRect
-            }
-        }
-
-        if (!hasPlaceholder) {
-            // Only use primaryRect math if we are on the hero page and not in a tab view
-            const pr = primaryRect(m, engineModeRef.current);
-            r = { x: pr.x, y: pr.y, w: pr.w, h: pr.h };
-        }
-
+        const rect = placeholder?.getBoundingClientRect();
+        // The Guide and Sports panes own their own preview geometry.
+        if (rect && (!rect.width || !rect.height)) return;
+        const d = dpr();
+        const r = rect ? {
+            x: Math.round(rect.left * d), y: Math.round(rect.top * d),
+            w: Math.round(rect.width * d), h: Math.round(rect.height * d),
+        } : primaryRect(m);
         try {
             const { Bridge } = await import('../services/tauri-bridge');
-
-            if (m !== 'main') {
-                try {
-                    await Bridge.setProperty('video-zoom', 0);
-                    await Bridge.setProperty('video-align-x', 0);
-                    await Bridge.setProperty('video-align-y', 0);
-                    await Bridge.setProperty('keepaspect', m !== '2x2');
-                } catch (e) {}
-            } else {
-                try {
-                    await Bridge.setProperty('keepaspect', true);
-                    await Bridge.setProperty('video-zoom', 0);
-                    await Bridge.setProperty('video-align-x', 0);
-                    await Bridge.setProperty('video-align-y', 0);
-                } catch (e) {}
-            }
-
-            if (r.w > 0 && r.h > 0) {
+            if (generation !== latestGeometry.current) return;
+            await Bridge.setProperties({
+                'video-zoom': 0, 'video-align-x': 0, 'video-align-y': 0,
+                keepaspect: !gridSide(m) || placeholder?.classList.contains('layout-focused-main') === true,
+            }).catch(() => {});
+            if (generation === latestGeometry.current) {
                 await invoke('mpv_set_geometry', { x: r.x, y: r.y, width: r.w, height: r.h });
-            } else {
-                await invoke('mpv_set_geometry', { x: 0, y: 0, width: 0, height: 0 });
             }
-        } catch (e) {}
+        } catch { /* MPV may still be starting. */ }
     }, []);
 
-    const notifyMainLoaded = useCallback((channelName: string, channelUrl: string, sourceName?: string | null) => {
-        mainSlotRef.current = { channelName, channelUrl, sourceName: sourceName || null };
+    const setEngineMode = useCallback((mode: MultiviewEngineMode) => {
+        engineModeRef.current = mode;
+        setMode(mode);
+        localStorage.setItem('multiviewEngineMode', mode);
     }, []);
 
-    const switchLayout = useCallback(async (newLayout: LayoutMode) => {
-        if (newLayout === 'main') {
-            // Only canvas engine keeps native streams in the backend; HLS cells stop on unmount
-            if (engineModeRef.current === 'mpv_canvas') {
-                await invoke('multiview_canvas_stop_all').catch(() => { });
-            }
-            setSlots(EMPTY_SLOTS.map(s => ({ ...s })));
-        } else if (newLayout === 'pip' || newLayout === 'sbs') {
-            // Stop and clear slots 3 and 4
-            for (const id of [3, 4]) {
-                if (slotsRef.current.find(s => s.id === id)?.active && engineModeRef.current === 'mpv_canvas') {
-                    invoke('multiview_canvas_stop', { slotId: id }).catch(() => { });
-                }
-            }
-            setSlots(prev => prev.map(s => (s.id === 3 || s.id === 4) ? { ...s, channelName: null, channelUrl: null, sourceName: null, active: false } : s));
-        }
-
-        setLayout(newLayout);
-        await syncMpvGeometry(newLayout);
-        // One-shot re-sync after React commits the new layout and any CSS
-        // transitions settle — replaces the old continuous 100ms polling in
-        // MultiviewLayout. Idempotent, so extra calls are harmless.
-        setTimeout(() => { syncMpvGeometry(newLayout); }, 100);
-    }, [syncMpvGeometry]);
-
-    /** Load a stream URL into a secondary slot */
-    const sendToSlot = useCallback(async (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName: string | null = null) => {
-        setSlots(prev => prev.map(s =>
-            s.id === slotId ? { ...s, channelName, channelUrl, sourceName, active: true } : s
-        ));
+    const replaceSlots = useCallback((next: ViewerSlot[]) => {
+        slotsRef.current = next;
+        setSlots(next);
     }, []);
 
-    /** Swap: load a secondary slot's stream into the primary MPV and vice versa */
-    const swapWithMain = useCallback(async (slotId: 2 | 3 | 4, currentSlots: ViewerSlot[]) => {
-        const slot = currentSlots.find(s => s.id === slotId);
-        if (!slot?.channelUrl) return;
+    const switchLayout = useCallback((next: LayoutMode, clear = false) => {
+        layoutRef.current = next;
+        replaceSlots(slotsRef.current.map(s => !clear && fitsSlot(next, s.id) ? s : emptySlot(s.id)));
+        setLayout(next);
+        if (next === 'main' || next === 'pip') void syncMpvGeometry('main');
+    }, [replaceSlots, syncMpvGeometry]);
 
-        const prevMain = { ...mainSlotRef.current };
-        const newMainUrl = slot.channelUrl;
-        const newMainName = slot.channelName;
-        const newMainSourceName = slot.sourceName;
+    const assignSlot = useCallback((id: number, channel: MainSlot | null) => {
+        if (!fitsSlot(layoutRef.current, id)) return;
+        replaceSlots(slotsRef.current.map(s => {
+            if (s.id !== id) return s;
+            if (!channel?.channelUrl) return emptySlot(id);
+            return { ...channel, id, active: true, revision: (s.revision ?? 0) + 1 };
+        }));
+    }, [replaceSlots]);
 
-        // The main player is about to carry a different channel's stream, and
-        // this load bypasses usePlayback (which would normally clear it on a
-        // channel change). Drop the subtitle the user picked so the post-reload
-        // restore cannot apply its track id to the swapped-in channel.
-        clearSubtitleIntent();
+    const reloadSlot = useCallback((id: number) => {
+        const slot = slotsRef.current.find(s => s.id === id);
+        if (slot?.active) assignSlot(id, slot);
+    }, [assignSlot]);
 
-        // Load the secondary stream on Main MPV
-        try {
-            await invoke('mpv_load', { url: newMainUrl });
-        } catch (e) {}
-        mainSlotRef.current = { channelName: newMainName, channelUrl: newMainUrl, sourceName: newMainSourceName };
-
-        // Put the old main stream into the secondary slot
-        if (prevMain.channelUrl) {
-            setSlots(prev => prev.map(s =>
-                s.id === slotId
-                    ? { ...s, channelName: prevMain.channelName, channelUrl: prevMain.channelUrl, sourceName: prevMain.sourceName, active: true }
-                    : s
-            ));
-        } else {
-            if (engineModeRef.current === 'mpv_canvas') {
-                invoke('multiview_canvas_stop', { slotId }).catch(() => { });
-            }
-            setSlots(prev => prev.map(s =>
-                s.id === slotId ? { ...s, channelName: null, channelUrl: null, sourceName: null, active: false } : s
-            ));
-        }
-
-        // The primary MPV window is a child HWND that's physically resized to its
-        // cell via SetWindowPos. When mpv loads the swapped stream it re-fits that
-        // child window to the new video's natural size (it doesn't know the window
-        // was resized externally), so the video ends up fullscreen-sized and the
-        // grid's black backdrop only exposes its top-left corner inside cell 1.
-        // Every other load path re-applies geometry afterward (the guide re-syncs
-        // via ChannelPanel's own effect on multiviewSlots change; returning to the
-        // hero re-syncs via App.tsx), but the swap does not — so re-apply here.
-        // Delayed passes outlast mpv's async window re-fit, which happens once the
-        // new stream's first frame lands (network-dependent). Idempotent, so extra
-        // passes are harmless.
-        const reapplyGeometry = () => {
-            const d = window.devicePixelRatio || 1;
-
-            // Hero page: the layout placeholder only exists with a real rect while
-            // activeView === 'none'. syncMpvGeometry also re-asserts the video
-            // properties (keepaspect/video-zoom) for the layout, so prefer it.
-            const placeholder = document.querySelector<HTMLElement>('.layout-mpv-placeholder');
-            if (placeholder) {
-                const r = placeholder.getBoundingClientRect();
-                if (r.width > 0 && r.height > 0) {
-                    void syncMpvGeometry(layoutRef.current);
-                    return;
-                }
-            }
-
-            // Sports preview: main cell for 2x2/sbs, or the whole pane for pip.
-            const sportsTarget = document.querySelector<HTMLElement>('.sports-mv-main')
-                ?? document.querySelector<HTMLElement>('.sports-preview-pane');
-            if (sportsTarget) {
-                const r = sportsTarget.getBoundingClientRect();
-                if (r.width > 0 && r.height > 0) {
-                    void invoke('mpv_set_geometry', {
-                        x: Math.round(r.left * d),
-                        y: Math.round(r.top * d),
-                        width: Math.round(r.width * d),
-                        height: Math.round(r.height * d),
-                    }).catch(() => { });
-                }
-            }
-        };
-        reapplyGeometry();
-        setTimeout(reapplyGeometry, 300);
-        setTimeout(reapplyGeometry, 900);
-        setTimeout(reapplyGeometry, 1800);
-        setTimeout(reapplyGeometry, 3000);
-    }, [syncMpvGeometry]);
-
-    const stopSlot = useCallback(async (slotId: 2 | 3 | 4) => {
-        // Only canvas engine keeps native streams in the backend; HLS cells stop on unmount
-        if (engineModeRef.current === 'mpv_canvas') {
-            invoke('multiview_canvas_stop', { slotId }).catch(() => { });
-        }
-        setSlots(prev => prev.map(s =>
-            s.id === slotId ? { ...s, channelName: null, channelUrl: null, sourceName: null, active: false } : s
-        ));
+    const setSlotProperty = useCallback(async (slotId: number, property: string, value: unknown) => {
+        await invoke('multiview_canvas_set_property', { slotId, property, value }).catch(() => {});
     }, []);
-
-    const setSlotProperty = useCallback(async (slotId: 2 | 3 | 4, property: string, value: any) => {
-        try {
-            await invoke('multiview_canvas_set_property', { slotId, property, value });
-        } catch (e) {}
-    }, []);
-
-    /** Reload a slot's stream by re-loading the same URL */
-    const reloadSlot = useCallback(async (slotId: 2 | 3 | 4) => {
-        const slot = slotsRef.current.find(s => s.id === slotId);
-        if (!slot?.channelUrl || !slot?.channelName) return;
-
-        // Briefly clear URL then restore to trigger re-initialization
-        setSlots(prev => prev.map(s =>
-            s.id === slotId ? { ...s, channelUrl: null, active: false } : s
-        ));
-        setTimeout(() => {
-            setSlots(prev => prev.map(s =>
-                s.id === slotId ? { ...s, channelUrl: slot.channelUrl, channelName: slot.channelName, sourceName: slot.sourceName, active: true } : s
-            ));
-        }, 150);
-    }, []);
-
-    const visibleSlotIds = ((): Array<2 | 3 | 4> => {
-        switch (layout) {
-            case 'pip': return [2];
-            case 'sbs': return [2];
-            case '2x2': return [2, 3, 4];
-            case 'bigbottom': return [2, 3, 4];
-            default: return [];
-        }
-    })();
 
     return {
-        layout,
-        slots,
-        visibleSlots: slots.filter(s => (visibleSlotIds as number[]).includes(s.id)),
-        engineMode,
-        setEngineMode,
-        switchLayout,
-        sendToSlot,
-        swapWithMain,
-        stopSlot,
-        reloadSlot,
-        setSlotProperty,
-        notifyMainLoaded,
-        syncMpvGeometry,
+        layout, layoutRef, slots, slotsRef, engineMode, engineModeRef,
+        visibleSlots: slots.filter(s => fitsSlot(layout, s.id)),
+        setEngineMode, switchLayout, assignSlot, reloadSlot, setSlotProperty, syncMpvGeometry,
     };
 }

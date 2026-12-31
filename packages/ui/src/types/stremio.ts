@@ -65,6 +65,7 @@ export interface StremioMeta extends StremioMetaPreview {
   country?: string;
   language?: string;
   originalLanguage?: string;
+  originalName?: string;
   slug?: string;
   behaviorHints?: { defaultVideoId?: string; hasScheduledVideos?: boolean };
   videos?: StremioVideo[];

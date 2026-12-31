@@ -1430,6 +1430,7 @@
       "missingUserCode": "Simkl PIN одговор без усер_code"
     },
     "strem": {
+      "catalogScale": "Величина приказа каталога",
       "title": "Стрем репродукција",
       "description": "Изаберите како се репродукују стримови из Stremio додатака.",
       "pickerMode": "Режим бирача стримова",
@@ -1800,6 +1801,7 @@
         "Layout": "Распоред"
       },
       "actions": {
+        "toggleDeinterlace": "Уклањање преплитања (MPV)",
         "togglePlay": "Репродукуј / Пауза",
         "toggleMute": "Утишај / Укључи звук",
         "cycleSubtitle": "Промени титлове (старије)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "Подесиво у Подешавања → Пречице"
     },
     "exportImport": {
+      "favoriteWarning": "Извозе се само директне везе. Могу садржати лозинке. Не делите датотеку.",
       "autoBackup": {
         "title": "Аутоматска резервна копија",
         "description": "Аутоматски чува датотеку резервне копије у редовним интервалима, користећи исти формат као опција Извоз испод.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "Неограничено (док простор не буде потребан)",
       "days_one": "{{count}} дан",
       "days_other": "{{count}} дана",
-      "autoConvert": "Аутоматски конвертуј снимке",
-      "autoConvertSub": "Аутоматски конвертујте завршене снимке у MP4 или MKV користећи FFmpeg (безгубитно копирање стрима).",
+      "autoConvert": "Формат снимака и преузимања",
+      "autoConvertSub": "За снимке, филмове и епизоде. Слика и звук се копирају без поновног кодирања.",
       "keepOriginal": "Ниједан (задржи оригинални .ts)",
       "streamCompatibility": "Компатибилност и безбедност стримова",
       "streamCompatibilitySub": "Конфигуришите ниво безбедности FFmpeg-а при снимању сегмената стримова.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} мин"
     },
     "failover": {
+      "hideQualityTags": "Сакриј ознаке квалитета у називима канала",
+      "preferMeasuredQuality": "Предност највишој измереној резолуцији и протоку",
+      "combineFailoverRows": "Један ред по групи у водичу",
       "deleteAll": "Обриши све",
       "deleteAllTooltip": "Обриши све групе за пребацивање и њихова повезивања канала",
       "deleteAllTitle": "Обриши све групе за пребацивање",
@@ -2930,7 +2936,7 @@
       "goal": "Gol",
       "points": "Promena rezultata",
       "correction": "Ispravka rezultata",
-      "period": "Period {{period}}",
+      "period": "{{period}}. период",
       "break": "Pauza",
       "resumed": "Nastavak igre",
       "finished": "Kraj utakmice",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "Логотип је закључан — промена EPG подударања, извора или аутоматског подударања сачуваће овај логотип."
   },
   "live": {
+    "internetRadio": "Интернет радио",
     "groupPickerDescription": "Изаберите групу да бисте приказали њене канале и тренутне емисије поред осталих виџета.",
     "active": "Активан",
     "clickPlusToSelect": "Кликните + да изаберете канал",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} ТВ емисије"
   },
   "player": {
+    "atTime": "У одређено време",
+    "cancelTimer": "Откажи тајмер",
+    "playLater": "Пусти касније",
+    "stopPlayback": "Заустави репродукцију",
+    "playbackTimer": "Тајмер репродукције",
+    "gridSize": "До {{total}} канала",
+    "savedLayouts": "Сачувани распореди",
+    "layoutName": "Назив распореда",
     "alignment": "Поравнање",
     "aspectRatio": "Однос ширине и висине",
     "audioDelaySync": "Кашњење звука / синхронизација",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "Доступна је нова верзија ynoTV-а!",
     "currentLabel": "Тренутна:",
     "newLabel": "Нова:",
-    "guideAndRadioCpu": "Vodič i radio manje opterećuju procesor.",
-    "missingHlsSegment": "Prenos uživo može da se nastavi ako nedostaje HLS segment.",
-    "unavailableChannels": "Plejer brže prepoznaje nedostupne kanale.",
+    "savedChannelGrids": "Сачувајте и поново отворите распореде са до 16 канала уживо.",
+    "instantRecording": "Кликните на DVR за снимање. Кликните поново за заустављање.",
+    "safePlaylistSync": "Синхронизација великих листа за репродукцију троши мање меморије.",
     "whatsNew": "Шта је ново:",
     "later": "Касније",
     "updateNow": "Ажурирај сада",

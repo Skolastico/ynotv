@@ -1430,6 +1430,7 @@
       "missingUserCode": "Përgjigja e PIN-it Simkl pa user_code"
     },
     "strem": {
+      "catalogScale": "Shkalla e katalogut",
       "title": "Luajtja e Strem",
       "description": "Zgjidh si luhen transmetimet nga shtesat Stremio.",
       "pickerMode": "Modaliteti i përzgjedhjes së transmetimeve",
@@ -1800,6 +1801,7 @@
         "Layout": "Paraqitja"
       },
       "actions": {
+        "toggleDeinterlace": "Heqja e ndërthurjes (MPV)",
         "togglePlay": "Luaj / Pauzë",
         "toggleMute": "Hesht / Zgjidh zërin",
         "cycleSubtitle": "Ndrysho titrat (e vjetëruar)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "E konfigurueshme te Cilësimet → Shkurtoret"
     },
     "exportImport": {
+      "favoriteWarning": "Eksportohen vetëm lidhjet direkte. Ato mund të përmbajnë fjalëkalime. Mos e shpërnda skedarin.",
       "autoBackup": {
         "title": "Kopje rezervë automatike",
         "description": "Ruaj automatikisht një skedar kopje rezervë në intervale të rregullta, duke përdorur të njëjtin format si opsioni Eksport më poshtë.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "Pafundësisht (derisa të nevojitet hapësira)",
       "days_one": "{{count}} ditë",
       "days_other": "{{count}} ditë",
-      "autoConvert": "Konverto regjistrimet automatikisht",
-      "autoConvertSub": "Konverto automatikisht regjistrimet e përfunduara në MP4 ose MKV duke përdorur FFmpeg (kopje humbjeje e transmetimit).",
+      "autoConvert": "Formati i regjistrimeve dhe shkarkimeve",
+      "autoConvertSub": "Për regjistrime, filma dhe episode. Videoja dhe audioja kopjohen pa rikodim.",
       "keepOriginal": "Asnjë (ruaj .ts origjinal)",
       "streamCompatibility": "Përputhshmëria dhe siguria e transmetimeve",
       "streamCompatibilitySub": "Konfiguro rreptësinë e sigurisë së FFmpeg gjatë regjistrimit të segmenteve të transmetimeve.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} min"
     },
     "failover": {
+      "hideQualityTags": "Fshih etiketat e cilësisë në emrat e kanaleve",
+      "preferMeasuredQuality": "Jepi përparësi rezolucionit dhe shpejtësisë më të lartë të matur",
+      "combineFailoverRows": "Një rresht për grup në udhëzues",
       "deleteAll": "Fshi të gjitha",
       "deleteAllTooltip": "Fshi të gjitha grupet e rezervës dhe lidhjet e kanaleve të tyre",
       "deleteAllTitle": "Fshi të gjitha grupet e rezervës",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "Logoja është e kyçur — ndryshimi i përputhjes, burimit ose përputhjes automatike EPG do ta ruajë këtë logo."
   },
   "live": {
+    "internetRadio": "Radio në internet",
     "groupPickerDescription": "Zgjidhni një grup për të shfaqur kanalet dhe programet e tij në transmetim pranë miniaplikacioneve të tjera.",
     "active": "Aktiv",
     "clickPlusToSelect": "Kliko + për të zgjedhur një kanal",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} seriale TV"
   },
   "player": {
+    "atTime": "Në një orë të caktuar",
+    "cancelTimer": "Anulo kohëmatësin",
+    "playLater": "Luaj më vonë",
+    "stopPlayback": "Ndalo luajtjen",
+    "playbackTimer": "Kohëmatësi i luajtjes",
+    "gridSize": "Deri në {{total}} kanale",
+    "savedLayouts": "Paraqitjet e ruajtura",
+    "layoutName": "Emri i paraqitjes",
     "alignment": "Vendosja",
     "aspectRatio": "Raporti i pamjes",
     "audioDelaySync": "Vonesa audio / sinkronizimi",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "Një version i ri i ynoTV është i disponueshëm!",
     "currentLabel": "Aktual:",
     "newLabel": "I ri:",
-    "guideAndRadioCpu": "Guida dhe radioja përdorin më pak burime të procesorit.",
-    "missingHlsSegment": "Transmetimi i drejtpërdrejtë mund të vazhdojë edhe kur mungon një segment HLS.",
-    "unavailableChannels": "Luajtësi i dallon më shpejt kanalet e padisponueshme.",
+    "savedChannelGrids": "Ruani dhe rihapni pamje me deri në 16 kanale drejtpërdrejt.",
+    "instantRecording": "Klikoni DVR për të regjistruar. Klikoni sërish për ta ndalur.",
+    "safePlaylistSync": "Listat e mëdha përdorin më pak memorie gjatë sinkronizimit.",
     "whatsNew": "Çfarë ka të re:",
     "later": "Më vonë",
     "updateNow": "Përditëso tani",

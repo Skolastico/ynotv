@@ -164,7 +164,7 @@ export async function resolvePlayUrl(
                 durationMinutes: catchup.durationMinutes,
                 epgChannelId: catchup.epgChannelId,
             });
-            console.log(`[stream-resolver] M3U Catchup resolved URL via catchup-source: ${resolvedUrl}`);
+
             return { url: resolvedUrl, userAgent, sourceName, sourceType: sourceData.type };
         }
 
@@ -234,7 +234,7 @@ export async function resolvePlayUrl(
                     actualDurationMinutes,
                     new Date(serverTimeMs),
                 );
-                console.log(`[stream-resolver] Catchup URL: ${resolvedUrl}`);
+
                 console.log(`[stream-resolver] Catchup details:`, {
                     sourceType: sourceData.type,
                     xcUrl,
@@ -258,7 +258,7 @@ export async function resolvePlayUrl(
                     durationMinutes: catchup.durationMinutes,
                     epgChannelId: catchup.epgChannelId,
                 });
-                console.log(`[stream-resolver] M3U Catchup resolved URL via catchupType fallback: ${resolvedUrl}`);
+
                 return { url: resolvedUrl, userAgent, sourceName, sourceType: sourceData.type };
             }
         }

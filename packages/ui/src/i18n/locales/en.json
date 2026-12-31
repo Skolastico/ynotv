@@ -1430,6 +1430,7 @@
       "missingUserCode": "Simkl PIN response missing user_code"
     },
     "strem": {
+      "catalogScale": "Catalog scale",
       "title": "Strem Playback",
       "description": "Choose how streams from Stremio addons are played.",
       "pickerMode": "Stream Picker Mode",
@@ -1800,6 +1801,7 @@
         "Layout": "Layout"
       },
       "actions": {
+        "toggleDeinterlace": "Deinterlacing (MPV)",
         "togglePlay": "Play / Pause",
         "toggleMute": "Mute / Unmute",
         "cycleSubtitle": "Cycle Subtitles (Legacy)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "Configurable in Settings → Shortcuts"
     },
     "exportImport": {
+      "favoriteWarning": "Only direct links are exported. They may contain passwords. Keep the file private.",
       "autoBackup": {
         "title": "Automated Backup",
         "description": "Automatically save a backup file at a regular interval, using the same format as the Export option below.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "Indefinitely (Until space is needed)",
       "days_one": "{{count}} Day",
       "days_other": "{{count}} Days",
-      "autoConvert": "Auto-Convert Recordings",
-      "autoConvertSub": "Automatically convert completed recordings to MP4 or MKV format using FFmpeg (lossless stream copy).",
+      "autoConvert": "Recording and download format",
+      "autoConvertSub": "Applies to recordings, movies and episodes. Video and audio are copied without re-encoding.",
       "keepOriginal": "None (Keep original .ts)",
       "streamCompatibility": "Stream Compatibility & Security",
       "streamCompatibilitySub": "Configure FFmpeg security strictness when recording stream segments.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} mins"
     },
     "failover": {
+      "hideQualityTags": "Hide quality tags in channel names",
+      "preferMeasuredQuality": "Prefer the highest measured resolution and bitrate",
+      "combineFailoverRows": "One guide row per group",
       "deleteAll": "Delete All",
       "deleteAllTooltip": "Delete every failover group and its channel mappings",
       "deleteAllTitle": "Delete All Failover Groups",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "Logo is locked — changing EPG match, source, or automatch will preserve this logo."
   },
   "live": {
+    "internetRadio": "Internet radio",
     "groupPickerDescription": "Choose a group to show its channels and current programs alongside your other widgets.",
     "active": "Active",
     "clickPlusToSelect": "Click + to select a channel",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} TV Shows"
   },
   "player": {
+    "atTime": "At a specific time",
+    "cancelTimer": "Cancel timer",
+    "playLater": "Play later",
+    "stopPlayback": "Stop playback",
+    "playbackTimer": "Playback timer",
+    "gridSize": "Up to {{total}} channels",
+    "savedLayouts": "Saved layouts",
+    "layoutName": "Layout name",
     "alignment": "Alignment",
     "aspectRatio": "Aspect ratio",
     "audioDelaySync": "Audio delay / sync",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "A new version of ynoTV is available!",
     "currentLabel": "Current:",
     "newLabel": "New:",
-    "guideAndRadioCpu": "The guide and radio use less CPU.",
-    "missingHlsSegment": "Live TV can keep playing if an HLS segment is missing.",
-    "unavailableChannels": "The player detects unavailable channels sooner.",
+    "savedChannelGrids": "Save and reopen grids of up to 16 live channels.",
+    "instantRecording": "Click DVR to start recording. Click again to stop.",
+    "safePlaylistSync": "Large playlists use less memory during sync.",
     "whatsNew": "What's New:",
     "later": "Later",
     "updateNow": "Update Now",

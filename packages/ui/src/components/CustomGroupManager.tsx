@@ -1,10 +1,11 @@
+import { ChannelNameFilter } from './ChannelNameFilter';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
 import { createPortal } from 'react-dom';
 import { DialogSurface } from './common/DialogSurface';
 import { db, type StoredChannel, type StoredCategory } from '../db';
-import { buildSearchQueryClauses } from '../utils/searchNormalization';
+import { readGroupChannels } from '../services/groupChannels';
 import { addChannelsToGroup, removeChannelsFromGroup, reorderGroupChannels, renameCustomGroup } from '../services/custom-groups';
 import { useSettingsStore, DEFAULT_MAX_SEARCH_RESULTS } from '../stores/settingsStore';
 import './CustomGroupManager.css';
@@ -89,7 +90,7 @@ function SortableGroupChannelItem(props: {
             }
             <div className="cgm-ch-info" ref={setActivatorNodeRef} {...attributes}
                 onKeyDown={event => listeners?.onKeyDown?.(event)}>
-                <span className="cgm-ch-name">{ch.name}</span>
+                <span className="cgm-ch-name">{ch.alias || ch.name}</span>
                 {displaySource && (
                     <span className="cgm-ch-source">{getChannelSourceCategory(ch)}</span>
                 )}
@@ -168,50 +169,10 @@ function SearchResults({ query, groupChannelIds, onAdd, onRemove, enabledSourceI
             try {
                 // maxSearchResults is a settings-store field — read it synchronously
                 // instead of paying an IPC getSettings round-trip.
-                const maxSearchResults = useSettingsStore.getState().maxSearchResults ?? DEFAULT_MAX_SEARCH_RESULTS;
-
-                console.log('[CustomGroupManager] Searching for:', query);
-
-                // Get enabled category IDs for category filtering
-                let enabledCategoryIds: Set<string> | null = null;
-                if (enabledSourceIds && enabledSourceIds.size > 0) {
-                    const allCategories = await db.categories.toArray();
-                    enabledCategoryIds = new Set(
-                        allCategories
-                            .filter(c => enabledSourceIds.has(String(c.source_id)) && c.enabled !== false)
-                            .map(c => c.category_id)
-                    );
-                }
-
-                // Use case-insensitive search by lowercasing both sides
-                const { sql: wordClauses, params: wordParams } = buildSearchQueryClauses('name', query);
-                let all: StoredChannel[];
-                if (enabledSourceIds && enabledSourceIds.size > 0) {
-                    const sourceList = Array.from(enabledSourceIds);
-                    const placeholders = sourceList.map(() => '?').join(',');
-                    all = await db.channels.whereRaw(
-                        `(${wordClauses}) AND source_id IN (${placeholders})`,
-                        [...wordParams, ...sourceList]
-                    ).limit(maxSearchResults).toArray();
-                } else {
-                    all = await db.channels.whereRaw(wordClauses, wordParams).limit(maxSearchResults).toArray();
-                }
-                console.log('[CustomGroupManager] Raw results:', all.length, 'for query:', query);
-
-
-                const filtered = all.filter(c => {
-                    if (c.enabled === false) return false;
-                    // Source filtering is now done in SQL query
-                    // Filter out channels that don't belong to any enabled category
-                    if (enabledCategoryIds && enabledCategoryIds.size > 0) {
-                        const catIds = parseCategoryIds(c.category_ids);
-                        // Convert to strings for comparison since category_ids may be numbers in JSON
-                        const hasEnabledCategory = catIds.some(id => enabledCategoryIds!.has(String(id)));
-                        if (!hasEnabledCategory) return false;
-                    }
-                    return true;
-                }).slice(0, maxSearchResults);
-                console.log('[CustomGroupManager] Filtered results:', filtered.length, 'for query:', query);
+                const filtered = await readGroupChannels({
+                    sources: Array.from(enabledSourceIds ?? []),
+                    query, limit: useSettingsStore.getState().maxSearchResults ?? DEFAULT_MAX_SEARCH_RESULTS,
+                });
                 if (isMounted) setResults(filtered);
             } catch (err) {
                 console.error('[CustomGroupManager] Search error:', err);
@@ -219,8 +180,8 @@ function SearchResults({ query, groupChannelIds, onAdd, onRemove, enabledSourceI
             }
         }
 
-        search();
-        return () => { isMounted = false; };
+        const timer = setTimeout(search, 150);
+        return () => { isMounted = false; clearTimeout(timer); };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [query, enabledSourceIdsKey]);
 
@@ -254,7 +215,7 @@ function SearchResults({ query, groupChannelIds, onAdd, onRemove, enabledSourceI
                                     onClick={() => inGroup ? onRemove(ch.stream_id) : onAdd(ch)}>
                                     <span className="cgm-check">{inGroup ? '✓' : '+'}</span>
                                     {ch.stream_icon && <img src={ch.stream_icon} className="channel-node-logo" alt="" />}
-                                    <span className="channel-node-label">{ch.name}</span>
+                                    <span className="channel-node-label">{ch.alias || ch.name}</span>
                                 </button>
                             );
                         })}
@@ -290,10 +251,8 @@ function TreeView({ sourcesAndCategories, searchQuery, expandedNodes, toggleNode
         loadedCats.current.add(categoryId);
         setLoadingNode(categoryId);
         try {
-            const allChs = await db.channels.whereRaw('source_id = ?', [sourceId]).toArray();
-            const matching = allChs.filter(c => {
-                if (c.enabled === false) return false;
-                return parseCategoryIds(c.category_ids).includes(String(categoryId));
+            const matching = await readGroupChannels({
+                sources: Array.from(enabledSourceIds ?? [sourceId]), categories: [categoryId],
             });
             setLoadedChannels(prev => {
                 const existing = new Set(prev.map(p => p.stream_id));
@@ -306,7 +265,7 @@ function TreeView({ sourcesAndCategories, searchQuery, expandedNodes, toggleNode
         } finally {
             setLoadingNode(null);
         }
-    }, []);
+    }, [enabledSourceIds]);
 
     if (!sourcesAndCategories) return <div className="cgm-empty">{t('loadingSources')}</div>;
 
@@ -342,7 +301,7 @@ function TreeView({ sourcesAndCategories, searchQuery, expandedNodes, toggleNode
                                                     if (!isCatExpanded) loadCategoryChannels(cat.category_id, source.id);
                                                 }}>
                                                 <span className="node-icon">{isCatExpanded ? '▼' : '▶'}</span>
-                                                <span>{cat.category_name}</span>
+                                                <span>{cat.alias || cat.category_name}</span>
                                                 {catChannels.length > 0 && <span className="cgm-count">{catChannels.length}</span>}
                                             </button>
                                             {isCatExpanded && (
@@ -356,7 +315,7 @@ function TreeView({ sourcesAndCategories, searchQuery, expandedNodes, toggleNode
                                                                 onClick={() => inGroup ? onRemove(ch.stream_id) : onAdd(ch)}>
                                                                 <span className="cgm-check">{inGroup ? '✓' : '+'}</span>
                                                                 {ch.stream_icon && <img src={ch.stream_icon} className="channel-node-logo" alt="" />}
-                                                                <span className="channel-node-label">{ch.name}</span>
+                                                                <span className="channel-node-label">{ch.alias || ch.name}</span>
                                                             </button>
                                                         );
                                                     })}
@@ -474,7 +433,7 @@ export function CustomGroupManager({ groupId, groupName, onClose }: CustomGroupM
 
     const categoryNameMap = React.useMemo(() => {
         if (!sourcesAndCategories) return new Map<string, string>();
-        return new Map(sourcesAndCategories.categories.map(c => [String(c.category_id), c.category_name]));
+        return new Map(sourcesAndCategories.categories.map(c => [String(c.category_id), c.alias || c.category_name]));
     }, [sourcesAndCategories]);
 
     const getChannelSourceCategory = (ch: GroupChannel): string => {
@@ -497,7 +456,7 @@ export function CustomGroupManager({ groupId, groupName, onClose }: CustomGroupM
                     return true;
                 });
                 const streamIds = uniqueMappings.map(m => m.stream_id);
-                const chs = streamIds.length > 0 ? await db.channels.where('stream_id').anyOf(streamIds).toArray() : [];
+                const chs = streamIds.length > 0 ? await readGroupChannels({ members: streamIds, includeHidden: true }) : [];
                 const channelMap = new Map(chs.map(c => [c.stream_id, c]));
                 const ordered: GroupChannel[] = uniqueMappings
                     .map((m, i) => ({ ...channelMap.get(m.stream_id)!, displayOrder: m.display_order ?? i }))
@@ -711,6 +670,7 @@ export function CustomGroupManager({ groupId, groupName, onClose }: CustomGroupM
                                 <span className="cgm-badge">{groupChannels.length}</span>
                             </div>
                         </div>
+                        <ChannelNameFilter view={groupId} />
                         {groupChannels.length === 0 && !loading
                             ? <div className="cgm-empty" style={{ padding: '20px 16px' }}>{t('clickToAdd')}</div>
                             : (

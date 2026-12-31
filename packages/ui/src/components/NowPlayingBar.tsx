@@ -5,7 +5,7 @@ import { useTimeshift, type TimeshiftClock } from '../hooks/useTimeshift';
 import { DialogSurface } from './common/DialogSurface';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
-import { invoke } from '@tauri-apps/api/core';
+import { useToastStore } from '../stores/toastStore';
 import type { StoredChannel } from '../db';
 import type { VodPlayInfo } from '../types/media';
 import { useCurrentProgram, parseCategoryIds } from '../hooks/useChannels';
@@ -13,10 +13,11 @@ import { normalizeBoolean } from '../utils/db-helpers';
 import { FavoriteButton } from './FavoriteButton';
 import { useSettingsStore } from '../stores/settingsStore';
 import { MetadataBadge } from './MetadataBadge';
-import { scheduleRecording, getDvrSettings, updatePlayingStream, detectScheduleConflicts, db, type DvrSchedule } from '../db';
-import { StalkerClient } from '@ynotv/local-adapter';
+import { scheduleRecording, cancelRecording, updatePlayingStream, detectScheduleConflicts } from '../db';
+import type { RecordingInfo } from '../hooks/useActiveRecordings';
+import { quickSchedule } from '../utils/quickSchedule';
 import { useModal } from './Modal';
-import { translateNativeError } from '../i18n';
+import i18n from '../i18n';
 import { type AspectRatioMode, getAspectRatioLabel, Bridge } from '../services/tauri-bridge';
 import { SourcePickerModal } from './SourcePickerModal';
 import type { StremioStream, StremioStreamBadge } from '../types/stremio';
@@ -80,6 +81,8 @@ interface NowPlayingBarProps {
   aspectRatio?: AspectRatioMode;
   onSetAspectRatio?: (mode: AspectRatioMode) => void;
   overlay?: React.ReactNode;
+  activeRecordings?: RecordingInfo[];
+  refreshRecordings?: () => Promise<void>;
   onNavigateDvr?: () => void;
   onReplayStream?: () => void;
   onSwitchStream?: (stream: StremioStream) => void;
@@ -189,6 +192,8 @@ export function NowPlayingBar({
   aspectRatio = 'fit',
   onSetAspectRatio,
   overlay,
+  activeRecordings,
+  refreshRecordings,
   onNavigateDvr,
   onReplayStream,
   onSwitchStream,
@@ -231,10 +236,9 @@ export function NowPlayingBar({
   const [recordDuration, setRecordDuration] = useState(5);
   const [recordUntilStop, setRecordUntilStop] = useState(false);
   const [recordTitle, setRecordTitle] = useState('');
-  const [isStopAndRecord, setIsStopAndRecord] = useState(false);
   const canControl = mpvReady && channel !== null;
   const currentProgram = useCurrentProgram(channel?.stream_id ?? null);
-  const { showSuccess, showError, showConfirmThree, showPrompt, ModalComponent } = useModal();
+  const { showError, showConfirmThree, ModalComponent } = useModal();
 
   // Active playlist context: only reported when the currently playing video is
   // actually the playlist's current item (a stale session can't show here).
@@ -436,114 +440,95 @@ export function NowPlayingBar({
   // Note: DVR URL resolution is handled by App.tsx to ensure it's always active
   // This avoids duplicate listeners and ensures resolution works on all pages
 
-  // Quick record - check conflicts first, then show modal
-  const handleQuickRecord = useCallback(async () => {
-    if (!channel) return;
+  useEffect(() => { setShowRecordModal(false); }, [channel?.stream_id]);
 
-    const defaultTitle = currentProgram?.title || t('quickRecordTitle', { name: channel.name });
-    setRecordTitle(defaultTitle);
-    setIsStopAndRecord(false);
+  // Primary click records immediately until stopped. Keep the title and
+  // duration form on the context menu. Only a genuine conflict needs a choice.
+  const instantRecording = activeRecordings?.find(r =>
+    r.channelId === channel?.stream_id && r.isRecording && r.endTime === 0
+  );
+  const recordBusy = useRef(false);
+  const recordLabel = instantRecording ? i18n.t('dvr:stopRecording') : t('recordUntilStop');
+  const openRecordOptions = (event: React.MouseEvent) => {
+    event.preventDefault();
+    if (!channel || recordBusy.current || instantRecording) return;
+    setRecordTitle(currentProgram?.title || t('quickRecordTitle', { name: channel.name }));
+    setRecordDuration(5);
     setRecordUntilStop(false);
+    setShowRecordModal(true);
+  };
 
-    const now = Math.floor(Date.now() / 1000);
-    const tempSchedule: Omit<DvrSchedule, 'id' | 'created_at' | 'status'> = {
-      source_id: channel.source_id,
-      channel_id: channel.stream_id,
-      channel_name: channel.name,
-      program_title: defaultTitle,
-      scheduled_start: now,
-      scheduled_end: now + (5 * 60),
-      start_padding_sec: 0,
-      end_padding_sec: 0,
-      stream_url: undefined,
+  const startRecording = async (manual: boolean, title: string) => {
+    if (!channel || recordBusy.current) return;
+    recordBusy.current = true;
+    setRecording(true);
+    setShowRecordModal(false);
+    const duration = manual ? 0 : recordDuration * 60;
+    const schedule = quickSchedule(channel, title, duration, Math.floor(Date.now() / 1000));
+    const submit = async (stopPlayback: boolean) => {
+      recordBusy.current = true;
+      setRecording(true);
+      try {
+        if (stopPlayback) onStop();
+        // Rebase the recording if the user spent time resolving a conflict.
+        await scheduleRecording(quickSchedule(channel, title, duration, Math.floor(Date.now() / 1000)));
+        await refreshRecordings?.();
+        if (stopPlayback) onNavigateDvr?.();
+        useToastStore.getState().addToast(manual ? t('recordUntilStopScheduled')
+          : t('recordingScheduledMsg', { minutes: recordDuration }), 'success');
+      } catch (error) {
+        showError(t('recordingFailed'), error instanceof Error ? error.message : t('failedToStartRecording'));
+      } finally {
+        recordBusy.current = false;
+        setRecording(false);
+      }
     };
-
-    const conflictResult = await detectScheduleConflicts(tempSchedule);
-    if (conflictResult.hasConflict) {
-      const conflictMsg = conflictResult.message
-        ? conflictResult.message.replace(/^Conflict:\s*/i, '')
-        : t('schedulingConflictMsg');
-
+    try {
+      const conflict = await detectScheduleConflicts(schedule);
+      if (!conflict.hasConflict) {
+        await submit(false);
+        return;
+      }
+      recordBusy.current = false;
+      setRecording(false);
       showConfirmThree(
         t('schedulingConflict'),
-        conflictMsg,
-        () => {
-          setIsStopAndRecord(true);
-          setShowRecordModal(true);
-          setRecordDuration(5);
-        },
-        () => {
-          setIsStopAndRecord(false);
-          setShowRecordModal(true);
-          setRecordDuration(5);
-        },
-        undefined,
-        t('stopAndRecord'),
-        t('ignore'),
-        t('cancel')
+        conflict.message?.replace(/^Conflict:\s*/i, '') || t('schedulingConflictMsg'),
+        () => { void submit(true); },
+        () => { void submit(false); },
+        undefined, t('stopAndRecord'), t('ignore'), t('cancel')
       );
+    } catch (error) {
+      recordBusy.current = false;
+      setRecording(false);
+      showError(t('recordingFailed'), error instanceof Error ? error.message : t('failedToStartRecording'));
+    }
+  };
+
+  const handleQuickRecord = async () => {
+    if (!channel || recordBusy.current) return;
+    if (!instantRecording) {
+      await startRecording(true, currentProgram?.title || t('quickRecordTitle', { name: channel.name }));
       return;
     }
-
-    setShowRecordModal(true);
-    setRecordDuration(5);
-  }, [channel, currentProgram, showConfirmThree]);
-
-  // Start recording with selected duration (no-conflict or Ignore flow)
-  const handleStartRecording = useCallback(async () => {
-    if (!channel) return;
-
-    setShowRecordModal(false);
+    recordBusy.current = true;
     setRecording(true);
     try {
-      if (isStopAndRecord) {
-        onStop();
-      }
-      const now = Math.floor(Date.now() / 1000);
-      const isStalker = channel.direct_url?.startsWith('stalker_');
-      const defaultTitle = currentProgram?.title || t('quickRecordTitle', { name: channel.name });
-      const finalTitle = recordTitle.trim() || defaultTitle;
-
-      // "Record until Stop": scheduled_end = 0 tells the DVR backend there
-      // is no fixed end time — it records until the user stops it manually.
-      const scheduledEnd = recordUntilStop ? 0 : now + (recordDuration * 60);
-
-      const schedule: Omit<DvrSchedule, 'id' | 'created_at' | 'status'> = {
-        source_id: channel.source_id,
-        channel_id: channel.stream_id,
-        channel_name: channel.name,
-        program_title: finalTitle,
-        scheduled_start: now,
-        scheduled_end: scheduledEnd,
-        start_padding_sec: 0,
-        end_padding_sec: 0, // Quick recording has 0 padding
-        series_match_title: undefined,
-        recurrence: undefined,
-        stream_url: isStalker ? undefined : channel.direct_url,
-      };
-
-      await scheduleRecording(schedule);
-      if (isStopAndRecord) {
-        onNavigateDvr?.();
-        await new Promise(r => setTimeout(r, 100));
-      }
-      showSuccess(
-        t('recordingScheduled'),
-        recordUntilStop
-          ? t('recordUntilStopScheduled')
-          : t('recordingScheduledMsg', { minutes: recordDuration })
-      );
-    } catch (error: any) {
-      console.error('Failed to start quick record:', error);
-      showError(
-        t('recordingFailed'),
-        error?.message || t('failedToStartRecording')
-      );
+      await cancelRecording(instantRecording.scheduleId);
+      await refreshRecordings?.();
+      useToastStore.getState().addToast(i18n.t('dvr:reasonStoppedByUser'), 'success');
+    } catch {
+      useToastStore.getState().addToast(i18n.t('dvr:failedToCancelRecording'), 'error');
     } finally {
+      recordBusy.current = false;
       setRecording(false);
-      setIsStopAndRecord(false);
     }
-  }, [channel, currentProgram, isStopAndRecord, onStop, recordDuration, recordTitle, showSuccess, showError, onNavigateDvr]);
+  };
+  const handleStartRecording = () => {
+    if (!channel) return;
+    void startRecording(recordUntilStop, recordTitle.trim() || currentProgram?.title
+      || t('quickRecordTitle', { name: channel.name }));
+  };
 
   // Progress tracking for live TV - updates every second
   const [progress, setProgress] = useState(0);
@@ -746,10 +731,14 @@ export function NowPlayingBar({
                   <button
                     className="npb-clean-dvr-btn"
                     onClick={handleQuickRecord}
-                    disabled={!canControl || recording}
-                    title={t('quickRecordDvr')}
+                    onContextMenu={openRecordOptions}
+                    aria-pressed={!!instantRecording}
+                    aria-label={recordLabel}
+                    disabled={(!canControl && !instantRecording) || recording}
+                    title={recordLabel}
+                    style={{ color: instantRecording ? '#ff5757' : undefined }}
                   >
-                    <span className="npb-clean-dvr-dash">-</span> DVR
+                    <span className="npb-clean-dvr-dash">{instantRecording ? '■' : '●'}</span> DVR
                   </button>
                 )}
                 {!isVod && !isCatchup && (
@@ -1475,11 +1464,14 @@ export function NowPlayingBar({
                   <button
                     className="npb-btn npb-record-btn"
                     onClick={handleQuickRecord}
-                    disabled={!canControl || recording}
-                    title={t('quickRecord')}
-                    style={{ color: recording ? '#ff4444' : undefined }}
+                    onContextMenu={openRecordOptions}
+                    aria-pressed={!!instantRecording}
+                    aria-label={recordLabel}
+                    disabled={(!canControl && !instantRecording) || recording}
+                    title={recordLabel}
+                    style={{ color: instantRecording ? '#ff4444' : undefined }}
                   >
-                    <RecordIcon recording={recording} />
+                    <RecordIcon recording={!!instantRecording} />
                   </button>
                 )}
               </div>
@@ -1968,12 +1960,7 @@ function RecordIcon({ recording }: { recording: boolean }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
       {recording ? (
-        <>
-          <circle cx="12" cy="12" r="10" fill="currentColor" />
-          <circle cx="12" cy="12" r="6" fill="#fff" opacity="0.3">
-            <animate attributeName="r" values="6;8;6" dur="1s" repeatCount="indefinite" />
-          </circle>
-        </>
+        <rect x="5" y="5" width="14" height="14" rx="2" />
       ) : (
         <circle cx="12" cy="12" r="8" />
       )}

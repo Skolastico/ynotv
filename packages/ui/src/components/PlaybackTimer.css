@@ -1,0 +1,64 @@
+.playback-timer-button.is-set { color: var(--accent-primary, #78d9ff); }
+.playback-timer-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 58%);
+  z-index: 11000;
+  -webkit-app-region: no-drag;
+}
+.playback-timer-dialog {
+  box-sizing: border-box;
+  width: min(390px, 94%);
+  max-height: 94%;
+  overflow: auto;
+  color-scheme: dark;
+  color: #f5f6fa;
+  background: #16191f;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 12px;
+  padding: clamp(14px, 3vw, 22px);
+  font-size: 14px;
+}
+.playback-timer-dialog h2, .playback-timer-dialog label, .playback-timer-dialog footer,
+.playback-timer-dialog fieldset div, .playback-timer-current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.playback-timer-dialog h2 { margin: 0; font-size: 18px; }
+.playback-timer-dialog p { margin: 16px 0; overflow-wrap: anywhere; font-weight: 600; }
+.playback-timer-current {
+  margin-top: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgb(255 255 255 / 16%);
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.playback-timer-dialog fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 126px;
+  gap: 12px;
+  align-items: center;
+}
+.playback-timer-dialog input:not([type=radio]), .playback-timer-dialog button {
+  background: rgb(255 255 255 / 8%);
+  color: inherit;
+  font: inherit;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 7px;
+  min-height: 34px;
+  min-width: 0;
+  padding: 5px 9px;
+}
+.playback-timer-dialog input[type=number] { width: 84px; }
+.playback-timer-dialog button, .playback-timer-dialog label { cursor: pointer; }
+.playback-timer-dialog button:hover { background: rgb(255 255 255 / 16%); }
+.playback-timer-dialog output { display: block; margin: 14px 0 18px; color: #c1c9d6; }
+.playback-timer-dialog footer { justify-content: flex-end; }
+.playback-timer-dialog button[type=submit] { background: var(--accent-primary, #78d9ff); color: #09141b; font-weight: 600; }
+.playback-timer-dialog button:disabled { opacity: 0.5; cursor: default; }

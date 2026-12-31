@@ -1430,6 +1430,7 @@
       "missingUserCode": "Simkl PIN yanıtında user_code eksik"
     },
     "strem": {
+      "catalogScale": "Katalog ölçeği",
       "title": "Strem Oynatma",
       "description": "Stremio eklentilerinden gelen yayınların nasıl oynatılacağını seçin.",
       "pickerMode": "Yayın Seçici Modu",
@@ -1800,6 +1801,7 @@
         "Layout": "Düzen"
       },
       "actions": {
+        "toggleDeinterlace": "Geçiş taramasını kaldır (MPV)",
         "togglePlay": "Oynat / Duraklat",
         "toggleMute": "Sessize Al / Sesi Aç",
         "cycleSubtitle": "Altyazı Değiştir (Eski)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "Ayarlar → Kısayollar bölümünden yapılandırılabilir"
     },
     "exportImport": {
+      "favoriteWarning": "Yalnızca doğrudan bağlantılar dışa aktarılır. Parola içerebilirler. Dosyayı paylaşmayın.",
       "autoBackup": {
         "title": "Otomatik Yedekleme",
         "description": "Düzenli aralıklarla, aşağıdaki Dışa Aktar seçeneğiyle aynı biçimde otomatik olarak bir yedek dosyası kaydeder.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "Süresiz (Alan gereksinene kadar)",
       "days_one": "{{count}} Gün",
       "days_other": "{{count}} Gün",
-      "autoConvert": "Kayıtları Otomatik Dönüştür",
-      "autoConvertSub": "Tamamlanan kayıtları FFmpeg kullanarak otomatik olarak MP4 veya MKV formatına dönüştürün (kayıpsız akış kopyalama).",
+      "autoConvert": "Kayıt ve indirme biçimi",
+      "autoConvertSub": "Kayıtlar, filmler ve bölümler için geçerlidir. Görüntü ve ses yeniden kodlanmadan kopyalanır.",
       "keepOriginal": "Yok (Orijinal .ts'yi koru)",
       "streamCompatibility": "Akış Uyumluluğu ve Güvenlik",
       "streamCompatibilitySub": "Akış segmentlerini kaydederken FFmpeg güvenlik katılığını yapılandırın.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} dk"
     },
     "failover": {
+      "hideQualityTags": "Kanal adlarındaki kalite etiketlerini gizle",
+      "preferMeasuredQuality": "Ölçülen en yüksek çözünürlük ve bit hızını seç",
+      "combineFailoverRows": "Rehberde grup başına bir satır",
       "deleteAll": "Tümünü Sil",
       "deleteAllTooltip": "Tüm yük devretme gruplarını ve kanal eşleştirmelerini sil",
       "deleteAllTitle": "Tüm Yük Devretme Gruplarını Sil",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "Logo kilitli — EPG eşleşmesi, kaynak veya otomatik eşleşme değiştirildiğinde bu logo korunur."
   },
   "live": {
+    "internetRadio": "İnternet radyosu",
     "groupPickerDescription": "Kanallarını ve şu anda yayınlanan programlarını diğer bileşenlerin yanında göstermek için bir grup seçin.",
     "active": "Etkin",
     "clickPlusToSelect": "Kanal seçmek için + tıklayın",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} Dizi"
   },
   "player": {
+    "atTime": "Belirli bir saatte",
+    "cancelTimer": "Zamanlayıcıyı iptal et",
+    "playLater": "Daha sonra oynat",
+    "stopPlayback": "Oynatmayı durdur",
+    "playbackTimer": "Oynatma zamanlayıcısı",
+    "gridSize": "En fazla {{total}} kanal",
+    "savedLayouts": "Kayıtlı düzenler",
+    "layoutName": "Düzen adı",
     "alignment": "Hizalama",
     "aspectRatio": "En boy oranı",
     "audioDelaySync": "Ses gecikmesi / senkronizasyon",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "ynoTV'nin yeni bir sürümü mevcut!",
     "currentLabel": "Geçerli:",
     "newLabel": "Yeni:",
-    "guideAndRadioCpu": "Rehber ve radyo daha az işlemci gücü kullanıyor.",
-    "missingHlsSegment": "Bir HLS parçası eksik olsa da canlı yayın devam edebilir.",
-    "unavailableChannels": "Oynatıcı, kullanılamayan kanalları daha hızlı algılıyor.",
+    "savedChannelGrids": "16 canlı kanala kadar içeren düzenleri kaydedip yeniden açın.",
+    "instantRecording": "Kaydı başlatmak için DVR'a, durdurmak için tekrar tıklayın.",
+    "safePlaylistSync": "Büyük oynatma listeleri eşitlenirken daha az bellek kullanılır.",
     "whatsNew": "Yenilikler:",
     "later": "Sonra",
     "updateNow": "Şimdi Güncelle",

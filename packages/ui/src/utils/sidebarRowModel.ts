@@ -107,6 +107,7 @@ export interface SidebarRowsInput {
   favoritesMode: string;
   perSourceFavoriteCounts?: Map<string, number> | null;
   includeAllChannelsToPlaylist: boolean;
+  showIndividualChannels?: boolean;
   searchQuery: string;
 }
 
@@ -256,7 +257,7 @@ export function buildSidebarRows(input: SidebarRowsInput): SidebarRow[] {
 
       appendEntries(rows, item.id, entries, input, searching);
 
-      if (item.individualCount > 0) {
+      if (input.showIndividualChannels !== false && item.individualCount > 0) {
         rows.push({ type: 'special', key: `__plindiv_${item.id}`, ownerId: item.id, kind: 'individual', count: item.individualCount });
       }
     } else if (item.type === 'playlist' && item.playlist) {
@@ -292,7 +293,7 @@ export function buildSidebarRows(input: SidebarRowsInput): SidebarRow[] {
 
       appendEntries(rows, playlistId, linkEntries, input, searching);
 
-      if (item.individualCount > 0) {
+      if (input.showIndividualChannels !== false && item.individualCount > 0) {
         rows.push({ type: 'special', key: `__plindiv_${playlistId}`, ownerId: playlistId, kind: 'individual', count: item.individualCount });
       }
       if (playlistLinks.length === 0 && item.individualCount === 0) {

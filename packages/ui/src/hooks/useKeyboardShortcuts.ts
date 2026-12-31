@@ -42,6 +42,7 @@ export interface UseKeyboardShortcutsOptions {
     // --- Action callbacks ---
     showShortcutsOverlay: boolean;
     setShowShortcutsOverlay: React.Dispatch<React.SetStateAction<boolean>>;
+    handleToggleDeinterlace?: () => void;
     handleToggleConnectionInfo?: () => void;
     handleTogglePlay: () => void;
     handleToggleMute: () => void;
@@ -110,7 +111,7 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): void
 
         // Dispatch the configured action for the given event key/code. Mouse
         // side buttons arrive as 'MouseBack'/'MouseForward' via MOUSE_BUTTON_SHORTCUTS.
-        const dispatchAction = async (e: { preventDefault: () => void }, key: string, code: string) => {
+        const dispatchAction = async (e: { preventDefault: () => void; repeat?: boolean }, key: string, code: string) => {
             // Access all values through the latest ref
             const {
                 activeView,
@@ -127,6 +128,7 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): void
                 lastPlayedChannel,
                 showShortcutsOverlay,
                 setShowShortcutsOverlay,
+                handleToggleDeinterlace,
                 handleToggleConnectionInfo,
                 handleTogglePlay,
                 handleToggleMute,
@@ -159,6 +161,9 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): void
             } else if (matches('toggleStats', key, code)) {
                 e.preventDefault();
                 handleToggleStats();
+            } else if (matches('toggleDeinterlace', key, code)) {
+                e.preventDefault();
+                if (!e.repeat) handleToggleDeinterlace?.();
             } else if (matches('toggleConnectionInfo', key, code)) {
                 e.preventDefault();
                 handleToggleConnectionInfo?.();
@@ -393,6 +398,7 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): void
             if (
                 e.defaultPrevented ||
                 e.isComposing ||
+                e.ctrlKey || e.metaKey || e.altKey ||
                 dismissHelp(e, e.key, e.code) ||
                 (e.target instanceof Element && (
                     e.target.closest('input, textarea, select, [contenteditable="true"], [aria-modal="true"], [role="menu"]') ||

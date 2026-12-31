@@ -1,161 +1,83 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import type { WatchlistItem } from '../db';
-import { clearExpiredWatchlist, db, getWatchlist } from '../db';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { clearExpiredWatchlist, db, getWatchlist, markAutoswitchTriggered, markReminderShown } from '../db';
+import type { StoredChannel, WatchlistItem } from '../db';
 import type { WatchlistNotificationItem } from '../components/WatchlistNotification';
-import type { StoredChannel } from '../db';
 import { useEnabledSources } from './useChannels';
+import { useLiveQuery } from './useSqliteLiveQuery';
+import { nextWatchlistActions } from '../utils/watchlistSchedule';
 
-export interface WatchlistState {
-  // Watchlist state
-  watchlistItems: WatchlistItem[];
-  watchlistRefreshTrigger: number;
-  watchlistNotifications: WatchlistNotificationItem[];
+const EMPTY: WatchlistItem[] = [];
 
-  // Actions
-  setWatchlistItems: (items: WatchlistItem[]) => void;
-  setWatchlistRefreshTrigger: (trigger: number | ((prev: number) => number)) => void;
-  setWatchlistNotifications: (notifications: WatchlistNotificationItem[] | ((prev: WatchlistNotificationItem[]) => WatchlistNotificationItem[])) => void;
-  refreshWatchlist: () => void;
-  handleWatchlistSwitch: (notification: WatchlistNotificationItem, handlePlayChannel: (channel: StoredChannel) => void) => Promise<void>;
-  handleWatchlistDismiss: (id: number) => void;
-}
+export function useWatchlist() {
+  const sources = useEnabledSources();
+  const [revision, setRevision] = useState(0);
+  const items = useLiveQuery(getWatchlist, [revision], EMPTY, 0, 'watchlist') ?? EMPTY;
+  const [watchlistNotifications, setNotices] = useState<WatchlistNotificationItem[]>([]);
+  const shown = useRef(new Set<number>());
+  const refreshWatchlist = useCallback(() => setRevision(v => v + 1), []);
+  const watchlistItems = useMemo(() =>
+    sources ? items.filter(item => sources.has(item.source_id)) : EMPTY, [items, sources]);
 
-interface UseWatchlistOptions {
-  onAutoswitch?: (channel: StoredChannel, item: WatchlistItem) => void;
-}
-
-export function useWatchlist(options: UseWatchlistOptions = {}): WatchlistState {
-  const { onAutoswitch } = options;
-  const enabledSourceIds = useEnabledSources();
-  const [watchlistItems, setWatchlistItems] = useState<WatchlistItem[]>([]);
-  const [watchlistRefreshTrigger, setWatchlistRefreshTrigger] = useState(0);
-  const [watchlistNotifications, setWatchlistNotifications] = useState<WatchlistNotificationItem[]>([]);
-
-  // Fetch watchlist when refresh is triggered
   useEffect(() => {
-    const loadWatchlist = async () => {
-      const items = await getWatchlist();
-      const filtered = enabledSourceIds
-        ? items.filter(item => enabledSourceIds.has(item.source_id))
-        : items;
-      setWatchlistItems(filtered);
-    };
-    loadWatchlist();
-  }, [watchlistRefreshTrigger, enabledSourceIds]);
+    window.addEventListener('watchlist-updated', refreshWatchlist);
+    return () => window.removeEventListener('watchlist-updated', refreshWatchlist);
+  }, [refreshWatchlist]);
 
-  // Listen for watchlist updates from other components (EPG context menu, etc.)
   useEffect(() => {
-    const handleWatchlistUpdate = () => {
-      setWatchlistRefreshTrigger(v => v + 1);
-    };
-    window.addEventListener('watchlist-updated', handleWatchlistUpdate);
-    return () => window.removeEventListener('watchlist-updated', handleWatchlistUpdate);
-  }, []);
+    const active = new Map(watchlistItems.map(item => [item.id, item]));
+    for (const id of shown.current) if (!active.has(Math.floor(id / 2))) shown.current.delete(id);
+    setNotices(previous => {
+      const current = previous.filter(n => {
+        const item = active.get(n.watchlistId);
+        return item && item.start_time === n.startTime && item.channel_id === n.channelId &&
+          (n.type === 'autoswitch' ? item.autoswitch_enabled : item.reminder_enabled);
+      });
+      return current.length === previous.length ? previous : current;
+    });
+  }, [watchlistItems]);
 
-  // Background timer for watchlist reminders and autoswitch
   useEffect(() => {
-    const checkWatchlist = async () => {
+    if (!sources || items.length === 0) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      clearTimeout(timer);
       const now = Date.now();
-      // One read per tick. Don't take the SQLite write lock for empty or
-      // future-only watchlists. Cleanup deletes all expired rows at once.
-      const items = await getWatchlist();
-      if (items.some(item => item.end_time < now)) await clearExpiredWatchlist(now);
-
-      for (const item of items) {
-        if (item.end_time < now || (enabledSourceIds && !enabledSourceIds.has(item.source_id))) continue;
-        const startTime = item.start_time;
-        const reminderTime = startTime - (item.reminder_minutes * 60 * 1000);
-
-        // Check if reminder should be shown
-        if (item.reminder_enabled && !item.reminder_shown && now >= reminderTime && now < startTime + 30000) {
-          console.log('[useWatchlist] Reminder:', item.program_title);
-          const notification: WatchlistNotificationItem = {
-            id: Date.now() + (item.id || 0),
-            watchlistId: item.id || 0,
-            programTitle: item.program_title,
-            channelName: item.channel_name,
-            channelId: item.channel_id,
-            sourceId: item.source_id,
-            startTime: item.start_time,
-            type: 'reminder',
-          };
-          setWatchlistNotifications(prev => [...prev, notification]);
-
-          const { markReminderShown } = await import('../db');
-          await markReminderShown(item.id!);
-        }
-
-        // Check if autoswitch should trigger
-        const secondsBefore = item.autoswitch_seconds_before ?? 0;
-        const autoswitchTime = startTime - (secondsBefore * 1000);
-        if (item.autoswitch_enabled && !item.autoswitch_triggered && now >= autoswitchTime && now < startTime + 60000) {
-          console.log('[useWatchlist] Auto-switch triggered for:', item.program_title);
-
-          // Mark as triggered
-          const { markAutoswitchTriggered } = await import('../db');
-          await markAutoswitchTriggered(item.id!);
-
-          // Actually perform the autoswitch if callback is provided
-          if (onAutoswitch) {
-            try {
-              const channel = await db.channels.get(item.channel_id);
-              if (channel) {
-                onAutoswitch(channel, item);
-              }
-            } catch (error) {
-              console.error('[useWatchlist] Auto-switch failed:', error);
-            }
-          }
-
-          // Create notification for autoswitch
-          const notification: WatchlistNotificationItem = {
-            id: Date.now() + (item.id || 0) + 1000,
-            watchlistId: item.id || 0,
-            programTitle: item.program_title,
-            channelName: item.channel_name,
-            channelId: item.channel_id,
-            sourceId: item.source_id,
-            startTime: item.start_time,
-            type: 'autoswitch',
-          };
-          setWatchlistNotifications(prev => [...prev, notification]);
-        }
+      if (items.some(item => item.end_time < now)) void clearExpiredWatchlist(now);
+      const { notices, next } = nextWatchlistActions(watchlistItems, now);
+      for (const notice of notices) {
+        if (shown.current.has(notice.id)) continue;
+        shown.current.add(notice.id);
+        setNotices(prev => [...prev.filter(n => n.watchlistId !== notice.watchlistId), notice]);
+        if (notice.type === 'autoswitch') void markAutoswitchTriggered(notice.watchlistId);
+        else void markReminderShown(notice.watchlistId);
       }
+      if (Number.isFinite(next)) timer = setTimeout(check, Math.min(2_000_000_000, Math.max(1, next - now)));
     };
+    check();
+    window.addEventListener('focus', check);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', check);
+    };
+  }, [items, sources, watchlistItems]);
 
-    checkWatchlist();
-    const interval = setInterval(checkWatchlist, 10000);
-    return () => clearInterval(interval);
-  }, [enabledSourceIds]);
-
-  const refreshWatchlist = useCallback(() => {
-    setWatchlistRefreshTrigger(v => v + 1);
-  }, []);
-
-  const handleWatchlistSwitch = useCallback(async (notification: WatchlistNotificationItem, handlePlayChannel: (channel: StoredChannel) => void) => {
+  const handleWatchlistSwitch = useCallback(async (notice: WatchlistNotificationItem, play: (channel: StoredChannel) => void) => {
     try {
-      const channel = await db.channels.get(notification.channelId);
-      if (channel) {
-        handlePlayChannel(channel);
-      }
+      const [channel, item] = await Promise.all([
+        db.channels.get(notice.channelId), db.watchlist.get(notice.watchlistId),
+      ]);
+      if (!item || !channel || channel.enabled === false || !sources?.has(channel.source_id)) return;
+      if (item.start_time !== notice.startTime || item.channel_id !== notice.channelId || item.end_time <= Date.now()) return;
+      if (notice.type === 'autoswitch' && (!item.autoswitch_enabled || Date.now() >= item.start_time + 60_000)) return;
+      play(channel);
     } catch (error) {
-      console.error('Failed to switch to watchlist channel:', error);
+      console.error('[Watchlist] Failed to switch:', error);
     }
-  }, []);
+  }, [sources]);
 
   const handleWatchlistDismiss = useCallback((id: number) => {
-    setWatchlistNotifications(prev => prev.filter(n => n.id !== id));
+    setNotices(prev => prev.filter(n => n.id !== id));
   }, []);
 
-  return {
-    watchlistItems,
-    watchlistRefreshTrigger,
-    watchlistNotifications,
-    setWatchlistItems,
-    setWatchlistRefreshTrigger,
-    setWatchlistNotifications,
-    refreshWatchlist,
-    handleWatchlistSwitch,
-    handleWatchlistDismiss,
-  };
+  return { watchlistItems, watchlistNotifications, refreshWatchlist, handleWatchlistSwitch, handleWatchlistDismiss };
 }

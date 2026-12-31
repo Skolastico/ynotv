@@ -1430,6 +1430,7 @@
       "missingUserCode": "Simkl-PIN-Antwort ohne user_code"
     },
     "strem": {
+      "catalogScale": "Katalogskalierung",
       "title": "Strem-Wiedergabe",
       "description": "Wählen Sie, wie Streams aus Stremio-Addons abgespielt werden.",
       "pickerMode": "Stream-Auswahlmodus",
@@ -1800,6 +1801,7 @@
         "Layout": "Layout"
       },
       "actions": {
+        "toggleDeinterlace": "Zeilensprung entfernen (MPV)",
         "togglePlay": "Abspielen / Pausieren",
         "toggleMute": "Stumm / Ton an",
         "cycleSubtitle": "Untertitel wechseln (Legacy)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "Konfigurierbar in Einstellungen → Tastenkürzel"
     },
     "exportImport": {
+      "favoriteWarning": "Nur direkte Links werden exportiert. Sie können Passwörter enthalten. Datei nicht weitergeben.",
       "autoBackup": {
         "title": "Automatisches Backup",
         "description": "Speichert automatisch in regelmäßigen Abständen eine Backup-Datei im gleichen Format wie die Export-Option unten.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "Unbegrenzt (bis Platz benötigt wird)",
       "days_one": "{{count}} Tag",
       "days_other": "{{count}} Tage",
-      "autoConvert": "Aufnahmen automatisch konvertieren",
-      "autoConvertSub": "Konvertiert abgeschlossene Aufnahmen automatisch in MP4 oder MKV mit FFmpeg (verlustfreie Stream-Kopie).",
+      "autoConvert": "Format für Aufnahmen und Downloads",
+      "autoConvertSub": "Gilt für Aufnahmen, Filme und Folgen. Bild und Ton werden ohne Neukodierung kopiert.",
       "keepOriginal": "Keine (originale .ts behalten)",
       "streamCompatibility": "Stream-Kompatibilität und -Sicherheit",
       "streamCompatibilitySub": "Konfigurieren Sie die FFmpeg-Sicherheitsstrenge beim Aufzeichnen von Stream-Segmenten.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} Min."
     },
     "failover": {
+      "hideQualityTags": "Qualitätsangaben in Sendernamen ausblenden",
+      "preferMeasuredQuality": "Höchste gemessene Auflösung und Bitrate bevorzugen",
+      "combineFailoverRows": "Eine Zeile pro Gruppe im TV-Guide",
       "deleteAll": "Alle löschen",
       "deleteAllTooltip": "Alle Failover-Gruppen und ihre Senderzuordnungen löschen",
       "deleteAllTitle": "Alle Failover-Gruppen löschen",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "Logo ist gesperrt – EPG-Zuordnung, Quelle oder automatische Zuordnung ändern behält dieses Logo bei."
   },
   "live": {
+    "internetRadio": "Internetradio",
     "groupPickerDescription": "Wähle eine Gruppe, um ihre Sender und laufenden Sendungen neben deinen anderen Widgets anzuzeigen.",
     "active": "Aktiv",
     "clickPlusToSelect": "Klicken Sie auf +, um einen Sender auszuwählen",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} TV-Sendungen"
   },
   "player": {
+    "atTime": "Zu einer Uhrzeit",
+    "cancelTimer": "Timer abbrechen",
+    "playLater": "Später abspielen",
+    "stopPlayback": "Wiedergabe stoppen",
+    "playbackTimer": "Wiedergabetimer",
+    "gridSize": "Bis zu {{total}} Sender",
+    "savedLayouts": "Gespeicherte Ansichten",
+    "layoutName": "Name der Ansicht",
     "alignment": "Ausrichtung",
     "aspectRatio": "Seitenverhältnis",
     "audioDelaySync": "Audio-Verzögerung / Synchronisierung",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "Eine neue Version von ynoTV ist verfügbar!",
     "currentLabel": "Aktuell:",
     "newLabel": "Neu:",
-    "guideAndRadioCpu": "Programmführer und Radio belasten die CPU weniger.",
-    "missingHlsSegment": "Live-TV kann auch dann weiterlaufen, wenn ein HLS-Segment fehlt.",
-    "unavailableChannels": "Der Player erkennt nicht verfügbare Sender schneller.",
+    "savedChannelGrids": "Speichere und öffne Ansichten mit bis zu 16 Live-Sendern.",
+    "instantRecording": "Klicke zum Aufnehmen auf DVR. Ein weiterer Klick beendet die Aufnahme.",
+    "safePlaylistSync": "Große Wiedergabelisten brauchen beim Abgleich weniger Speicher.",
     "whatsNew": "Neuerungen:",
     "later": "Später",
     "updateNow": "Jetzt aktualisieren",

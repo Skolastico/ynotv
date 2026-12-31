@@ -180,10 +180,9 @@ pub async fn start_recording(
         schedule.program_title, schedule.channel_name, schedule.channel_id
     );
 
-    // Update status to recording
-    println!("[DVR Scheduler] Updating schedule status to Recording...");
-    db.update_schedule_status(schedule.id, ScheduleStatus::Recording)?;
-    println!("[DVR Scheduler] Status updated, spawning recording task...");
+    if !db.claim_schedule(schedule.id)? {
+        return Ok(());
+    }
 
     // Spawn recording task
     let db = db.clone();

@@ -789,6 +789,7 @@
     "logoLockedHint": "Logo đã bị khóa — việc thay đổi khớp EPG, nguồn hoặc tự động khớp sẽ giữ nguyên logo này."
   },
   "live": {
+    "internetRadio": "Radio trực tuyến",
     "groupPickerDescription": "Chọn một nhóm để hiển thị các kênh và chương trình đang phát của nhóm đó bên cạnh các tiện ích khác.",
     "active": "Hoạt Động",
     "clickPlusToSelect": "Nhấp + để chọn một kênh",
@@ -1183,6 +1184,14 @@
     "loadingSources": "Đang tải nguồn…"
   },
   "player": {
+    "atTime": "Vào giờ cụ thể",
+    "cancelTimer": "Hủy hẹn giờ",
+    "playLater": "Phát sau",
+    "stopPlayback": "Dừng phát",
+    "playbackTimer": "Hẹn giờ phát",
+    "gridSize": "Tối đa {{total}} kênh",
+    "savedLayouts": "Bố cục đã lưu",
+    "layoutName": "Tên bố cục",
     "alignment": "Căn chỉnh",
     "aspectRatio": "Tỷ lệ khung hình",
     "audioDelaySync": "Trễ / đồng bộ âm thanh",
@@ -3163,6 +3172,7 @@
       "missingUserCode": "Phản hồi mã PIN Simkl thiếu user_code"
     },
     "strem": {
+      "catalogScale": "Tỷ lệ danh mục",
       "title": "Phát Strem",
       "description": "Chọn cách phát các luồng từ tiện ích bổ sung Stremio.",
       "pickerMode": "Chế Độ Chọn Luồng",
@@ -3486,6 +3496,7 @@
         "Layout": "Bố Cục"
       },
       "actions": {
+        "toggleDeinterlace": "Khử xen kẽ (MPV)",
         "togglePlay": "Phát / Tạm Dừng",
         "toggleMute": "Tắt Tiếng / Bật Tiếng",
         "cycleSubtitle": "Xoay Vòng Phụ Đề (Cũ)",
@@ -3529,6 +3540,7 @@
       "configurableInSettings": "Có thể cấu hình trong Cài Đặt → Phím Tắt"
     },
     "exportImport": {
+      "favoriteWarning": "Chỉ xuất liên kết trực tiếp. Liên kết có thể chứa mật khẩu. Không chia sẻ tệp.",
       "autoBackup": {
         "title": "Sao lưu tự động",
         "description": "Tự động lưu tệp sao lưu theo định kỳ, sử dụng cùng định dạng với tùy chọn Xuất bên dưới.",
@@ -3725,8 +3737,8 @@
       "indefinitely": "Vô thời hạn (Cho đến khi cần dung lượng)",
       "days_one": "{{count}} Ngày",
       "days_other": "{{count}} Ngày",
-      "autoConvert": "Tự Động Chuyển Đổi Bản Ghi",
-      "autoConvertSub": "Tự động chuyển đổi các bản ghi hoàn tất sang định dạng MP4 hoặc MKV bằng FFmpeg (sao chép luồng không mất dữ liệu).",
+      "autoConvert": "Định dạng ghi và tải xuống",
+      "autoConvertSub": "Áp dụng cho bản ghi, phim và tập phim. Video và âm thanh được sao chép mà không mã hóa lại.",
       "keepOriginal": "Không (Giữ nguyên .ts)",
       "streamCompatibility": "Tương Thích & Bảo Mật Luồng",
       "streamCompatibilitySub": "Cấu hình mức độ nghiêm ngặt bảo mật FFmpeg khi ghi các phân đoạn luồng.",
@@ -3760,6 +3772,9 @@
       "min_zero": "{{count}} phút"
     },
     "failover": {
+      "hideQualityTags": "Ẩn nhãn chất lượng trong tên kênh",
+      "preferMeasuredQuality": "Ưu tiên độ phân giải và tốc độ bit đo được cao nhất",
+      "combineFailoverRows": "Mỗi nhóm một hàng trong lịch phát",
       "deleteAll": "Xóa tất cả",
       "deleteAllTooltip": "Xóa mọi nhóm chuyển dự phòng và liên kết kênh của chúng",
       "deleteAllTitle": "Xóa tất cả nhóm chuyển dự phòng",
@@ -4719,9 +4734,9 @@
     "newVersionAvailable": "Đã có phiên bản mới của ynoTV!",
     "currentLabel": "Hiện tại:",
     "newLabel": "Mới:",
-    "guideAndRadioCpu": "Lịch phát sóng và radio sử dụng ít CPU hơn.",
-    "missingHlsSegment": "Chương trình trực tiếp có thể tiếp tục phát khi thiếu một đoạn HLS.",
-    "unavailableChannels": "Trình phát phát hiện các kênh không khả dụng nhanh hơn.",
+    "savedChannelGrids": "Lưu và mở lại bố cục có tối đa 16 kênh trực tiếp.",
+    "instantRecording": "Nhấp vào DVR để ghi. Nhấp lần nữa để dừng.",
+    "safePlaylistSync": "Danh sách phát lớn dùng ít bộ nhớ hơn khi đồng bộ.",
     "whatsNew": "Có gì mới:",
     "later": "Để sau",
     "updateNow": "Cập nhật ngay",

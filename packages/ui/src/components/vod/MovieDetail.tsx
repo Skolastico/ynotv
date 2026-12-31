@@ -1,3 +1,5 @@
+import { usePlaybackTimer } from '../../stores/playbackTimerStore';
+import { TimerIcon } from '../PlaybackTimer';
 /**
  * MovieDetail - Full page movie detail view
  *
@@ -370,6 +372,17 @@ export function MovieDetail({ movie: movieProp, onClose, onPlay, apiKey, onCastC
                 </svg>
                 {i18n.t('vod:addToPlaylist')}
               </button>
+
+              {movie.direct_url && (
+                <button className="movie-detail__btn movie-detail__btn--secondary" type="button"
+                  title={i18n.t('player:playLater')}
+                  onClick={() => usePlaybackTimer.getState().open({
+                    kind: 'movie', id: movie.stream_id, sourceId: movie.source_id, name: movie.title || movie.name,
+                  })}>
+                  <TimerIcon />
+                  {i18n.t('player:playLater')}
+                </button>
+              )}
 
               {movie.direct_url && (
                 <button

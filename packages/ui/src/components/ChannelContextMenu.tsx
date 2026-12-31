@@ -1,3 +1,5 @@
+import { usePlaybackTimer } from '../stores/playbackTimerStore';
+import { secondaryIds } from '../utils/multiview';
 import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { scheduleRecording, detectScheduleConflicts, type DvrSchedule, db, updateChannelAlias, getDvrSettings } from '../db';
@@ -23,7 +25,7 @@ interface ChannelContextMenuProps {
     onClose: () => void;
     // Multiview props
     currentLayout?: string;
-    onSendToSlot?: (slotId: 2 | 3 | 4, channelName: string, channelUrl: string, sourceName?: string | null) => void;
+    onSendToSlot?: (slotId: number, channel: StoredChannel) => void;
     // Popout props
     onPlayInPopout?: (channel: StoredChannel) => void;
     // External player prop
@@ -1072,36 +1074,10 @@ export function ChannelContextMenu({
 
     // ── MAIN MENU VIEW ──
     // Determine which secondary slots are available based on the current layout
-    const viewerSlots: Array<2 | 3 | 4> = (() => {
-        if (!onSendToSlot || !currentLayout || currentLayout === 'main') return [];
-        if (currentLayout === 'pip' || currentLayout === 'sbs') return [2];
-        return [2, 3, 4]; // 2x2 and bigbottom have 3 secondary slots
-    })();
+    const viewerSlots = onSendToSlot ? secondaryIds(currentLayout) : [];
 
-    const handleSendToSlot = async (slotId: 2 | 3 | 4) => {
-        if (!onSendToSlot) return;
-        let url = channel.direct_url ?? '';
-
-        // Resolve the stream URL (crucial for Stalker channels)
-        if (channel.source_id) {
-            try {
-                const { resolvePlayUrl } = await import('../services/stream-resolver');
-                const resolved = await resolvePlayUrl(channel.source_id, url);
-                url = resolved.url;
-            } catch (e) {
-                console.error('[ChannelContextMenu] Failed to resolve multiview URL:', e);
-            }
-        }
-
-        // Look up source name
-        let sourceName: string | null = null;
-        if (channel.source_id && window.storage) {
-            const result = await window.storage.getSource(channel.source_id);
-            if (result.data) {
-                sourceName = result.data.name;
-            }
-        }
-        onSendToSlot(slotId, channel.name, url, sourceName);
+    const handleSendToSlot = (slotId: number) => {
+        onSendToSlot?.(slotId, channel);
         addToRecentChannels(channel);
         onClose();
     };
@@ -1138,6 +1114,14 @@ export function ChannelContextMenu({
                     <div className="context-menu-separator" />
                 </>
             )}
+            <button type="button" className="context-menu-item" onClick={() => {
+                usePlaybackTimer.getState().open({
+                    kind: 'channel', id: channel.stream_id, sourceId: channel.source_id, name: channel.alias || channel.name,
+                });
+                onClose();
+            }}>
+                {i18n.t('player:playLater')}
+            </button>
             {/* Play in Popout */}
             {onPlayInPopout && (
                 <>

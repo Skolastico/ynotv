@@ -1,3 +1,5 @@
+import { liveSearchScope } from '../db/liveSearchScope';
+import { presentChannels, type QualityMember } from '../utils/channelQuality';
 import { useLiveQuery } from './useSqliteLiveQuery';
 import { db, getLastCategory, setLastCategory, getFavoriteSourceOrder } from '../db';
 import { dbEvents, normalizeRow } from '../db/sqlite-adapter';
@@ -454,6 +456,7 @@ async function applyGuideLogos(channels: StoredChannel[], preferEpg: boolean): P
 // Filters out channels from disabled sources
 export function useChannels(categoryId: string | null, sortOrder: 'alphabetical' | 'number' | 'provider' = 'alphabetical', options?: { skip?: boolean }) {
   const enabledSourceIds = useEnabledSources();
+  const scopedWords = useSettingsStore(s => categoryId ? s.viewFilterWords[categoryId] : undefined);
   const epgPreferEpgLogos = useSettingsStore((s) => s.epgPreferEpgLogos);
   // When enabled, Favorites views ignore the custom fav_order and always show
   // channels in A-Z order (global, per-source, and both modes alike).
@@ -471,7 +474,7 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
   // notifies with (custom_groups, playlist_category_links, …).
   const watchedTables = useMemo(() => {
     const tables: string[] = ['channels', 'epg_channel_overrides'];
-    if (categoryId === '__recent__' || categoryId === '__favorites__' || (categoryId?.startsWith('__favsrc_') ?? false)) {
+    if (categoryId === '__radio__' || categoryId === '__recent__' || categoryId === '__favorites__' || (categoryId?.startsWith('__favsrc_') ?? false)) {
       // applyHomeCategoryFilterWords() reads categories
       tables.push('categories');
     } else if (categoryId?.startsWith('__plcat_') || categoryId?.startsWith('__allsrc_pl_')) {
@@ -491,12 +494,19 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
     async () => {
       if (options?.skip) return [];
       let results: StoredChannel[];
-      let filterWords: string[] = [];
+      let filterWords: string[] = scopedWords ?? [];
       // Set to true in branches that manage their own ordering so the final sort is skipped
       let orderingIsFixed = false;
 
       // Handle virtual categories
-      if (categoryId === '__recent__') {
+      if (categoryId === '__radio__') {
+        if (!enabledSourceIds?.size) return [];
+        results = await db.channels.whereRaw(
+          "stream_type = 'radio' AND source_id IN (SELECT value FROM json_each(?)) AND (enabled IS NULL OR enabled NOT IN (0, '0', 'false'))",
+          [JSON.stringify(Array.from(enabledSourceIds))]
+        ).toArray();
+        results = await applyHomeCategoryFilterWords(results);
+      } else if (categoryId === '__recent__') {
         // Fetch recently viewed channels in order
         const recentEntries = getRecentChannels();
         const recentIds = recentEntries.map(e => e.streamId);
@@ -863,7 +873,7 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
 
       return results;
     },
-    [categoryId, sortOrder, enabledSourceKey, options?.skip, epgPreferEpgLogos, alwaysSortFavoritesAlphabetically],
+    [categoryId, sortOrder, enabledSourceKey, options?.skip, epgPreferEpgLogos, alwaysSortFavoritesAlphabetically, scopedWords],
     undefined, // defaultResult  
     15000, // staleTime: 15 seconds - instant switching between recently viewed categories
     // Watch only the tables this category type reads (channels + the lookup
@@ -871,7 +881,18 @@ export function useChannels(categoryId: string | null, sortOrder: 'alphabetical'
     // unrelated DB writes don't re-run the whole channel pipeline.
     watchedTables
   );
-  return channels ?? [];
+  const combine = useSettingsStore(state => state.combineFailoverRows);
+  const preferTested = useSettingsStore(state => state.preferMeasuredQuality);
+  const strip = useSettingsStore(state => state.hideQualityTags);
+  const loadGroups = combine && !options?.skip;
+  const members = useLiveQuery<QualityMember[] | undefined>(
+    () => loadGroups ? db.query<QualityMember>(`SELECT g.stream_id, g.group_id, g.priority,
+      m.resolution_height, m.resolution_width, m.video_bitrate_kbps, m.bitrate_kbps
+      FROM failover_group_members g LEFT JOIN channelMetadata m ON m.stream_id = g.stream_id`) : undefined,
+    [loadGroups], undefined, 0, ['failover_group_members', 'channelMetadata']
+  );
+  return useMemo(() => presentChannels(channels ?? [], loadGroups && members ? members : [], preferTested, strip),
+    [channels, loadGroups, members, preferTested, strip]);
 }
 
 // Hook to get total channel count
@@ -1004,6 +1025,17 @@ async function resolveSearchCategoryFilters(
   };
 }
 
+async function resolveLiveSearchScope(
+  enabled: Set<string>, filterSourceIds?: string[], filterCategoryIds?: string[]
+) {
+  const resolved = await resolveSearchCategoryFilters(filterCategoryIds, filterSourceIds);
+  const realFilters = filterSourceIds?.filter(id => !id.startsWith('playlist:'));
+  const sourceIds = realFilters?.length
+    ? Array.from(new Set([...realFilters, ...resolved.extraRealSourceIds].filter(id => enabled.has(id))))
+    : undefined;
+  return liveSearchScope({ ...resolved, enabledSourceIds: Array.from(enabled), sourceIds });
+}
+
 // Hook to search channels by name - only searches enabled categories
 // Optionally filter by specific sourceIds and categoryIds
 export function useChannelSearch(
@@ -1043,71 +1075,7 @@ export function useChannelSearch(
 
       const dbInstance = await (db as any).dbPromise;
 
-      // Determine which source IDs to use: intersection of enabled and filtered
-      let effectiveSourceIds: string[];
-      if (filterSourceIds && filterSourceIds.length > 0) {
-        const realFilters = filterSourceIds.filter(id => !id.startsWith('playlist:'));
-        if (realFilters.length > 0) {
-          effectiveSourceIds = realFilters.filter(id => enabledSourceIds.has(id));
-        } else {
-          effectiveSourceIds = Array.from(enabledSourceIds);
-        }
-      } else {
-        effectiveSourceIds = Array.from(enabledSourceIds);
-      }
-
-      // Resolve category filters (including custom categories & category links)
-      const { nativeCategoryIds, explicitStreamIds, extraRealSourceIds } =
-        await resolveSearchCategoryFilters(filterCategoryIds, filterSourceIds);
-
-      for (const extraId of extraRealSourceIds) {
-        if (enabledSourceIds.has(extraId) && !effectiveSourceIds.includes(extraId)) {
-          effectiveSourceIds.push(extraId);
-        }
-      }
-
-      const sourcePlaceholders = effectiveSourceIds.length > 0
-        ? effectiveSourceIds.map(() => '?').join(',')
-        : null;
-
-      const isFilteredBySourceOrCategory = Boolean(
-        (filterSourceIds && filterSourceIds.length > 0) ||
-        (filterCategoryIds && filterCategoryIds.length > 0)
-      );
-
-      let activeNativeCategoryIds = nativeCategoryIds;
-      let activeExplicitStreamIds = explicitStreamIds;
-      let hasNativeJoin = false;
-
-      if (isFilteredBySourceOrCategory) {
-        hasNativeJoin = activeNativeCategoryIds.length > 0;
-      } else {
-        // General search across enabled categories + custom mapped streams
-        if (sourcePlaceholders) {
-          const enabledCatRows = await dbInstance.select(
-            `SELECT category_id FROM categories 
-             WHERE source_id IN (${sourcePlaceholders}) 
-             AND (enabled IS NULL OR enabled NOT IN (0, '0', 'false'))`,
-            effectiveSourceIds
-          );
-          const enabledCatIds = enabledCatRows.map((r: any) => r.category_id);
-
-          const linkedCatRows = await dbInstance.select(
-            `SELECT category_id FROM playlist_category_links WHERE source_id != 'custom'`
-          );
-          const linkedCatIds = linkedCatRows.map((r: any) => r.category_id);
-
-          activeNativeCategoryIds = Array.from(new Set([...enabledCatIds, ...linkedCatIds]));
-        }
-
-        const mappedStreamRows = await dbInstance.select(
-          `SELECT DISTINCT stream_id FROM playlist_individual_channels`
-        );
-        const mappedStreamIds = mappedStreamRows.map((r: any) => r.stream_id);
-        activeExplicitStreamIds = Array.from(new Set([...explicitStreamIds, ...mappedStreamIds]));
-
-        hasNativeJoin = activeNativeCategoryIds.length > 0;
-      }
+      const scope = await resolveLiveSearchScope(enabledSourceIds, filterSourceIds, filterCategoryIds);
 
       // Get source name matches for search (using cached map)
       let sourceNameMatches: string[] = [];
@@ -1120,88 +1088,31 @@ export function useChannelSearch(
       }
 
       // Split query into individual words with Cyrillic/multi-language variants for AND matching
-      const { sql: wordLikeClauses, params: wordLikeParams } = buildSearchQueryClauses('c.name', query);
+      const { sql: wordLikeClauses, params: wordLikeParams } = buildSearchQueryClauses("(COALESCE(c.alias, '') || ' ' || c.name)", query);
 
-      let catMatchSql = '';
-      let catMatchParams: any[] = [];
-
-      const hasNative = activeNativeCategoryIds.length > 0;
-      const hasExplicit = activeExplicitStreamIds.length > 0;
-
-      if (hasNative && hasExplicit) {
-        const nativePlaceholders = activeNativeCategoryIds.map(() => '?').join(',');
-        const explicitPlaceholders = activeExplicitStreamIds.map(() => '?').join(',');
-        catMatchSql = `AND (cat.value IN (${nativePlaceholders}) OR c.stream_id IN (${explicitPlaceholders}))`;
-        catMatchParams = [...activeNativeCategoryIds, ...activeExplicitStreamIds];
-      } else if (hasNative) {
-        const nativePlaceholders = activeNativeCategoryIds.map(() => '?').join(',');
-        catMatchSql = `AND cat.value IN (${nativePlaceholders})`;
-        catMatchParams = [...activeNativeCategoryIds];
-      } else if (hasExplicit) {
-        const explicitPlaceholders = activeExplicitStreamIds.map(() => '?').join(',');
-        catMatchSql = `AND c.stream_id IN (${explicitPlaceholders})`;
-        catMatchParams = [...activeExplicitStreamIds];
-      }
-
-      // Ensure we always filter by enabled real sources
-      const allEnabledSourceIds = Array.from(enabledSourceIds);
-      const enabledSourcePlaceholders = allEnabledSourceIds.length > 0 ? allEnabledSourceIds.map(() => '?').join(',') : null;
-
-      let sourceMatchSql = '';
-      let sourceMatchParams: any[] = [];
-
-      if (enabledSourcePlaceholders) {
-        if (sourcePlaceholders && hasExplicit) {
-          const explicitPlaceholders = activeExplicitStreamIds.map(() => '?').join(',');
-          sourceMatchSql = `AND c.source_id IN (${enabledSourcePlaceholders}) AND (c.source_id IN (${sourcePlaceholders}) OR c.stream_id IN (${explicitPlaceholders})) ${catMatchSql}`;
-          sourceMatchParams = [...allEnabledSourceIds, ...effectiveSourceIds, ...activeExplicitStreamIds, ...catMatchParams];
-        } else if (sourcePlaceholders) {
-          sourceMatchSql = `AND c.source_id IN (${enabledSourcePlaceholders}) AND c.source_id IN (${sourcePlaceholders}) ${catMatchSql}`;
-          sourceMatchParams = [...allEnabledSourceIds, ...effectiveSourceIds, ...catMatchParams];
-        } else if (hasExplicit) {
-          const explicitPlaceholders = activeExplicitStreamIds.map(() => '?').join(',');
-          sourceMatchSql = `AND c.source_id IN (${enabledSourcePlaceholders}) AND c.stream_id IN (${explicitPlaceholders})`;
-          sourceMatchParams = [...allEnabledSourceIds, ...activeExplicitStreamIds];
-        } else {
-          sourceMatchSql = `AND c.source_id IN (${enabledSourcePlaceholders}) ${catMatchSql}`;
-          sourceMatchParams = [...allEnabledSourceIds, ...catMatchParams];
-        }
-      }
-
-      let filteredChannels: any[];
-      const orderByClause = order === 'alphabetical' ? 'ORDER BY c.name COLLATE NOCASE ASC' : '';
-
-      if (includeSourceInSearch && sourceNameMatches.length > 0) {
-        const sourceMatchPlaceholders = sourceNameMatches.map(() => '?').join(',');
-        const queryStr = `SELECT DISTINCT c.*
-           FROM channels c ${hasNativeJoin ? 'CROSS JOIN json_each(c.category_ids) AS cat' : ''}
-           WHERE ((${wordLikeClauses}) OR c.source_id IN (${sourceMatchPlaceholders}))
-           ${sourceMatchSql}
-           AND (c.enabled IS NULL OR c.enabled NOT IN (0, '0', 'false'))
-           ${orderByClause}
-           LIMIT ?`;
-        filteredChannels = await dbInstance.select(
-          queryStr,
-          [...wordLikeParams, ...sourceNameMatches, ...sourceMatchParams, limit]
-        );
-      } else {
-        const queryStr = `SELECT DISTINCT c.*
-           FROM channels c ${hasNativeJoin ? 'CROSS JOIN json_each(c.category_ids) AS cat' : ''}
-           WHERE (${wordLikeClauses})
-           ${sourceMatchSql}
-           AND (c.enabled IS NULL OR c.enabled NOT IN (0, '0', 'false'))
-           ${orderByClause}
-           LIMIT ?`;
-        filteredChannels = await dbInstance.select(
-          queryStr,
-          [...wordLikeParams, ...sourceMatchParams, limit]
-        );
-      }
+      const params = [...wordLikeParams];
+      const bySource = sourceNameMatches.length
+        ? ' OR c.source_id IN (SELECT value FROM json_each(?))' : '';
+      if (sourceNameMatches.length) params.push(JSON.stringify(sourceNameMatches));
+      const orderBy = order === 'alphabetical' ? 'ORDER BY c.name COLLATE NOCASE ASC' : '';
+      let filteredChannels: any[] = await dbInstance.select(
+        `SELECT c.* FROM channels c
+          WHERE ((${wordLikeClauses})${bySource}) AND ${scope.sql}
+          ${orderBy} LIMIT ?`,
+        [...params, ...scope.params, limit]
+      );
 
       // Add source_name and source_category_display to channels if includeSourceInSearch is enabled
       if (includeSourceInSearch && sourceNameMap && filteredChannels.length) {
         try {
-          const allCategories = await db.categories.toArray();
+          const matchingIds = new Set<string>();
+          for (const ch of filteredChannels) {
+            for (const id of parseCategoryIds(ch.category_ids)) matchingIds.add(id);
+          }
+          const allCategories = await db.categories.whereRaw(
+            'category_id IN (SELECT value FROM json_each(?))',
+            [JSON.stringify(Array.from(matchingIds))]
+          ).toArray();
           const enabledCatSet = new Set(
             allCategories.filter(c => c.enabled !== false).map(c => c.category_id)
           );
@@ -1243,7 +1154,7 @@ export function useChannelSearch(
                       const link = byLink.get(linkId);
                       if (link) {
                         const nativeCat = byCategory.get(link.category_id);
-                        catName = link.custom_name || nativeCat?.alias || nativeCat?.category_name || link.category_id;
+                        catName = link.custom_name || nativeCat?.alias || nativeCat?.category_name || categoryNameMap.get(link.category_id) || link.category_id;
                       }
                     } else {
                       catName = categoryNameMap.get(indiv.parent_category_id) || indiv.parent_category_id;
@@ -1333,123 +1244,8 @@ export function useProgramSearch(
 
       const dbInstance = await (db as any).dbPromise;
 
-      // Determine which source IDs to use: intersection of enabled and filtered
-      let effectiveSourceIds: string[];
-      if (filterSourceIds && filterSourceIds.length > 0) {
-        const realFilters = filterSourceIds.filter(id => !id.startsWith('playlist:'));
-        if (realFilters.length > 0) {
-          effectiveSourceIds = realFilters.filter(id => enabledSourceIds.has(id));
-        } else {
-          effectiveSourceIds = Array.from(enabledSourceIds);
-        }
-      } else {
-        effectiveSourceIds = Array.from(enabledSourceIds);
-      }
-
-      // Resolve category filters (including custom categories & category links)
-      const { nativeCategoryIds, explicitStreamIds, extraRealSourceIds } =
-        await resolveSearchCategoryFilters(filterCategoryIds, filterSourceIds);
-
-      for (const extraId of extraRealSourceIds) {
-        if (enabledSourceIds.has(extraId) && !effectiveSourceIds.includes(extraId)) {
-          effectiveSourceIds.push(extraId);
-        }
-      }
-
-      const sourcePlaceholders = effectiveSourceIds.length > 0
-        ? effectiveSourceIds.map(() => '?').join(',')
-        : null;
-
-      const isFilteredBySourceOrCategory = Boolean(
-        (filterSourceIds && filterSourceIds.length > 0) ||
-        (filterCategoryIds && filterCategoryIds.length > 0)
-      );
-
-      let activeNativeCategoryIds = nativeCategoryIds;
-      let activeExplicitStreamIds = explicitStreamIds;
-
-      if (isFilteredBySourceOrCategory) {
-        activeNativeCategoryIds = nativeCategoryIds;
-        activeExplicitStreamIds = explicitStreamIds;
-      } else {
-        // General search across enabled categories + custom mapped streams
-        if (sourcePlaceholders) {
-          const enabledCatRows = await dbInstance.select(
-            `SELECT category_id FROM categories 
-             WHERE source_id IN (${sourcePlaceholders}) 
-             AND (enabled IS NULL OR enabled NOT IN (0, '0', 'false'))`,
-            effectiveSourceIds
-          );
-          const enabledCatIds = enabledCatRows.map((r: any) => r.category_id);
-
-          const linkedCatRows = await dbInstance.select(
-            `SELECT category_id FROM playlist_category_links WHERE source_id != 'custom'`
-          );
-          const linkedCatIds = linkedCatRows.map((r: any) => r.category_id);
-
-          activeNativeCategoryIds = Array.from(new Set([...enabledCatIds, ...linkedCatIds]));
-        }
-
-        const mappedStreamRows = await dbInstance.select(
-          `SELECT DISTINCT stream_id FROM playlist_individual_channels`
-        );
-        const mappedStreamIds = mappedStreamRows.map((r: any) => r.stream_id);
-        activeExplicitStreamIds = Array.from(new Set([...explicitStreamIds, ...mappedStreamIds]));
-      }
-
-      const hasNative = activeNativeCategoryIds.length > 0;
-      const hasExplicit = activeExplicitStreamIds.length > 0;
-
-      let channelSubquery: string;
-
-      let catMatchSql = '';
-      let catMatchParams: any[] = [];
-
-      if (hasNative && hasExplicit) {
-        const nativePlaceholders = activeNativeCategoryIds.map(() => '?').join(',');
-        const explicitPlaceholders = activeExplicitStreamIds.map(() => '?').join(',');
-        catMatchSql = `AND (cat.value IN (${nativePlaceholders}) OR c.stream_id IN (${explicitPlaceholders}))`;
-        catMatchParams = [...activeNativeCategoryIds, ...activeExplicitStreamIds];
-      } else if (hasNative) {
-        const nativePlaceholders = activeNativeCategoryIds.map(() => '?').join(',');
-        catMatchSql = `AND cat.value IN (${nativePlaceholders})`;
-        catMatchParams = [...activeNativeCategoryIds];
-      } else if (hasExplicit) {
-        const explicitPlaceholders = activeExplicitStreamIds.map(() => '?').join(',');
-        catMatchSql = `AND c.stream_id IN (${explicitPlaceholders})`;
-        catMatchParams = [...activeExplicitStreamIds];
-      }
-
-      const allEnabledSourceIds = Array.from(enabledSourceIds);
-      const enabledSourcePlaceholders = allEnabledSourceIds.length > 0 ? allEnabledSourceIds.map(() => '?').join(',') : null;
-
-      let sourceMatchSql = '';
-      let sourceMatchParams: any[] = [];
-
-      if (enabledSourcePlaceholders) {
-        if (sourcePlaceholders && hasExplicit) {
-          const explicitPlaceholders = activeExplicitStreamIds.map(() => '?').join(',');
-          sourceMatchSql = `WHERE c.source_id IN (${enabledSourcePlaceholders}) AND (c.source_id IN (${sourcePlaceholders}) OR c.stream_id IN (${explicitPlaceholders})) ${catMatchSql}`;
-          sourceMatchParams = [...allEnabledSourceIds, ...effectiveSourceIds, ...activeExplicitStreamIds, ...catMatchParams];
-        } else if (sourcePlaceholders) {
-          sourceMatchSql = `WHERE c.source_id IN (${enabledSourcePlaceholders}) AND c.source_id IN (${sourcePlaceholders}) ${catMatchSql}`;
-          sourceMatchParams = [...allEnabledSourceIds, ...effectiveSourceIds, ...catMatchParams];
-        } else if (hasExplicit) {
-          const explicitPlaceholders = activeExplicitStreamIds.map(() => '?').join(',');
-          sourceMatchSql = `WHERE c.source_id IN (${enabledSourcePlaceholders}) AND c.stream_id IN (${explicitPlaceholders})`;
-          sourceMatchParams = [...allEnabledSourceIds, ...activeExplicitStreamIds];
-        } else {
-          sourceMatchSql = `WHERE c.source_id IN (${enabledSourcePlaceholders}) ${catMatchSql}`;
-          sourceMatchParams = [...allEnabledSourceIds, ...catMatchParams];
-        }
-      }
-
-      channelSubquery = `
-        SELECT DISTINCT c.stream_id${order === 'alphabetical' ? ', c.name' : ''}
-        FROM channels c ${hasNative ? ', json_each(c.category_ids) AS cat' : ''}
-        ${sourceMatchSql}
-        ${sourceMatchSql ? 'AND' : 'WHERE'} (c.enabled IS NULL OR c.enabled NOT IN (0, '0', 'false'))
-      `;
+      const scope = await resolveLiveSearchScope(enabledSourceIds, filterSourceIds, filterCategoryIds);
+      const channelSubquery = `SELECT c.stream_id, c.name FROM channels c WHERE ${scope.sql}`;
 
       // Split query into individual words with Cyrillic/multi-language variants for AND matching across all words
       const queryWords = query.trim().split(/\s+/).filter(w => w.length > 0);
@@ -1481,7 +1277,7 @@ export function useProgramSearch(
              WHERE (${wordLikeClauses}) AND p.end > ?
              ${orderByClause}
              LIMIT ?`,
-            [...sourceMatchParams, ...wordLikeParams, nowIso, limit]
+            [...scope.params, ...wordLikeParams, nowIso, limit]
           )
         : await dbInstance.select(
             `SELECT p.* 
@@ -1491,7 +1287,7 @@ export function useProgramSearch(
              ) ec ON p.stream_id = ec.stream_id
              WHERE (${wordLikeClauses}) AND p.end > ?
              LIMIT ?`,
-            [...sourceMatchParams, ...wordLikeParams, nowIso, limit]
+            [...scope.params, ...wordLikeParams, nowIso, limit]
           );
 
       // SQLite already applied all filters and the result limit.

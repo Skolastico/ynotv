@@ -774,6 +774,10 @@
   z-index: 2;
 }
 
+.series-detail__episode-card-download.series-detail__episode-timer {
+  left: 88px;
+}
+
 .series-detail__episode-card:hover .series-detail__episode-card-download {
   opacity: 1;
 }

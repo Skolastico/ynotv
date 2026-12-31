@@ -1,3 +1,4 @@
+import { applyFilterWords as filterChannelName } from '../../hooks/useFilterWords';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { DialogSurface } from '../common/DialogSurface';
@@ -362,15 +363,7 @@ export function ChannelManager({ categoryId, categoryName, sourceId, onClose, on
     }, []);
 
     // Helper function to apply filter words to a channel name
-    const applyFilterWords = useCallback((name: string) => {
-        let filteredName = name;
-        filterWords.forEach(word => {
-            if (word.trim()) {
-                filteredName = filteredName.replace(new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '').trim();
-            }
-        });
-        return filteredName;
-    }, [filterWords]);
+    const applyFilterWords = useCallback((name: string) => filterChannelName(name, filterWords), [filterWords]);
 
     // Add a new filter word
     const handleAddFilterWord = useCallback(() => {

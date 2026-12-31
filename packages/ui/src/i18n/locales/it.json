@@ -1430,6 +1430,7 @@
       "missingUserCode": "Risposta PIN Simkl senza user_code"
     },
     "strem": {
+      "catalogScale": "Scala del catalogo",
       "title": "Riproduzione Strem",
       "description": "Scegli come vengono riprodotti gli stream degli addon Stremio.",
       "pickerMode": "Modalità selettore stream",
@@ -1800,6 +1801,7 @@
         "Layout": "Layout"
       },
       "actions": {
+        "toggleDeinterlace": "Deinterlacciamento (MPV)",
         "togglePlay": "Riproduci / Pausa",
         "toggleMute": "Disattiva audio / Riattiva",
         "cycleSubtitle": "Alterna sottotitoli (legacy)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "Configurabile in Impostazioni → Scorciatoie"
     },
     "exportImport": {
+      "favoriteWarning": "Si esportano solo link diretti. Possono contenere password. Non condividere il file.",
       "autoBackup": {
         "title": "Backup automatico",
         "description": "Salva automaticamente un file di backup a intervalli regolari, usando lo stesso formato dell'opzione Esporta qui sotto.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "Indefinitamente (finché lo spazio non è necessario)",
       "days_one": "{{count}} giorno",
       "days_other": "{{count}} giorni",
-      "autoConvert": "Converti registrazioni automaticamente",
-      "autoConvertSub": "Converti automaticamente le registrazioni completate in MP4 o MKV usando FFmpeg (copia stream senza perdita).",
+      "autoConvert": "Formato di registrazioni e download",
+      "autoConvertSub": "Si applica a registrazioni, film ed episodi. Video e audio vengono copiati senza ricodifica.",
       "keepOriginal": "Nessuna (mantieni il .ts originale)",
       "streamCompatibility": "Compatibilità e sicurezza degli stream",
       "streamCompatibilitySub": "Configura la severità di sicurezza di FFmpeg durante la registrazione dei segmenti degli stream.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} min"
     },
     "failover": {
+      "hideQualityTags": "Nascondi le sigle di qualità nei nomi dei canali",
+      "preferMeasuredQuality": "Preferisci risoluzione e bitrate misurati più alti",
+      "combineFailoverRows": "Una riga per gruppo nella guida",
       "deleteAll": "Elimina tutto",
       "deleteAllTooltip": "Elimina tutti i gruppi di failover e le relative associazioni di canali",
       "deleteAllTitle": "Elimina tutti i gruppi di failover",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "Il logo è bloccato: la modifica della corrispondenza, della sorgente o dell'abbinamento automatico EPG manterrà questo logo."
   },
   "live": {
+    "internetRadio": "Radio online",
     "groupPickerDescription": "Scegli un gruppo per mostrare i suoi canali e i programmi in onda accanto agli altri widget.",
     "active": "Attivo",
     "clickPlusToSelect": "Clic su + per selezionare un canale",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} Serie TV"
   },
   "player": {
+    "atTime": "A un orario preciso",
+    "cancelTimer": "Annulla timer",
+    "playLater": "Riproduci più tardi",
+    "stopPlayback": "Interrompi riproduzione",
+    "playbackTimer": "Timer di riproduzione",
+    "gridSize": "Fino a {{total}} canali",
+    "savedLayouts": "Layout salvati",
+    "layoutName": "Nome del layout",
     "alignment": "Allineamento",
     "aspectRatio": "Proporzioni",
     "audioDelaySync": "Ritardo audio / sincronizzazione",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "È disponibile una nuova versione di ynoTV!",
     "currentLabel": "Attuale:",
     "newLabel": "Nuova:",
-    "guideAndRadioCpu": "La guida e la radio usano meno CPU.",
-    "missingHlsSegment": "La diretta può continuare anche se manca un segmento HLS.",
-    "unavailableChannels": "Il lettore rileva prima i canali non disponibili.",
+    "savedChannelGrids": "Salva e riapri griglie con fino a 16 canali in diretta.",
+    "instantRecording": "Fai clic su DVR per registrare. Fai di nuovo clic per interrompere.",
+    "safePlaylistSync": "Le playlist grandi usano meno memoria durante la sincronizzazione.",
     "whatsNew": "Novità:",
     "later": "Dopo",
     "updateNow": "Aggiorna ora",

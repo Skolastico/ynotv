@@ -1,3 +1,4 @@
+import { isLocalUrl } from '../utils/localMedia';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { RetryState } from '../components/StreamRetryOverlay';
 import { invoke } from '@tauri-apps/api/core';
@@ -71,36 +72,6 @@ export async function pushNuvioPlaybackProgress(
 }
 
 /**
- * Checks if a URL points to localhost or a private local network IP.
- */
-function isLocalUrl(urlString: string): boolean {
-  try {
-    const url = new URL(urlString);
-    const hostname = url.hostname;
-    
-    if (hostname === 'localhost' || hostname === '[::1]' || hostname === '::1') return true;
-    
-    // IPv4 local network patterns
-    if (hostname.startsWith('127.')) return true;
-    if (hostname.startsWith('10.')) return true;
-    if (hostname.startsWith('192.168.')) return true;
-    
-    // 172.16.x.x to 172.31.x.x
-    const parts = hostname.split('.');
-    if (parts.length === 4 && parts[0] === '172') {
-      const secondPart = parseInt(parts[1], 10);
-      if (secondPart >= 16 && secondPart <= 31) {
-        return true;
-      }
-    }
-    
-    return false;
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Checks if a URL is a YouTube video URL (trailers, streams).
  */
 function isYouTubeUrl(urlString?: string | null): boolean {
@@ -114,7 +85,7 @@ function isYouTubeUrl(urlString?: string | null): boolean {
  * VOD: provider extension → .m3u8 → .ts
  */
 function getStreamFallbacks(url: string, isLive: boolean): string[] {
-  if (isYouTubeUrl(url)) return [];
+  if (isYouTubeUrl(url) || isLocalUrl(url) || !/^https?:\/\//i.test(url)) return [];
   try {
     const urlObj = new URL(url);
     const pathname = urlObj.pathname;
@@ -168,7 +139,7 @@ async function tryLoadWithFallbacks(
   isCurrent: () => boolean = () => true,
   useLiveTuning = isLive
 ): Promise<{ success: boolean; url: string; error?: string }> {
-  logInfo('[Playback] Setting User-Agent:', userAgent || '(using default)');
+
 
   // On Windows let the native command apply the header together with this
   // tune. A superseded portal lookup cannot change the active stream's header.
@@ -180,32 +151,31 @@ async function tryLoadWithFallbacks(
     }
   }
 
-  logInfo('[Playback] Loading URL:', primaryUrl);
   if (!isCurrent()) return { success: false, url: primaryUrl };
   const result = await Bridge.loadVideo(primaryUrl, userAgent, useLiveTuning);
 
   if (result.success) {
-    logInfo('[Playback] Successfully loaded:', primaryUrl);
+
     return { success: true, url: primaryUrl };
   }
 
   const errorMsg = translateNativeError((result as any).error) || i18n.t('player:unknownError');
-  logWarn('[Playback] Failed to load:', primaryUrl, 'Error:', errorMsg);
+  logWarn('[Playback] Initial load failed.');
 
   const fallbacks = getStreamFallbacks(primaryUrl, isLive);
   if (fallbacks.length > 0) {
-    logInfo('[Playback] Trying fallback URLs:', fallbacks);
+    logInfo('[Playback] Trying alternative formats:', fallbacks.length);
   }
 
   for (const fallbackUrl of fallbacks) {
-    logInfo('[Playback] Trying fallback:', fallbackUrl);
+
     if (!isCurrent()) break;
     const fallbackResult = await Bridge.loadVideo(fallbackUrl, userAgent);
     if (fallbackResult.success) {
-      logInfo('[Playback] Fallback succeeded:', fallbackUrl);
+
       return { success: true, url: fallbackUrl };
     }
-    logWarn('[Playback] Fallback failed:', fallbackUrl);
+    logWarn('[Playback] Fallback failed.');
   }
 
   logError('[Playback] All URLs failed. Final error:', errorMsg);
@@ -345,35 +315,22 @@ export interface PlaybackState {
   handleCycleAudio: () => Promise<void>;
   handleToggleStats: () => Promise<void>;
   handleToggleFullscreen: () => Promise<void>;
-  syncMpvGeometry: () => Promise<void>;
   autoSelectSubtitle: () => Promise<void>;
   autoSelectAudio: () => Promise<void>;
 
-  // Layout persistence integration
-  notifyMainLoaded: (channelName: string, channelUrl: string, sourceName?: string | null) => void;
 }
 
 interface UsePlaybackOptions {
-  rememberLastChannels: boolean;
-  reopenLastOnStartup: boolean;
-  savedLayoutState: import('./useLayoutPersistence').SavedLayoutState | null;
-  mpvReadyState: boolean;
-  syncMpvGeometry?: () => Promise<void>;
-  notifyMainLoaded?: (channelName: string, channelUrl: string, sourceName?: string | null) => void;
-  /** Callback to update current channel when swapped from multiview */
-  onSetCurrentChannel?: (channel: StoredChannel | null) => void;
+  notifyMainVod?: (info: VodPlayInfo, workingUrl: string, userAgent?: string) => void;
+  notifyMainLoaded?: (channelName: string, channelUrl: string, sourceName?: string | null, channel?: StoredChannel, userAgent?: string) => void;
   /** Shared MPV listener state from parent (must be provided to avoid duplicate hook instances) */
   mpvListeners: ReturnType<typeof useMpvListeners>;
 }
 
 export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   const {
-    rememberLastChannels,
-    reopenLastOnStartup,
-    savedLayoutState,
-    mpvReadyState,
-    syncMpvGeometry,
     notifyMainLoaded,
+    notifyMainVod,
     mpvListeners,
   } = options;
 
@@ -1010,7 +967,6 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
 
     try {
       logInfo('[Playback] Loading channel:', channel.name);
-      logInfo('[Playback] Raw URL:', channel.direct_url);
 
       let resolved;
       try {
@@ -1023,8 +979,6 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       }
 
       if (!isCurrent()) return;
-      logInfo('[Playback] Resolved URL:', resolved.url);
-      logInfo('[Playback] User-Agent:', resolved.userAgent || '(default)');
       logInfo('[Playback] Source:', resolved.sourceName || channel.source_id);
 
       const isStalker = resolved.sourceType === 'stalker';
@@ -1095,7 +1049,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         }
 
         applySubtitleSettings();
-        notifyMainLoaded?.(channel.name, result.url, resolved.sourceName ?? null);
+        notifyMainLoaded?.(channel.alias || channel.name, result.url, resolved.sourceName ?? null, channel, resolved.userAgent);
 
         import('../services/video-metadata').then(({ captureAndSaveMetadata }) => {
           captureAndSaveMetadata(channel.stream_id, channel.source_id, isCurrent).catch(console.error);
@@ -1376,7 +1330,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       // The attempted set prevents getting stuck retrying one bad backup while
       // later backups are still available.
       while (currentChannelRef.current && failoverCycleStartStreamIdRef.current) {
-        const candidates = await getFailoverCandidatesAfter(failoverCycleStartStreamIdRef.current);
+        const candidates = await getFailoverCandidatesAfter(failoverCycleStartStreamIdRef.current, useSettingsStore.getState().preferMeasuredQuality);
         if (seq !== playChannelSeqRef.current) return;
         const nextChannel = candidates.find(
           candidate => !failoverAttemptedStreamIdsRef.current.has(candidate.stream_id)
@@ -1411,7 +1365,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         // If the primary fails immediately, continue through the rest of the
         // fresh cycle instead of falling into retry on the last backup.
         while (currentChannelRef.current && failoverCycleStartStreamIdRef.current) {
-          const candidates = await getFailoverCandidatesAfter(failoverCycleStartStreamIdRef.current);
+          const candidates = await getFailoverCandidatesAfter(failoverCycleStartStreamIdRef.current, useSettingsStore.getState().preferMeasuredQuality);
           if (seq !== playChannelSeqRef.current) return;
           const nextChannel = candidates.find(
             candidate => !failoverAttemptedStreamIdsRef.current.has(candidate.stream_id)
@@ -2818,6 +2772,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       });
       const fullVodInfo = { ...info, url: workingUrl };
       setVodInfo(fullVodInfo);
+      notifyMainVod?.(info, workingUrl, resolved.userAgent);
       vodInfoRef.current = fullVodInfo;
       setPlaying(true);
       applySubtitleSettings();
@@ -2897,7 +2852,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       onCloseView?.();
       return true;
     }
-  }, [setIgnoreHttpErrors, setPosition, setDuration, clearPendingSeeks, suppressStatusUpdates]);
+  }, [setIgnoreHttpErrors, setPosition, setDuration, clearPendingSeeks, suppressStatusUpdates, notifyMainVod]);
 
   // Merge late-resolved metadata into the active play (e.g. Jellyfin
   // ProviderIds that arrive after playback already started). The optional
@@ -3241,7 +3196,5 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     handleToggleFullscreen,
     autoSelectSubtitle,
     autoSelectAudio,
-    syncMpvGeometry: syncMpvGeometry || (async () => {}),
-    notifyMainLoaded: notifyMainLoaded || (() => {}),
   };
 }

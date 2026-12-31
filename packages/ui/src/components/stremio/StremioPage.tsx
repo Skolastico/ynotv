@@ -89,6 +89,8 @@ export function StremioPage({
   const [showAddonManager, setShowAddonManager] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
 
+  const landscape = useUIStore(s => s.stremioLandscape);
+  const scale = useUIStore(s => s.stremioScale);
   const stremioPosterSize = useUIStore((s) => s.stremioPosterSize);
 
   const mainRef = useRef<HTMLDivElement | null>(null);
@@ -182,7 +184,7 @@ export function StremioPage({
 
   return (
     <StremioHoverProvider>
-      <div className="stremio-page catalog-page" style={{ '--strem-poster-width': `${stremioPosterSize}px` } as React.CSSProperties}>
+      <div className="stremio-page catalog-page" data-landscape={landscape} style={{ '--strem-scale': scale / 100, '--strem-poster-width': `${stremioPosterSize}px` } as React.CSSProperties}>
         {showAddonManager && (
           <AddonManagerPanel onClose={() => setShowAddonManager(false)} />
         )}

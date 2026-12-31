@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.9.0
+
+- Save and restore layouts with up to 16 live channels. Swap the picture-in-picture view in fullscreen.
+- Click DVR to record until you stop. Use the timer to play a channel later or stop playback.
+- Large playlists use less memory during sync. The guide now supports internet radio and RTP channels.
+
 ## v2.8.1
 
 - The TV guide and radio visualizer use less CPU on Windows.

@@ -168,22 +168,25 @@ export class XtreamClient {
     }
 
     // Tauri Environment
-    if ((window as any).__TAURI__) {
+    if (typeof window !== 'undefined' && (window as any).__TAURI__) {
       try {
         const response = await tauriFetch(url, {
           method: 'GET',
+          connectTimeout: 8000,
+          signal: AbortSignal.timeout(url.includes('action=') ? 180_000 : 15_000),
           headers
         });
         if (!response.ok) {
-          const text = await response.text();
-          console.error('[Xtream] Error response body:', text);
+          await response.body?.cancel().catch(() => undefined);
           throw new Error(`Xtream API error: ${response.status} ${response.statusText}`);
         }
         // A catalogue can be tens of MB. Avoid serializing it again for logging.
         return await response.json();
       } catch (e: any) {
-        console.error('[Xtream] Tauri fetch failed:', e);
-        throw new Error(`Tauri fetch failed: ${e.message || e}`);
+        // Tauri network errors can include the full account URL.
+        const message = String(e?.message ?? e);
+        if (message.startsWith('Xtream API error:')) throw new Error(message);
+        throw new Error(/timeout|abort/i.test(message) ? 'Xtream request timed out' : 'Xtream connection failed');
       }
     }
 
@@ -227,9 +230,9 @@ export class XtreamClient {
 
     // Fallback to regular fetch (works in Node.js or when CORS is not an issue)
     // Tauri Environment
-    if ((window as any).__TAURI__) {
+    if (typeof window !== 'undefined' && (window as any).__TAURI__) {
       try {
-        const response = await tauriFetch(url, { headers });
+        const response = await tauriFetch(url, { headers, connectTimeout: 8000, signal: AbortSignal.timeout(180_000) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return await response.text();
       } catch (e) {
@@ -266,9 +269,9 @@ export class XtreamClient {
     }
   }
 
-  async getUserInfo(): Promise<{ expiry_date?: string; active_cons?: string; max_connections?: string }> {
+  async getUserInfo(auth?: XtreamAuthResponse): Promise<{ expiry_date?: string; active_cons?: string; max_connections?: string }> {
     try {
-      const authResponse = await this.authenticate();
+      const authResponse = auth ?? await this.authenticate();
 
       // Format expiry date from Unix timestamp to readable format
       let formattedExpiry: string | undefined;

@@ -1,3 +1,4 @@
+import { useUIStore } from '../../stores/uiStore';
 /**
  * VodBrowse - Virtualized gallery grid with A-Z navigation
  *
@@ -171,6 +172,7 @@ export function VodBrowse({
   const sourceNameMap = useSourceNameMap();
 
   const debouncedSearch = useDebouncedValue(search, 300);
+  const credit = useUIStore(state => type === 'movies' ? state.moviesCredit : state.seriesCredit);
 
   const { syncing: lazyLoading, progress, message, completed, hasCache } = useLazyStalkerLoader(
     type === 'movies' ? 'movies' : 'series',
@@ -178,8 +180,8 @@ export function VodBrowse({
   );
 
   const hookSort = sortBy === 'added' ? 'added' : 'name';
-  const moviesData = usePaginatedMovies(type === 'movies' ? categoryId : null, debouncedSearch, hookSort, completed);
-  const seriesData = usePaginatedSeries(type === 'series' ? categoryId : null, debouncedSearch, hookSort, completed);
+  const moviesData = usePaginatedMovies(categoryId, debouncedSearch, hookSort, completed, type === 'movies', credit);
+  const seriesData = usePaginatedSeries(categoryId, debouncedSearch, hookSort, completed, type === 'series', credit);
 
   const { items, loading: dataLoading, hasMore, loadMore } = type === 'movies' ? moviesData : seriesData;
   const loading = dataLoading || lazyLoading;

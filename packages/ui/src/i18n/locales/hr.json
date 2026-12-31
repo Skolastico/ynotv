@@ -1430,6 +1430,7 @@
       "missingUserCode": "Simkl PIN odgovor bez user_code"
     },
     "strem": {
+      "catalogScale": "Veličina prikaza kataloga",
       "title": "Strem reprodukcija",
       "description": "Izaberite kako se reprodukuju strimovi iz Stremio dodataka.",
       "pickerMode": "Režim birača strimova",
@@ -1800,6 +1801,7 @@
         "Layout": "Raspored"
       },
       "actions": {
+        "toggleDeinterlace": "Uklanjanje ispreplitanja (MPV)",
         "togglePlay": "Reprodukuj / Pauza",
         "toggleMute": "Utišaj / Uključi zvuk",
         "cycleSubtitle": "Promijeni titlove (starije)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "Podesivo u Postavke → Prečice"
     },
     "exportImport": {
+      "favoriteWarning": "Izvoze se samo izravne poveznice. Mogu sadržavati lozinke. Ne dijelite datoteku.",
       "autoBackup": {
         "title": "Automatska sigurnosna kopija",
         "description": "Automatski sprema datoteku sigurnosne kopije u redovitim intervalima, koristeći isti format kao opcija Izvoz ispod.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "Neograničeno (dok prostor ne bude potreban)",
       "days_one": "{{count}} dan",
       "days_other": "{{count}} dana",
-      "autoConvert": "Automatski konvertuj snimke",
-      "autoConvertSub": "Automatski konvertujte završene snimke u MP4 ili MKV koristeći FFmpeg (bezgubitno kopiranje strima).",
+      "autoConvert": "Format snimki i preuzimanja",
+      "autoConvertSub": "Za snimke, filmove i epizode. Slika i zvuk kopiraju se bez ponovnog kodiranja.",
       "keepOriginal": "Nijedan (zadrži originalni .ts)",
       "streamCompatibility": "Kompatibilnost i bezbednost strimova",
       "streamCompatibilitySub": "Konfigurišite nivo bezbednosti FFmpeg-a pri snimanju segmenata strimova.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} min"
     },
     "failover": {
+      "hideQualityTags": "Sakrij oznake kvalitete u nazivima kanala",
+      "preferMeasuredQuality": "Prednost najvišoj izmjerenoj razlučivosti i brzini prijenosa",
+      "combineFailoverRows": "Jedan redak po grupi u vodiču",
       "deleteAll": "Obriši sve",
       "deleteAllTooltip": "Obriši sve grupe za prebacivanje i njihova povezivanja kanala",
       "deleteAllTitle": "Obriši sve grupe za prebacivanje",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "Logotip je zaključan — promjena EPG podudaranja, izvora ili automatskog podudaranja sačuvat će ovaj logotip."
   },
   "live": {
+    "internetRadio": "Internetski radio",
     "groupPickerDescription": "Odaberite grupu za prikaz njezinih kanala i trenutačnih emisija uz ostale widgete.",
     "active": "Aktivan",
     "clickPlusToSelect": "Kliknite + da izaberete kanal",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} TV emisije"
   },
   "player": {
+    "atTime": "U određeno vrijeme",
+    "cancelTimer": "Otkaži mjerač vremena",
+    "playLater": "Reproduciraj kasnije",
+    "stopPlayback": "Zaustavi reprodukciju",
+    "playbackTimer": "Mjerač vremena reprodukcije",
+    "gridSize": "Do {{total}} kanala",
+    "savedLayouts": "Spremljeni rasporedi",
+    "layoutName": "Naziv rasporeda",
     "alignment": "Poravnanje",
     "aspectRatio": "Odnos širine i visine",
     "audioDelaySync": "Kašnjenje zvuka / sinkronizacija",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "Dostupna je nova verzija ynoTV-a!",
     "currentLabel": "Trenutna:",
     "newLabel": "Nova:",
-    "guideAndRadioCpu": "Vodič i radio manje opterećuju procesor.",
-    "missingHlsSegment": "Prijenos uživo može se nastaviti ako nedostaje HLS segment.",
-    "unavailableChannels": "Reproduktor brže prepoznaje nedostupne kanale.",
+    "savedChannelGrids": "Spremite i ponovno otvorite rasporede s do 16 kanala uživo.",
+    "instantRecording": "Kliknite DVR za snimanje. Kliknite ponovno za zaustavljanje.",
+    "safePlaylistSync": "Sinkronizacija velikih popisa za reprodukciju troši manje memorije.",
     "whatsNew": "Što je novo:",
     "later": "Kasnije",
     "updateNow": "Ažuriraj sada",

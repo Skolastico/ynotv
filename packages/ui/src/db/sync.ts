@@ -1,3 +1,4 @@
+import { isProviderFailure } from './providerFailure';
 import { db, clearSourceData, clearVodData, restoreUserCustomizations, type SourceMeta, type StoredProgram, type StoredMovie, type StoredSeries, type StoredEpisode, type VodCategory } from './index';
 import i18n, { translateNativeError } from '../i18n';
 import { fetchAndParseM3U, parseM3U, XtreamClient, StalkerClient } from '@ynotv/local-adapter';
@@ -2436,7 +2437,7 @@ async function syncSourceInternal(source: Source, onProgress?: (msg: string) => 
       const trimmedUrl = backupUrl.trim();
       if (!trimmedUrl) continue;
 
-      debugLog(`Primary URL failed. Trying backup URL: ${trimmedUrl}`, 'sync');
+      debugLog('Primary URL failed. Trying the next backup.', 'sync');
       onProgress?.(i18n.t('common:primaryUrlFailedTryingBackup', { url: trimmedUrl }));
 
       const backupSource: Source = { ...source, url: trimmedUrl };
@@ -2455,7 +2456,7 @@ async function syncSourceInternal(source: Source, onProgress?: (msg: string) => 
         try {
           if (window.storage) {
             await window.storage.saveSource(updatedSource);
-            debugLog(`Backup URL succeeded. Swapped primary to ${trimmedUrl} and moved old primary to backups.`, 'sync');
+            debugLog('Swapped provider to the working backup.', 'sync');
           }
         } catch (saveErr) {
           debugLog(`Failed to save updated source after backup swap: ${saveErr}`, 'sync');
@@ -2481,28 +2482,6 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
   const timerLabel = (label: string) => `${label}: ${source.name}`;
   console.time(timerLabel('sync-total'));
   try {
-    // Wait, we need to fetch settings BEFORE clearing data
-
-
-    // 1. Fetch existing data for incremental sync
-    debugLog(`Fetching existing data for incremental sync: ${source.id}`, 'sync');
-    onProgress?.(i18n.t('common:checkingExistingData'));
-
-    // Get existing categories to preserve settings
-    const existingCategories = await db.categories.where('source_id').equals(source.id).toArray();
-    const categorySettingsMap = new Map(existingCategories.map(c => [
-      c.category_id,
-      { enabled: c.enabled, display_order: c.display_order, filter_words: c.filter_words }
-    ]));
-    const existingCategoryIds = new Set(existingCategories.map(c => c.category_id));
-
-    // Get existing channels with their settings (favorites, etc.)
-    const existingChannels = await db.channels.where('source_id').equals(source.id).toArray();
-    const existingChannelMap = new Map(existingChannels.map(c => [c.stream_id, c]));
-    const favoriteChannelsSet = new Set(
-      existingChannels.filter(c => c.is_favorite).map(c => c.stream_id)
-    );
-
     let channels: Channel[] = [];
     let categories: Category[] = [];
     let epgUrl: string | undefined;
@@ -2512,6 +2491,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
     let localPlaylistNeedsRetry = false;
 
     let nativeSyncComplete = false;
+    let connectionFailed = false;
     let nativeChannelsCount = 0;
     let nativeCategoriesCount = 0;
 
@@ -2525,7 +2505,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
     if ((window as any).__TAURI__ && !source.vod_only && !isLocalPlaylist && !isLegacyLocal) {
       try {
         if (source.type === 'm3u') {
-          debugLog(`Native Rust Sync for M3U: ${source.url}`, 'sync');
+          debugLog(`Native Rust Sync for M3U: ${source.id}`, 'sync');
           onProgress?.(i18n.t('common:syncingNativeEngine'));
           const result = await invoke<any>('sync_m3u_source', {
             sourceId: source.id,
@@ -2533,33 +2513,15 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
             userAgent: source.user_agent || null
           });
 
-          // Process fast deletions natively
-          onProgress?.(i18n.t('common:cleaningStaleChannels'));
-          const existingChannels = await db.channels.where('source_id').equals(source.id).toArray();
-          const existingChannelIds = existingChannels.map(c => c.stream_id);
-          const newChannelIdSet = new Set(result.parsed_channel_ids || []);
-          const staleChannelIds = (existingChannelIds as string[]).filter(id => !newChannelIdSet.has(id));
-          if (staleChannelIds.length > 0) {
-            await bulkOps.deleteChannels(staleChannelIds);
-            channels = existingChannels.filter(c => newChannelIdSet.has(c.stream_id)) as Channel[];
-          } else {
-            channels = existingChannels as Channel[];
-          }
-
-          const existingCategories = await db.categories.where('source_id').equals(source.id).toArray();
-          const existingCategoryIds = existingCategories.map(c => c.category_id);
-          const newCategoryIdSet = new Set(result.parsed_category_ids || []);
-          const staleCategoryIds = (existingCategoryIds as string[]).filter(id => !newCategoryIdSet.has(id));
-          if (staleCategoryIds.length > 0) await bulkOps.deleteCategories(staleCategoryIds);
-
           epgUrl = result.epg_url || undefined;
-          nativeChannelsCount = result.parsed_channel_ids?.length || 0;
-          nativeCategoriesCount = result.parsed_category_ids?.length || 0;
+          nativeChannelsCount = result.channels.inserted + result.channels.updated;
+          nativeCategoriesCount = result.categories.inserted + result.categories.updated;
           nativeSyncComplete = true;
 
           // Enrich with Xtream catchup data if configured
           const xtreamCatchup = (source as any).xtream_catchup;
-          if (xtreamCatchup && channels.length > 0) {
+          if (xtreamCatchup?.url && xtreamCatchup.username && xtreamCatchup.password && nativeChannelsCount > 0) {
+            channels = await db.channels.where('source_id').equals(source.id).toArray() as Channel[];
             // Extract xtream_stream_id from URLs (Rust native sync doesn't do this)
             const { extractXtreamStreamId } = await import('@ynotv/local-adapter');
             channels = channels.map(ch => ({
@@ -2584,9 +2546,12 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
           onProgress?.(i18n.t('common:connectingXtream'));
           const client = new XtreamClient({ baseUrl: source.url, username: source.username, password: source.password, userAgent: source.user_agent }, source.id);
           const connTest = await client.testConnection();
-          if (!connTest.success) throw new Error(translateNativeError(connTest.error) || i18n.t('common:connectionFailed'));
+          if (!connTest.success) {
+            connectionFailed = true;
+            throw new Error(translateNativeError(connTest.error) || i18n.t('common:connectionFailed'));
+          }
 
-          const userInfo = await client.getUserInfo();
+          const userInfo = await client.getUserInfo(connTest.info);
           (source as any)._xtream_expiry = userInfo.expiry_date;
           (source as any)._xtream_active_cons = userInfo.active_cons;
           (source as any)._xtream_max_connections = userInfo.max_connections;
@@ -2606,7 +2571,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
             epgUrl = `${url}${portSuffix}/xmltv.php?username=${source.username}&password=${source.password}`;
           }
 
-          debugLog(`Native Rust Sync for Xtream: ${source.url}`, 'sync');
+          debugLog(`Native Rust Sync for Xtream: ${source.id}`, 'sync');
           onProgress?.(i18n.t('common:syncingNativeEngine'));
           const result = await invoke<any>('sync_xtream_source', {
             sourceId: source.id,
@@ -2616,38 +2581,41 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
             userAgent: source.user_agent || null
           });
 
-          // Process fast deletions
-          onProgress?.(i18n.t('common:cleaningStaleChannels'));
-          const existingChannels = await db.channels.where('source_id').equals(source.id).toArray();
-          const existingChannelIds = existingChannels.map(c => c.stream_id);
-          const newChannelIdSet = new Set(result.parsed_channel_ids || []);
-          const staleChannelIds = (existingChannelIds as string[]).filter(id => !newChannelIdSet.has(id));
-          if (staleChannelIds.length > 0) {
-            await bulkOps.deleteChannels(staleChannelIds);
-            channels = existingChannels.filter(c => newChannelIdSet.has(c.stream_id)) as Channel[];
-          } else {
-            channels = existingChannels as Channel[];
-          }
-
-          const existingCategories = await db.categories.where('source_id').equals(source.id).toArray();
-          const existingCategoryIds = existingCategories.map(c => c.category_id);
-          const newCategoryIdSet = new Set(result.parsed_category_ids || []);
-          const staleCategoryIds = (existingCategoryIds as string[]).filter(id => !newCategoryIdSet.has(id));
-          if (staleCategoryIds.length > 0) await bulkOps.deleteCategories(staleCategoryIds);
-
-          nativeChannelsCount = result.parsed_channel_ids?.length || 0;
-          nativeCategoriesCount = result.parsed_category_ids?.length || 0;
+          nativeChannelsCount = result.channels.inserted + result.channels.updated;
+          nativeCategoriesCount = result.categories.inserted + result.categories.updated;
           nativeSyncComplete = true;
         }
       } catch (err: any) {
          // Tauri v2 rejects with a string, not always an Error — extract the
          // real reason so lock failures aren't logged as "undefined".
          const msg = err instanceof Error ? err.message : typeof err === 'string' ? err : JSON.stringify(err ?? 'unknown error');
+         if (msg === 'EMPTY_PLAYLIST') throw new Error(i18n.t('common:noChannelsFound'));
+         // A second HTTP request cannot fix a refused or unreachable provider.
+         // Let syncSourceInternal try its configured backups instead.
+         if (connectionFailed || nativeSyncComplete || isProviderFailure(msg)) throw new Error(msg);
          debugLog(`Native sync failed: ${msg}, falling back to legacy JS parser...`, 'sync');
       }
     }
 
     if (!nativeSyncComplete) {
+    // Only the legacy parser needs previous rows. The native transaction keeps
+    // user choices itself and never sends the full catalog through the WebView.
+    onProgress?.(i18n.t('common:checkingExistingData'));
+    // Get existing categories to preserve settings
+    const existingCategories = await db.categories.where('source_id').equals(source.id).toArray();
+    const categorySettingsMap = new Map(existingCategories.map(c => [
+      c.category_id,
+      { enabled: c.enabled, display_order: c.display_order, filter_words: c.filter_words }
+    ]));
+    const existingCategoryMap = new Map(existingCategories.map(c => [c.category_id, c]));
+
+    // Get existing channels with their settings (favorites, etc.)
+    const existingChannels = await db.channels.where('source_id').equals(source.id).toArray();
+    const existingChannelMap = new Map(existingChannels.map(c => [c.stream_id, c]));
+    const favoriteChannelsSet = new Set(
+      existingChannels.filter(c => c.is_favorite).map(c => c.stream_id)
+    );
+
     if (source.type === 'm3u') {
       // Check if this is a local imported file (not a remote URL)
       if (isLocalPlaylist || isLegacyLocal) {
@@ -2708,7 +2676,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
           // A file import from before the path was recorded: the channels were
           // parsed into the database at import time and there is nothing left to
           // re-read, so this can only report what is cached.
-          debugLog(`Legacy local import detected: ${source.url}`, 'sync');
+          debugLog(`Legacy local import detected: ${source.id}`, 'sync');
           onProgress?.(i18n.t('common:loadingLocalPlaylist'));
 
           const cachedChannels = await db.channels.where('source_id').equals(source.id).toArray();
@@ -2726,7 +2694,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
         }
       } else {
         // Remote M3U URL - fetch and parse
-        debugLog(`Fetching M3U from: ${source.url}`, 'sync');
+        debugLog(`Fetching M3U from: ${source.id}`, 'sync');
         onProgress?.(i18n.t('common:fetchingM3uPlaylist'));
         const result = await fetchAndParseM3U(source.url, source.id, source.user_agent);
         channels = result.channels;
@@ -2744,7 +2712,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
         throw new Error(i18n.t('common:xtreamRequiresCredentials'));
       }
 
-      debugLog(`Initializing Xtream client for: ${source.url} (UA: ${source.user_agent || 'none'})`, 'sync');
+      debugLog(`Initializing Xtream client for: ${source.id} (UA: ${source.user_agent || 'none'})`, 'sync');
       onProgress?.(i18n.t('common:connectingXtream'));
       const client = new XtreamClient(
         {
@@ -2767,7 +2735,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
 
       // Fetch user info (expiry date, connections)
       debugLog('Fetching Xtream user info...', 'sync');
-      const userInfo = await client.getUserInfo();
+      const userInfo = await client.getUserInfo(connTest.info);
       if (userInfo.expiry_date) {
         debugLog(`Account expiry: ${userInfo.expiry_date}`, 'sync');
       }
@@ -2816,7 +2784,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
         throw new Error(i18n.t('common:stalkerRequiresMac'));
       }
 
-      debugLog(`Initializing Stalker client for: ${source.url}`, 'sync');
+      debugLog(`Initializing Stalker client for: ${source.id}`, 'sync');
       onProgress?.(i18n.t('common:connectingStalker'));
       const client = new StalkerClient(
         { baseUrl: source.url, mac: source.mac, userAgent: source.user_agent },
@@ -2839,7 +2807,6 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
       categories = await client.getLiveCategories();
       debugLog(`Got ${categories.length} categories`, 'sync');
       if (categories.length > 0) {
-        debugLog(`First category: ${JSON.stringify(categories[0])}`, 'sync');
       }
 
       debugLog('Fetching Stalker live streams...', 'sync');
@@ -2847,7 +2814,6 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
       channels = await client.getLiveStreams();
       debugLog(`Got ${channels.length} channels`, 'sync');
       if (channels.length > 0) {
-        debugLog(`First channel: ${JSON.stringify(channels[0])}`, 'sync');
       } else {
         debugLog('WARNING: No channels returned from Stalker client!', 'sync');
       }
@@ -2862,6 +2828,10 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
     if (isSourceDeleted(source.id)) {
       debugLog(`Source ${source.id} was deleted during sync, skipping write`, 'sync');
       return { success: false, channelCount: 0, categoryCount: 0, programCount: 0, error: 'Source deleted' };
+    }
+
+    if (!source.vod_only && !channels.length && !localPlaylistNeedsRetry) {
+      throw new Error(i18n.t('common:noChannelsFound'));
     }
 
     // If vod_only is enabled, skip channel and category sync entirely
@@ -2922,11 +2892,12 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
       } else {
         // Check if channel data changed (compare key fields)
         const categoriesChanged = channel.category_ids?.length !== existing.category_ids?.length || 
-            (channel.category_ids && existing.category_ids && channel.category_ids[0] !== existing.category_ids[0]);
+            channel.category_ids?.some((id, i) => id !== existing.category_ids?.[i]);
             
         const hasChanged =
           existing.name !== channel.name ||
           existing.direct_url !== channel.direct_url ||
+          existing.stream_type !== channel.stream_type ||
           existing.channel_num !== channel.channel_num ||
           existing.provider_order !== channel.provider_order ||
           existing.epg_channel_id !== channel.epg_channel_id ||
@@ -2953,7 +2924,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
     const categoriesToUpdate: (Category & { enabled?: boolean; display_order?: number; filter_words?: string[]; folder_id?: string | null })[] = [];
 
     for (const cat of categories) {
-      const existing = existingCategories.find(c => c.category_id === cat.category_id);
+      const existing = existingCategoryMap.get(cat.category_id);
       if (!existing) {
         // New category
         categoriesToAdd.push(cat);
@@ -3119,7 +3090,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
         expiry_date: meta.expiry_date,
         active_cons: meta.active_cons,
         max_connections: meta.max_connections,
-        error: meta.error,
+        error: meta.error ?? '',
         epg_timeshift_hours: source.epg_timeshift_hours ?? 0,
       });
     } catch (metaErr) {
@@ -3146,9 +3117,15 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
     const shouldLoadEpg = !source.vod_only && (source.auto_load_epg ?? (source.type === 'xtream'));
 
     console.log(`[EPG] EPG sync decision for ${source.name}: vod_only=${source.vod_only}, auto_load_epg=${source.auto_load_epg}, shouldLoadEpg=${shouldLoadEpg}`);
-    console.log(`[EPG] Debug - epgUrl (from sourceMeta/M3U): ${epgUrl || 'undefined'}`);
-    console.log(`[EPG] Debug - source.epg_url (manual override, raw): ${source.epg_url || 'undefined'}`);
-    console.log(`[EPG] Debug - source.epg_url (manual override, fixed): ${fixDuplicatedUrl(source.epg_url) || 'undefined'}`);
+    const fixedEpgUrl = fixDuplicatedUrl(source.epg_url);
+    const needsChannelMap = (shouldLoadEpg && (source.type === 'xtream' || !!epgUrl))
+      || !!fixedEpgUrl || !!source.additional_epg_urls?.length;
+    if (nativeSyncComplete && needsChannelMap && !channels.length) {
+      // Only three columns are used to map the XML guide. No URLs, logos or
+      // category arrays need to cross IPC just to match programme names.
+      channels = await db.channels.where('source_id').equals(source.id)
+        .select(['stream_id', 'epg_channel_id', 'name']).toArray() as Channel[];
+    }
 
     if (shouldLoadEpg && source.type === 'xtream' && source.username && source.password) {
       // Xtream: use built-in EPG endpoint (or override if provided)
@@ -3179,10 +3156,8 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
     }
 
     // If user provided a manual EPG URL override, use that (skip for VOD-only sources)
-    const fixedEpgUrl = fixDuplicatedUrl(source.epg_url);
     if (fixedEpgUrl && !shouldLoadEpg && !source.vod_only) {
       debugLog('Syncing EPG from manual URL override...', 'epg');
-      console.log(`[EPG] Debug - About to call syncEpgFromUrl with manual URL: ${fixedEpgUrl}`);
       onProgress?.(i18n.t('common:updatingEpgManualUrl'));
       console.time(timerLabel('sync-epg-manual'));
       programCount = await syncEpgFromUrl(source, fixedEpgUrl, channels);
@@ -3201,7 +3176,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
       debugLog(`Additional EPG waterfall complete: ${additionalCount} programs`, 'epg');
     }
 
-    debugLog(`Sync complete for ${source.name}: ${channels.length} channels, ${categories.length} categories, ${programCount} programs`, 'sync');
+    debugLog(`Sync complete for ${source.name}: ${finalChannelCount} channels, ${finalCategoryCount} categories, ${programCount} programs`, 'sync');
     console.timeEnd(timerLabel('sync-total'));
     debugLog(`Total sync time: ${((performance.now() - startTime) / 1000).toFixed(2)}s`, 'sync');
 
@@ -3242,18 +3217,17 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
       await alignOverriddenChannelPrograms(source.id);
     }
 
-    // Checkpoint WAL after sync completes to reclaim space
-    // TRUNCATE mode = wait for all readers/writers, then checkpoint and truncate WAL to 0
+    // A provider finishing during a parallel import must not wait on other writers.
     try {
-      await db.checkpoint('TRUNCATE');
+      await db.checkpoint('PASSIVE');
     } catch (err) {
-      console.error(`[Sync] TRUNCATE checkpoint failed for ${source.name}:`, err);
+      console.error(`[Sync] PASSIVE checkpoint failed for ${source.name}:`, err);
     }
 
     return {
       success: true,
-      channelCount: channels.length,
-      categoryCount: categories.length,
+      channelCount: finalChannelCount,
+      categoryCount: finalCategoryCount,
       programCount,
       epgUrl,
     };
@@ -3269,9 +3243,7 @@ async function _doSyncSourceImpl(source: Source, onProgress?: (msg: string) => v
         // Use bulkOps.updateSourceMeta to preserve existing fields
         await bulkOps.updateSourceMeta({
           source_id: source.id,
-          last_synced: new Date().toISOString(),
-          channel_count: 0,
-          category_count: 0,
+          // Keep the last successful counts and timestamp for offline viewing.
           error: errorMsg,
         });
       } catch (dbError) {
@@ -3533,6 +3505,23 @@ export async function getSyncStatus(): Promise<SourceMeta[]> {
 
 // Sync VOD movies for a single source (Xtream or Stalker)
 // Uses safe update pattern: fetch new data first, only update if successful
+// Stalker supplies category lists separately. An empty item list is expected here,
+// even when a previous on-demand fetch has already filled the local catalog.
+async function updateStalkerCategories(
+  sourceId: string, type: 'movie' | 'series', categories: VodCategory[], count: number
+) {
+  if (!categories.length) {
+    const cached = await db.vodCategories.whereRaw('source_id = ? AND type = ?', [sourceId, type]).count();
+    return { count, categoryCount: cached, skipped: cached > 0 || count > 0 };
+  }
+  await db.vodCategories.bulkPut(categories);
+  await db.vodCategories.whereRaw(
+    'source_id = ? AND type = ? AND category_id NOT IN (SELECT value FROM json_each(?))',
+    [sourceId, type, JSON.stringify(categories.map(category => category.category_id))]
+  ).delete();
+  return { count, categoryCount: categories.length };
+}
+
 export async function syncVodMovies(
   source: Source,
   sharedClient?: XtreamClient | StalkerClient
@@ -3557,28 +3546,6 @@ export async function syncVodMovies(
         userAgent: source.user_agent || null
       });
 
-      debugLog(`[Native VOD] Successfully parsed ${result.parsed_content_ids.length} movies`, 'vod');
-
-      // 1. Delete stale categories
-      const existingCategories = await db.vodCategories.whereRaw('source_id = ? AND type = ?', [source.id, 'movie']).toArray();
-      const existingCategoryIds = existingCategories.map(c => c.category_id);
-      const newCategoryIds = new Set(result.parsed_category_ids || []);
-      const staleCategoryIds = existingCategoryIds.filter(id => !newCategoryIds.has(id));
-      if (staleCategoryIds.length > 0) {
-        debugLog(`[Native VOD] Removing ${staleCategoryIds.length} stale movie categories`, 'vod');
-        await db.vodCategories.bulkDelete(staleCategoryIds);
-      }
-
-      // 2. Delete stale movies
-      const existingMovies = await db.vodMovies.where('source_id').equals(source.id).select(['stream_id']).toArray();
-      const existingMovieIds = existingMovies.map(m => m.stream_id);
-      const newMovieIds = new Set(result.parsed_content_ids || []);
-      const staleMovieIds = existingMovieIds.filter(id => !newMovieIds.has(id));
-      if (staleMovieIds.length > 0) {
-        debugLog(`[Native VOD] Removing ${staleMovieIds.length} stale movies`, 'vod');
-        await db.vodMovies.bulkDelete(staleMovieIds);
-      }
-
       // Notify UI
       dbEvents.notify('vodMovies', 'add');
       dbEvents.notify('vodCategories', 'add');
@@ -3590,6 +3557,11 @@ export async function syncVodMovies(
 
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      if (msg === 'EMPTY_PLAYLIST') {
+        const count = await db.vodMovies.where('source_id').equals(source.id).count();
+        return { count, categoryCount: 0, skipped: count > 0 };
+      }
+      if (isProviderFailure(msg)) throw new Error(msg);
       console.warn(`[Native VOD] Rust movies sync failed, falling back to JS: ${msg}`);
       // Fall through to JS legacy logic below
     }
@@ -3630,7 +3602,7 @@ export async function syncVodMovies(
 
   // Check if fetch returned empty when we have existing data
   const existingCount = await db.vodMovies.where('source_id').equals(source.id).count();
-  if (movies.length === 0 && existingCount > 0) {
+  if (source.type !== 'stalker' && movies.length === 0 && existingCount > 0) {
     console.warn('[VOD Movies] Fetch returned empty but we have existing data, keeping it');
     return { count: existingCount, categoryCount: 0, skipped: true };
   }
@@ -3656,6 +3628,10 @@ export async function syncVodMovies(
       display_order: settings?.display_order ?? cat.display_order,
     };
   });
+
+  if (source.type === 'stalker') {
+    return updateStalkerCategories(source.id, 'movie', vodCategories, existingCount);
+  }
 
   // Get only enriched existing movies to preserve tmdb_id and other enrichments
   // This is much faster than loading ALL movies - only movies with enrichments matter
@@ -3782,28 +3758,6 @@ export async function syncVodSeries(
         userAgent: source.user_agent || null
       });
 
-      debugLog(`[Native VOD] Successfully parsed ${result.parsed_content_ids.length} series`, 'vod');
-
-      // 1. Delete stale categories
-      const existingCategories = await db.vodCategories.whereRaw('source_id = ? AND type = ?', [source.id, 'series']).toArray();
-      const existingCategoryIds = existingCategories.map(c => c.category_id);
-      const newCategoryIds = new Set(result.parsed_category_ids || []);
-      const staleCategoryIds = existingCategoryIds.filter(id => !newCategoryIds.has(id));
-      if (staleCategoryIds.length > 0) {
-        debugLog(`[Native VOD] Removing ${staleCategoryIds.length} stale series categories`, 'vod');
-        await db.vodCategories.bulkDelete(staleCategoryIds);
-      }
-
-      // 2. Delete stale series
-      const existingSeries = await db.vodSeries.where('source_id').equals(source.id).select(['series_id']).toArray();
-      const existingSeriesIds = existingSeries.map(s => s.series_id);
-      const newSeriesIds = new Set(result.parsed_content_ids || []);
-      const staleSeriesIds = existingSeriesIds.filter(id => !newSeriesIds.has(id));
-      if (staleSeriesIds.length > 0) {
-        debugLog(`[Native VOD] Removing ${staleSeriesIds.length} stale series`, 'vod');
-        await db.vodSeries.bulkDelete(staleSeriesIds);
-      }
-
       // Notify UI
       dbEvents.notify('vodSeries', 'add');
       dbEvents.notify('vodCategories', 'add');
@@ -3815,6 +3769,11 @@ export async function syncVodSeries(
 
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      if (msg === 'EMPTY_PLAYLIST') {
+        const count = await db.vodSeries.where('source_id').equals(source.id).count();
+        return { count, categoryCount: 0, skipped: count > 0 };
+      }
+      if (isProviderFailure(msg)) throw new Error(msg);
       console.warn(`[Native VOD] Rust series sync failed, falling back to JS: ${msg}`);
       // Fall through to JS legacy logic below
     }
@@ -3857,7 +3816,7 @@ export async function syncVodSeries(
 
   // Check if fetch returned empty when we have existing data
   const existingCount = await db.vodSeries.where('source_id').equals(source.id).count();
-  if (series.length === 0 && existingCount > 0) {
+  if (source.type !== 'stalker' && series.length === 0 && existingCount > 0) {
     console.warn('[VOD Series] Fetch returned empty but we have existing data, keeping it');
     return { count: existingCount, categoryCount: 0, skipped: true };
   }
@@ -3883,6 +3842,10 @@ export async function syncVodSeries(
       display_order: settings?.display_order ?? cat.display_order,
     };
   });
+
+  if (source.type === 'stalker') {
+    return updateStalkerCategories(source.id, 'series', vodCategories, existingCount);
+  }
 
   // Get only enriched existing series to preserve tmdb_id and other enrichments
   const existingSeries = await db.vodSeries
@@ -4319,16 +4282,22 @@ async function _doSyncVodForSource(source: Source): Promise<VodSyncResult> {
       console.log('[VOD Sync] Created shared StalkerClient for token reuse');
     }
 
-    const [moviesResult, seriesResult] = await Promise.all([
+    // Wait for both writes before switching a failed source to a backup.
+    // Otherwise an old response can overwrite the newer provider's catalog.
+    const [movies, series] = await Promise.allSettled([
       syncVodMovies(source, sharedClient),
       syncVodSeries(source, sharedClient),
     ]);
+    if (movies.status === 'rejected') throw movies.reason;
+    if (series.status === 'rejected') throw series.reason;
+    const moviesResult = movies.value;
+    const seriesResult = series.value;
 
     await bulkOps.updateSourceMeta({
       source_id: source.id,
-      vod_movie_count: moviesResult.count,
-      vod_series_count: seriesResult.count,
-      vod_last_synced: new Date().toISOString(),
+      vod_movie_count: moviesResult.skipped ? undefined : moviesResult.count,
+      vod_series_count: seriesResult.skipped ? undefined : seriesResult.count,
+      vod_last_synced: moviesResult.skipped || seriesResult.skipped ? undefined : new Date().toISOString(),
     });
 
     return {
@@ -4374,7 +4343,8 @@ export async function syncAllVod(): Promise<Map<string, VodSyncResult>> {
   );
 
   // Sync VOD with concurrency limit of 5
-  const CONCURRENCY_LIMIT = 5;
+  // Each source downloads two potentially large catalogs at the same time.
+  const CONCURRENCY_LIMIT = 2;
 
   for (let i = 0; i < vodSources.length; i += CONCURRENCY_LIMIT) {
     const batch = vodSources.slice(i, i + CONCURRENCY_LIMIT);

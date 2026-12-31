@@ -137,15 +137,17 @@ export async function resolveSourceItems(
       }
 
       const tmdbType = (source.tmdbSourceType || '').toLowerCase();
+      // A film collection is a single list of parts, not a paginated catalog.
+      if (tmdbType === 'collection' && source.tmdbId && skip > 0) return [];
       let endpoint = '';
       const authQuery = isJwt ? '' : `api_key=${encodeURIComponent(apiKey)}&`;
 
       if (tmdbType === 'collection' && source.tmdbId) {
         endpoint = `https://api.themoviedb.org/3/collection/${source.tmdbId}?${authQuery}`;
       } else if (tmdbType === 'list' && source.tmdbId) {
-        endpoint = `https://api.themoviedb.org/3/list/${source.tmdbId}?${authQuery}`;
+        endpoint = `https://api.themoviedb.org/3/list/${source.tmdbId}?${authQuery}page=${Math.floor(skip / 20) + 1}`;
       } else if (source.tmdbId) {
-        endpoint = `https://api.themoviedb.org/3/list/${source.tmdbId}?${authQuery}`;
+        endpoint = `https://api.themoviedb.org/3/list/${source.tmdbId}?${authQuery}page=${Math.floor(skip / 20) + 1}`;
       } else {
         const media = source.mediaType === 'tv' ? 'tv' : 'movie';
         endpoint = `https://api.themoviedb.org/3/discover/${media}?${authQuery}sort_by=popularity.desc&page=${Math.floor(skip / 20) + 1}`;
@@ -156,10 +158,10 @@ export async function resolveSourceItems(
       const json = await res.json();
 
       const rawItems: any[] = json.parts || json.items || json.results || [];
-      return rawItems.map((raw: any) => {
+      return rawItems.filter(raw => raw?.imdb_id || raw?.id).map((raw: any) => {
         const isTv = raw.first_air_date !== undefined || raw.name !== undefined;
         return {
-          id: raw.imdb_id || (raw.id ? `tmdb:${raw.id}` : Math.random().toString(36).substring(2)),
+          id: raw.imdb_id || `tmdb:${raw.id}`,
           type: isTv ? 'series' : 'movie',
           name: raw.name || raw.title || 'Untitled',
           poster: getTmdbImageUrl(raw.poster_path, 'w500') || undefined,

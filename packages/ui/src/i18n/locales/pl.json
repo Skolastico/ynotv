@@ -1430,6 +1430,7 @@
       "missingUserCode": "Odpowiedź PIN Simkl bez user_code"
     },
     "strem": {
+      "catalogScale": "Skala katalogu",
       "title": "Odtwarzanie Strem",
       "description": "Wybierz, jak odtwarzane są strumienie z dodatków Stremio.",
       "pickerMode": "Tryb wyboru strumieni",
@@ -1800,6 +1801,7 @@
         "Layout": "Układ"
       },
       "actions": {
+        "toggleDeinterlace": "Usuwanie przeplotu (MPV)",
         "togglePlay": "Odtwórz / Pauza",
         "toggleMute": "Wycisz / Włącz dźwięk",
         "cycleSubtitle": "Przełącz napisy (starsze)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "Konfigurowalne w Ustawieniach → Skróty"
     },
     "exportImport": {
+      "favoriteWarning": "Eksportowane są tylko bezpośrednie linki. Mogą zawierać hasła. Nie udostępniaj pliku.",
       "autoBackup": {
         "title": "Automatyczna kopia zapasowa",
         "description": "Automatycznie zapisuje plik kopii zapasowej w regularnych odstępach czasu, w tym samym formacie co opcja Eksportuj poniżej.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "Bezterminowo (dopóki miejsce nie będzie potrzebne)",
       "days_one": "{{count}} dzień",
       "days_other": "{{count}} dni",
-      "autoConvert": "Automatycznie konwertuj nagrania",
-      "autoConvertSub": "Automatycznie konwertuj ukończone nagrania do MP4 lub MKV za pomocą FFmpeg (bezstratna kopia strumienia).",
+      "autoConvert": "Format nagrań i pobranych plików",
+      "autoConvertSub": "Dotyczy nagrań, filmów i odcinków. Obraz i dźwięk są kopiowane bez ponownego kodowania.",
       "keepOriginal": "Brak (zachowaj oryginalny .ts)",
       "streamCompatibility": "Zgodność i bezpieczeństwo strumieni",
       "streamCompatibilitySub": "Skonfiguruj rygorystyczność bezpieczeństwa FFmpeg podczas nagrywania segmentów strumieni.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} minuty"
     },
     "failover": {
+      "hideQualityTags": "Ukryj oznaczenia jakości w nazwach kanałów",
+      "preferMeasuredQuality": "Preferuj najwyższą zmierzoną rozdzielczość i przepływność",
+      "combineFailoverRows": "Jeden wiersz przewodnika na grupę",
       "deleteAll": "Usuń wszystko",
       "deleteAllTooltip": "Usuń wszystkie grupy failover i ich przypisania kanałów",
       "deleteAllTitle": "Usuń wszystkie grupy failover",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "Logo jest zablokowane — zmiana dopasowania, źródła lub automatycznego dopasowania EPG zachowa to logo."
   },
   "live": {
+    "internetRadio": "Radio internetowe",
     "groupPickerDescription": "Wybierz grupę, aby wyświetlić jej kanały i aktualnie nadawane programy obok pozostałych widżetów.",
     "active": "Aktywny",
     "clickPlusToSelect": "Kliknij +, aby wybrać kanał",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} programy telewizyjne"
   },
   "player": {
+    "atTime": "O określonej godzinie",
+    "cancelTimer": "Anuluj minutnik",
+    "playLater": "Odtwórz później",
+    "stopPlayback": "Zatrzymaj odtwarzanie",
+    "playbackTimer": "Minutnik odtwarzania",
+    "gridSize": "Do {{total}} kanałów",
+    "savedLayouts": "Zapisane układy",
+    "layoutName": "Nazwa układu",
     "alignment": "Wyrównanie",
     "aspectRatio": "Proporcje obrazu",
     "audioDelaySync": "Opóźnienie audio / synchronizacja",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "Dostępna jest nowa wersja ynoTV!",
     "currentLabel": "Bieżąca:",
     "newLabel": "Nowa:",
-    "guideAndRadioCpu": "Przewodnik i radio mniej obciążają procesor.",
-    "missingHlsSegment": "Transmisja na żywo może trwać mimo braku segmentu HLS.",
-    "unavailableChannels": "Odtwarzacz szybciej wykrywa niedostępne kanały.",
+    "savedChannelGrids": "Zapisuj i otwieraj układy z maksymalnie 16 kanałami na żywo.",
+    "instantRecording": "Kliknij DVR, aby nagrać. Kliknij ponownie, aby zakończyć.",
+    "safePlaylistSync": "Duże listy odtwarzania zużywają mniej pamięci podczas synchronizacji.",
     "whatsNew": "Co nowego:",
     "later": "Później",
     "updateNow": "Aktualizuj teraz",

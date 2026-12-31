@@ -82,6 +82,7 @@ export interface Channel {
   source_id: string;
 
   // Optional metadata
+  stream_type?: string;
   tv_archive?: boolean | number;   // Has catchup/timeshift
   tv_archive_duration?: number;    // Hours of catch-up archive available (Stalker)
   is_adult?: boolean;

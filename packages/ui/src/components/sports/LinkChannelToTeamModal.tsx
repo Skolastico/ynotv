@@ -15,6 +15,7 @@ import './LinkChannelToTeamModal.css';
 const TEAM_CATEGORY_ORDER = [
   'football',
   'basketball',
+  'volleyball',
   'baseball',
   'hockey',
   'soccer',

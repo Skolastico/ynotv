@@ -18,6 +18,7 @@ pub struct PopoutInstance {
     pub pid: u32,
     #[cfg(target_os = "windows")]
     pub hwnd: isize,
+    auto_format: bool,
     pub ipc_tx: Option<tokio::sync::mpsc::Sender<String>>,
 }
 
@@ -61,12 +62,14 @@ async fn connect_ipc_windows(socket_path: &str) -> Result<tokio::sync::mpsc::Sen
     use tokio::io::AsyncReadExt;
 
     let stream = {
-        let mut retries = 20;
+        let mut retries = 32;
+        let mut delay_ms = 15;
         loop {
             match ClientOptions::new().open(socket_path) {
                 Ok(s) => break Ok(s),
                 Err(_) if retries > 0 => {
-                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                    delay_ms = (delay_ms * 2).min(200);
                     retries -= 1;
                 }
                 Err(e) => break Err(format!("Popout IPC connect failed: {}", e)),
@@ -279,10 +282,15 @@ pub async fn spawn_and_load<R: Runtime>(
     url: String,
     always_on_top: bool,
     custom_params: Vec<String>,
+    user_agent: Option<String>,
 ) -> Result<(), String> {
     // Kill any existing instance first
     kill_popout(app).await;
 
+    #[cfg(windows)]
+    let auto_format = !crate::mpv_windows::custom_demuxer(&custom_params);
+    #[cfg(not(windows))]
+    let auto_format = false;
     let socket_path = popout_socket_path();
 
     // Base args — NO --wid so MPV creates its own window
@@ -297,6 +305,12 @@ pub async fn spawn_and_load<R: Runtime>(
         "--cache=yes".into(),
         "--volume=100".into(),
         "--mute=no".into(),
+        // A frameless top-level MPV window can inherit invisible resize
+        // margins on maximize. Let Windows position the native frame in
+        // the work area of the current monitor, including mixed DPI setups.
+        #[cfg(target_os = "windows")]
+        "--border=yes".into(),
+        #[cfg(not(target_os = "windows"))]
         "--no-border".into(),
     ];
 
@@ -342,7 +356,7 @@ pub async fn spawn_and_load<R: Runtime>(
                     let state = app_handle_stderr.state::<PopoutMpvState>();
                     let was_alive = {
                         let mut inst = state.instance.lock().unwrap();
-                        if inst.is_some() {
+                        if inst.as_ref().is_some_and(|active| active.pid == pid) {
                             let _ = inst.take();
                             true
                         } else {
@@ -360,11 +374,17 @@ pub async fn spawn_and_load<R: Runtime>(
         }
     });
 
-    // Wait for MPV to create its window
+    // Named-pipe creation is the readiness signal on Windows. Do not add a
+    // fixed 1.5 s delay to every open or report a blank player as ready.
+    #[cfg(target_os = "macos")]
     tokio::time::sleep(Duration::from_millis(1500)).await;
-
-    // Connect IPC
-    let ipc_tx = connect_ipc(&socket_path).await.ok();
+    let ipc_tx = match connect_ipc(&socket_path).await {
+        Ok(tx) => Some(tx),
+        Err(error) => {
+            let _ = child.kill();
+            return Err(error);
+        }
+    };
     let ipc_tx_clone = ipc_tx.clone();
 
     #[cfg(target_os = "windows")]
@@ -392,19 +412,19 @@ pub async fn spawn_and_load<R: Runtime>(
 
         let state = app.state::<PopoutMpvState>();
         let mut inst = state.instance.lock().unwrap();
-        *inst = Some(PopoutInstance { pid, hwnd, ipc_tx });
+        *inst = Some(PopoutInstance { pid, hwnd, ipc_tx, auto_format });
     }
 
     #[cfg(target_os = "macos")]
     {
         let state = app.state::<PopoutMpvState>();
         let mut inst = state.instance.lock().unwrap();
-        *inst = Some(PopoutInstance { pid, ipc_tx });
+        *inst = Some(PopoutInstance { pid, ipc_tx, auto_format });
     }
 
     // Load the URL
     if let Some(ref tx) = ipc_tx_clone {
-        send_ipc(tx, "loadfile", vec![json!(url)]).await;
+        send_ipc(tx, "loadfile", load_args(url, user_agent, auto_format)).await;
     }
 
     // Emit opened event
@@ -413,16 +433,48 @@ pub async fn spawn_and_load<R: Runtime>(
     Ok(())
 }
 
+// A source-specific User-Agent must apply to the very first HTTP request
+// and expire on the next channel. Setting it after loadfile races the request.
+fn load_args(url: String, user_agent: Option<String>, auto_format: bool) -> Vec<Value> {
+    let mut options = serde_json::Map::new();
+    #[cfg(windows)]
+    if auto_format && crate::mpv_windows::is_rtp(&url) {
+        options.insert("demuxer-lavf-format".into(), json!("mpegts"));
+    }
+    #[cfg(not(windows))]
+    let _ = auto_format;
+    if let Some(ua) = user_agent.filter(|ua| !ua.trim().is_empty() && !ua.contains(['\n', '\r'])) {
+        options.insert("user-agent".into(), json!(ua));
+    }
+    if options.is_empty() {
+        vec![json!(url)]
+    } else {
+        vec![json!(url), json!("replace"), json!(-1), Value::Object(options)]
+    }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn popout_rtp_preserves_the_original_address_and_does_not_change_the_next_load() {
+    let rtp = "rtp://@239.255.42.42:9000";
+    let args = load_args(rtp.into(), Some("Local TV".into()), true);
+    assert_eq!(args[0], rtp);
+    assert_eq!(args[3]["demuxer-lavf-format"], "mpegts");
+    assert_eq!(args[3]["user-agent"], "Local TV");
+    assert_eq!(load_args(rtp.into(), None, false).len(), 1);
+    assert_eq!(load_args("http://tv.test/one".into(), Some("invalid\n".into()), true).len(), 1);
+}
+
 /// Load a new URL into an existing popout.
-pub async fn load_url<R: Runtime>(app: &AppHandle<R>, url: String) -> Result<(), String> {
+pub async fn load_url<R: Runtime>(app: &AppHandle<R>, url: String, user_agent: Option<String>) -> Result<(), String> {
     let tx = {
         let state = app.state::<PopoutMpvState>();
         let inst = state.instance.lock().unwrap();
-        inst.as_ref().and_then(|i| i.ipc_tx.clone())
+        inst.as_ref().and_then(|i| i.ipc_tx.clone().map(|tx| (tx, i.auto_format)))
     };
 
-    if let Some(tx) = tx {
-        send_ipc(&tx, "loadfile", vec![json!(url)]).await;
+    if let Some((tx, auto_format)) = tx {
+        send_ipc(&tx, "loadfile", load_args(url, user_agent, auto_format)).await;
         Ok(())
     } else {
         Err("Popout not running".to_string())

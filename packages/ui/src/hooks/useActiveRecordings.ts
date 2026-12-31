@@ -78,7 +78,7 @@ export function useActiveRecordings(pollInterval = 5000) {
       r.channelId === channelId &&
       r.isRecording &&
       r.programStartTime <= programEnd &&
-      r.programEndTime >= programStart
+      (r.endTime === 0 ? programStart <= Date.now() / 1000 : r.programEndTime >= programStart)
     );
   }, [recordings]);
 

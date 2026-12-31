@@ -297,18 +297,85 @@ pub struct BulkResult {
     pub duration_ms: u64,
 }
 
+// Retry a complete transaction while borrowing the input. Cloning the entire
+// playlist (or EPG) here used to double peak memory even on the first attempt.
+fn write_batch<T>(
+    db: &DvrDatabase,
+    mut write: impl FnMut(&rusqlite::Transaction<'_>) -> Result<T>,
+) -> Result<T> {
+    with_db_retry(|| {
+        let mut conn = db.get_conn()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let result = write(&tx)?;
+        tx.commit()?;
+        Ok(result)
+    })
+}
+
+// A connection-local table avoids a giant IN list and SQLite's parameter limit.
+// The DELETE must be scoped to one source and only runs for a complete snapshot.
+fn retain_catalog_ids<'a>(
+    tx: &rusqlite::Transaction<'_>,
+    source: &str,
+    ids: impl Iterator<Item = &'a str>,
+    delete_sql: &'static str,
+) -> Result<usize> {
+    tx.execute_batch("CREATE TEMP TABLE IF NOT EXISTS sync_seen(id TEXT PRIMARY KEY) WITHOUT ROWID;
+                      DELETE FROM temp.sync_seen;")?;
+    let mut insert = tx.prepare("INSERT OR IGNORE INTO temp.sync_seen(id) VALUES (?1)")?;
+    for id in ids {
+        insert.execute([id])?;
+    }
+    insert.finalize()?;
+    let deleted = tx.execute(delete_sql, [source])?;
+    tx.execute("DELETE FROM temp.sync_seen", [])?;
+    Ok(deleted)
+}
+
+/// Replace one provider's live catalog and its membership map as a single unit.
+/// An empty server response is often an expired account or a maintenance page.
+pub fn sync_live_catalog(
+    db: &DvrDatabase,
+    source: &str,
+    categories: &[BulkCategory],
+    channels: &[BulkChannel],
+) -> Result<(BulkResult, BulkResult)> {
+    write_batch(db, |tx| sync_live_rows(tx, source, categories, channels))
+}
+
+pub(crate) fn sync_live_rows(
+    tx: &rusqlite::Transaction<'_>,
+    source: &str,
+    categories: &[BulkCategory],
+    channels: &[BulkChannel],
+) -> Result<(BulkResult, BulkResult)> {
+    anyhow::ensure!(!channels.is_empty(), "EMPTY_PLAYLIST");
+    anyhow::ensure!(
+        !source.is_empty() && channels.iter().all(|ch| ch.source_id == source)
+            && categories.iter().all(|cat| cat.source_id == source),
+        "Invalid source in playlist"
+    );
+    let mut groups = upsert_categories(tx, categories)?;
+    let streams = upsert_channels(tx, channels, Some(source))?;
+    if !categories.is_empty() {
+        groups.deleted = retain_catalog_ids(tx, source, categories.iter().map(|c| c.category_id.as_str()),
+            "DELETE FROM categories WHERE source_id = ?1 AND category_id NOT IN (SELECT id FROM temp.sync_seen)")?;
+    }
+    Ok((groups, streams))
+}
+
 /// Bulk insert or replace channels (upsert operation)
 /// Uses a single prepared statement in a transaction for maximum performance
 pub fn bulk_upsert_channels(db: &DvrDatabase, channels: Vec<BulkChannel>) -> Result<BulkResult> {
-    with_db_retry(|| bulk_upsert_channels_inner(db, channels.clone()))
+    write_batch(db, |tx| upsert_channels(tx, &channels, None))
 }
 
-fn bulk_upsert_channels_inner(db: &DvrDatabase, channels: Vec<BulkChannel>) -> Result<BulkResult> {
+fn upsert_channels(
+    tx: &rusqlite::Transaction<'_>,
+    channels: &[BulkChannel],
+    full_source: Option<&str>,
+) -> Result<BulkResult> {
     let start = std::time::Instant::now();
-    let mut conn = db.get_conn()?;
-
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-
     // Prepare the upsert statement once
     let mut stmt = tx.prepare(
         "INSERT INTO channels (
@@ -347,7 +414,7 @@ fn bulk_upsert_channels_inner(db: &DvrDatabase, channels: Vec<BulkChannel>) -> R
     let mut inserted = 0;
     let mut updated = 0;
 
-    for channel in &channels {
+    for channel in channels {
         match stmt.execute(params![
             channel.stream_id,
             channel.source_id,
@@ -382,12 +449,19 @@ fn bulk_upsert_channels_inner(db: &DvrDatabase, channels: Vec<BulkChannel>) -> R
 
     stmt.finalize()?;
 
+    let deleted = if let Some(source_id) = full_source {
+        retain_catalog_ids(tx, source_id, channels.iter().map(|ch| ch.stream_id.as_str()),
+            "DELETE FROM channels WHERE source_id = ?1 AND stream_id NOT IN (SELECT id FROM temp.sync_seen)")?
+    } else {
+        0
+    };
+
     // Rebuild the channel_categories membership map for every affected source,
     // derived from the (now current) channels table so it can never drift from
     // category_ids. Atomic with the upsert; a full source sync is one indexed
     // json_each scan per source.
     let mut sources: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    for ch in &channels {
+    for ch in channels {
         if !ch.source_id.is_empty() {
             sources.insert(ch.source_id.as_str());
         }
@@ -406,8 +480,6 @@ fn bulk_upsert_channels_inner(db: &DvrDatabase, channels: Vec<BulkChannel>) -> R
         )?;
     }
 
-    tx.commit()?;
-
     let duration_ms = start.elapsed().as_millis() as u64;
 
     info!(
@@ -418,7 +490,7 @@ fn bulk_upsert_channels_inner(db: &DvrDatabase, channels: Vec<BulkChannel>) -> R
     Ok(BulkResult {
         inserted,
         updated,
-        deleted: 0,
+        deleted,
         duration_ms,
     })
 }
@@ -428,18 +500,14 @@ pub fn bulk_upsert_categories(
     db: &DvrDatabase,
     categories: Vec<BulkCategory>,
 ) -> Result<BulkResult> {
-    with_db_retry(|| bulk_upsert_categories_inner(db, categories.clone()))
+    write_batch(db, |tx| upsert_categories(tx, &categories))
 }
 
-fn bulk_upsert_categories_inner(
-    db: &DvrDatabase,
-    categories: Vec<BulkCategory>,
+fn upsert_categories(
+    tx: &rusqlite::Transaction<'_>,
+    categories: &[BulkCategory],
 ) -> Result<BulkResult> {
     let start = std::time::Instant::now();
-    let mut conn = db.get_conn()?;
-
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-
     let mut stmt = tx.prepare(
         "INSERT INTO categories (
             category_id, source_id, category_name, parent_id, enabled,
@@ -477,7 +545,6 @@ fn bulk_upsert_categories_inner(
     }
 
     stmt.finalize()?;
-    tx.commit()?;
 
     let duration_ms = start.elapsed().as_millis() as u64;
 
@@ -494,16 +561,71 @@ fn bulk_upsert_categories_inner(
     })
 }
 
+/// Movies and series can refresh concurrently. Keep cleanup scoped to the
+/// specific provider and media type, including the shared category table.
+pub enum VodSnapshot<'a> {
+    Movies(&'a [BulkMovie]),
+    Series(&'a [BulkSeries]),
+}
+
+pub fn sync_vod_catalog(
+    db: &DvrDatabase,
+    source: &str,
+    categories: &[BulkVodCategory],
+    snapshot: VodSnapshot<'_>,
+) -> Result<(BulkResult, BulkResult)> {
+    write_batch(db, |tx| sync_vod_rows(tx, source, categories, &snapshot))
+}
+
+fn sync_vod_rows(
+    tx: &rusqlite::Transaction<'_>,
+    source: &str,
+    categories: &[BulkVodCategory],
+    snapshot: &VodSnapshot<'_>,
+) -> Result<(BulkResult, BulkResult)> {
+    use VodSnapshot::*;
+    let (kind, prune_groups, content) = match snapshot {
+        Movies(rows) => {
+            anyhow::ensure!(!rows.is_empty(), "EMPTY_PLAYLIST");
+            anyhow::ensure!(rows.iter().all(|row| row.source_id == source), "Mixed movie sources");
+            let mut result = upsert_movies(tx, rows)?;
+            result.deleted = retain_catalog_ids(tx, source, rows.iter().map(|m| m.stream_id.as_str()),
+                "DELETE FROM vodMovies WHERE source_id = ?1 AND stream_id NOT IN (SELECT id FROM temp.sync_seen)")?;
+            ("movie", "DELETE FROM vodCategories WHERE source_id = ?1 AND type = 'movie'
+                AND category_id NOT IN (SELECT id FROM temp.sync_seen)", result)
+        }
+        Series(rows) => {
+            anyhow::ensure!(!rows.is_empty(), "EMPTY_PLAYLIST");
+            anyhow::ensure!(rows.iter().all(|row| row.source_id == source), "Mixed series sources");
+            let mut result = upsert_series(tx, rows)?;
+            result.deleted = retain_catalog_ids(tx, source, rows.iter().map(|s| s.series_id.as_str()),
+                "DELETE FROM vodSeries WHERE source_id = ?1 AND series_id NOT IN (SELECT id FROM temp.sync_seen)")?;
+            ("series", "DELETE FROM vodCategories WHERE source_id = ?1 AND type = 'series'
+                AND category_id NOT IN (SELECT id FROM temp.sync_seen)", result)
+        }
+    };
+    anyhow::ensure!(!source.is_empty() && categories.iter().all(|cat| cat.source_id == source && cat.type_str == kind),
+        "Invalid category in VOD snapshot");
+    let mut groups = upsert_vod_categories(tx, categories)?;
+    if !categories.is_empty() {
+        groups.deleted = retain_catalog_ids(tx, source, categories.iter().map(|c| c.category_id.as_str()), prune_groups)?;
+    }
+    Ok((groups, content))
+}
+
 /// Bulk insert or replace VOD categories (upsert operation)
 pub fn bulk_upsert_vod_categories(
     db: &DvrDatabase,
     categories: Vec<BulkVodCategory>,
 ) -> Result<BulkResult> {
+    write_batch(db, |tx| upsert_vod_categories(tx, &categories))
+}
+
+fn upsert_vod_categories(
+    tx: &rusqlite::Transaction<'_>,
+    categories: &[BulkVodCategory],
+) -> Result<BulkResult> {
     let start = std::time::Instant::now();
-    let mut conn = db.get_conn()?;
-
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-
     let mut stmt = tx.prepare(
         "INSERT INTO vodCategories (
             category_id, source_id, name, type, enabled, display_order
@@ -534,7 +656,6 @@ pub fn bulk_upsert_vod_categories(
     }
 
     stmt.finalize()?;
-    tx.commit()?;
 
     let duration_ms = start.elapsed().as_millis() as u64;
 
@@ -558,13 +679,13 @@ pub fn bulk_replace_programs(
     source_id: &str,
     programs: Vec<BulkProgram>,
 ) -> Result<BulkResult> {
-    with_db_retry(|| bulk_replace_programs_inner(db, source_id, programs.clone()))
+    with_db_retry(|| bulk_replace_programs_inner(db, source_id, &programs))
 }
 
 fn bulk_replace_programs_inner(
     db: &DvrDatabase,
     source_id: &str,
-    programs: Vec<BulkProgram>,
+    programs: &[BulkProgram],
 ) -> Result<BulkResult> {
     let start = std::time::Instant::now();
     let mut conn = db.get_conn()?;
@@ -631,11 +752,14 @@ fn bulk_replace_programs_inner(
 
 /// Bulk upsert VOD movies
 pub fn bulk_upsert_movies(db: &DvrDatabase, movies: Vec<BulkMovie>) -> Result<BulkResult> {
+    write_batch(db, |tx| upsert_movies(tx, &movies))
+}
+
+fn upsert_movies(
+    tx: &rusqlite::Transaction<'_>,
+    movies: &[BulkMovie],
+) -> Result<BulkResult> {
     let start = std::time::Instant::now();
-    let mut conn = db.get_conn()?;
-
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-
     let mut stmt = tx.prepare(
         "INSERT INTO vodMovies (
             stream_id, source_id, category_ids, name, tmdb_id, imdb_id, added,
@@ -703,7 +827,6 @@ pub fn bulk_upsert_movies(db: &DvrDatabase, movies: Vec<BulkMovie>) -> Result<Bu
     }
 
     stmt.finalize()?;
-    tx.commit()?;
 
     let duration_ms = start.elapsed().as_millis() as u64;
 
@@ -722,11 +845,14 @@ pub fn bulk_upsert_movies(db: &DvrDatabase, movies: Vec<BulkMovie>) -> Result<Bu
 
 /// Bulk upsert VOD series
 pub fn bulk_upsert_series(db: &DvrDatabase, series: Vec<BulkSeries>) -> Result<BulkResult> {
+    write_batch(db, |tx| upsert_series(tx, &series))
+}
+
+fn upsert_series(
+    tx: &rusqlite::Transaction<'_>,
+    series: &[BulkSeries],
+) -> Result<BulkResult> {
     let start = std::time::Instant::now();
-    let mut conn = db.get_conn()?;
-
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-
     let mut stmt = tx.prepare(
         "INSERT INTO vodSeries (
             series_id, source_id, category_ids, name, tmdb_id, imdb_id, added,
@@ -807,7 +933,6 @@ pub fn bulk_upsert_series(db: &DvrDatabase, series: Vec<BulkSeries>) -> Result<B
     }
 
     stmt.finalize()?;
-    tx.commit()?;
 
     let duration_ms = start.elapsed().as_millis() as u64;
 
@@ -824,67 +949,36 @@ pub fn bulk_upsert_series(db: &DvrDatabase, series: Vec<BulkSeries>) -> Result<B
     })
 }
 
-/// Delete channels by stream_id
-pub fn bulk_delete_channels(db: &DvrDatabase, stream_ids: Vec<String>) -> Result<usize> {
-    let mut conn = db.get_conn()?;
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-
-    let placeholders: Vec<String> = stream_ids.iter().map(|_| "?".to_string()).collect();
-    let sql = format!(
-        "DELETE FROM channels WHERE stream_id IN ({})",
-        placeholders.join(", ")
-    );
-
-    let mut stmt = tx.prepare(&sql)?;
-    let params: Vec<&dyn rusqlite::ToSql> = stream_ids
-        .iter()
-        .map(|id| id as &dyn rusqlite::ToSql)
-        .collect();
-
-    let deleted = stmt.execute(rusqlite::params_from_iter(params.iter()))?;
-    stmt.finalize()?;
-
-    // Keep the channel_categories membership map in sync with the deleted rows
-    // (no FK cascades are enabled, so this must be explicit).
-    let map_sql = format!(
-        "DELETE FROM channel_categories WHERE stream_id IN ({})",
-        placeholders.join(", ")
-    );
-    let mut map_stmt = tx.prepare(&map_sql)?;
-    map_stmt.execute(rusqlite::params_from_iter(params.iter()))?;
-    map_stmt.finalize()?;
-
-    tx.commit()?;
-
-    info!("Bulk deleted {} channels", deleted);
-
-    Ok(deleted as usize)
+// Pass one bound JSON array to SQLite. A large source can easily exceed its
+// per-statement parameter limit. The rows and membership map change together.
+fn delete_channels_in(tx: &rusqlite::Transaction<'_>, ids: &str) -> Result<usize> {
+    tx.execute(
+        "DELETE FROM channel_categories WHERE stream_id IN (SELECT value FROM json_each(?1))",
+        [ids],
+    )?;
+    Ok(tx.execute(
+        "DELETE FROM channels WHERE stream_id IN (SELECT value FROM json_each(?1))",
+        [ids],
+    )?)
 }
 
-/// Delete categories by category_id
+pub fn bulk_delete_channels(db: &DvrDatabase, stream_ids: Vec<String>) -> Result<usize> {
+    if stream_ids.is_empty() { return Ok(0); }
+    let ids = serde_json::to_string(&stream_ids)?;
+    drop(stream_ids);
+    write_batch(db, |tx| delete_channels_in(tx, &ids))
+}
+
 pub fn bulk_delete_categories(db: &DvrDatabase, category_ids: Vec<String>) -> Result<usize> {
-    let mut conn = db.get_conn()?;
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-
-    let placeholders: Vec<String> = category_ids.iter().map(|_| "?".to_string()).collect();
-    let sql = format!(
-        "DELETE FROM categories WHERE category_id IN ({})",
-        placeholders.join(", ")
-    );
-
-    let mut stmt = tx.prepare(&sql)?;
-    let params: Vec<&dyn rusqlite::ToSql> = category_ids
-        .iter()
-        .map(|id| id as &dyn rusqlite::ToSql)
-        .collect();
-
-    let deleted = stmt.execute(rusqlite::params_from_iter(params.iter()))?;
-    stmt.finalize()?;
-    tx.commit()?;
-
-    info!("Bulk deleted {} categories", deleted);
-
-    Ok(deleted as usize)
+    if category_ids.is_empty() { return Ok(0); }
+    let ids = serde_json::to_string(&category_ids)?;
+    drop(category_ids);
+    write_batch(db, |tx| {
+        Ok(tx.execute(
+            "DELETE FROM categories WHERE category_id IN (SELECT value FROM json_each(?1))",
+            [&ids],
+        )?)
+    })
 }
 
 /// Update sourcesMeta
@@ -1277,6 +1371,62 @@ fn bulk_insert_generic_conn(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn large_explicit_channel_deletion_is_atomic() {
+        let mut db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("
+            CREATE TABLE channels(stream_id TEXT PRIMARY KEY);
+            CREATE TABLE channel_categories(stream_id TEXT, category_id TEXT);
+            INSERT INTO channels VALUES ('remove'), ('keep');
+            INSERT INTO channel_categories VALUES ('remove', 'group'), ('keep', 'group');
+        ").unwrap();
+        let mut ids = (0..36_000).map(|id| id.to_string()).collect::<Vec<_>>();
+        ids.push("remove".into());
+        let json = serde_json::to_string(&ids).unwrap();
+        let tx = db.transaction().unwrap();
+        assert_eq!(delete_channels_in(&tx, &json).unwrap(), 1);
+        assert_eq!(tx.query_row("SELECT group_concat(stream_id) FROM channel_categories", [], |r| r.get::<_, String>(0)).unwrap(), "keep");
+        tx.rollback().unwrap();
+        for table in ["channels", "channel_categories"] {
+            assert_eq!(db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+        }
+    }
+
+    #[test]
+    fn refresh_prunes_only_a_nonempty_vod_type_and_preserves_metadata() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("
+            CREATE TABLE vodCategories(category_id TEXT PRIMARY KEY, source_id TEXT, name, type, enabled, display_order);
+            CREATE TABLE vodMovies(stream_id TEXT PRIMARY KEY, source_id TEXT, category_ids, name, tmdb_id, imdb_id, added,
+                backdrop_path, popularity, match_attempted, container_extension, rating, director, year, cast, plot, genre,
+                duration_secs, duration, stream_icon, direct_url, release_date, title);
+            CREATE TABLE vodSeries(series_id TEXT PRIMARY KEY, source_id TEXT, category_ids, name, tmdb_id, imdb_id, added,
+                backdrop_path, popularity, match_attempted, _stalker_category, cover, plot, cast, director, genre, releaseDate,
+                rating, youtube_trailer, episode_run_time, title, last_modified, year, stream_type, stream_icon, direct_url,
+                rating_5based, category_id, _stalker_raw_id);
+            INSERT INTO vodCategories VALUES ('cat1','one','Saved','movie',0,7),
+                ('cat2','one','Old','movie',1,1),('cat3','one','Shows','series',1,1),('cat4','two','Other','movie',1,1);
+            INSERT INTO vodMovies(stream_id,source_id,tmdb_id) VALUES ('m1','one',42),('m2','one',23),('m3','two',45);
+            INSERT INTO vodSeries(series_id,source_id,tmdb_id) VALUES ('s1','one',18),('s2','one',27);
+        ").unwrap();
+        let movie: BulkMovie = serde_json::from_value(json!({"stream_id":"m1", "source_id":"one", "name":"New"})).unwrap();
+        let show: BulkSeries = serde_json::from_value(json!({"series_id":"s1", "source_id":"one", "name":"Show"})).unwrap();
+        let group: BulkVodCategory = serde_json::from_value(json!({"category_id":"cat1", "source_id":"one",
+            "name":"Saved", "type_str":"movie", "enabled":1, "display_order":0})).unwrap();
+        let tx = conn.transaction().unwrap();
+        assert!(sync_vod_rows(&tx, "one", &[], &VodSnapshot::Movies(&[])).is_err());
+        let (groups, rows) = sync_vod_rows(&tx, "one", &[group], &VodSnapshot::Movies(&[movie])).unwrap();
+        assert_eq!((groups.deleted, rows.deleted), (1, 1));
+        let (_, series) = sync_vod_rows(&tx, "one", &[], &VodSnapshot::Series(&[show])).unwrap();
+        assert_eq!(series.deleted, 1);
+        tx.commit().unwrap();
+        let count = |sql| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM vodCategories"), 3);
+        assert_eq!(count("SELECT COUNT(*) FROM vodCategories WHERE category_id='cat1' AND enabled=0 AND display_order=7"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM vodMovies WHERE tmdb_id IN (42,45)"), 2);
+        assert_eq!(count("SELECT COUNT(*) FROM vodSeries WHERE tmdb_id=18"), 1);
+    }
 
     fn program_request(operation: &str, rows: Vec<Vec<serde_json::Value>>) -> BulkInsertRequest {
         BulkInsertRequest {

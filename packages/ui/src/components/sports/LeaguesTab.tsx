@@ -40,6 +40,7 @@ const INDIVIDUAL_SPORTS = ['ufc', 'pga', 'lpga', 'atp', 'wta', 'f1', 'nascar', '
 const SPORT_DISPLAY_NAMES: Record<string, string> = {
   football: 'Football',
   basketball: 'Basketball',
+  volleyball: 'Volleyball',
   baseball: 'Baseball',
   hockey: 'Hockey',
   soccer: 'Soccer',
@@ -54,6 +55,7 @@ const SPORT_DISPLAY_NAMES: Record<string, string> = {
 
 const SPORT_GRADIENTS: Record<string, string> = {
   football: 'linear-gradient(135deg, rgba(27, 77, 62, 0.95) 0%, rgba(15, 42, 32, 0.95) 100%)',
+  volleyball: 'linear-gradient(135deg, #155e75, #164e63)',
   basketball: 'linear-gradient(135deg, rgba(234, 88, 12, 0.95) 0%, rgba(154, 52, 18, 0.95) 100%)',
   baseball: 'linear-gradient(135deg, rgba(244, 63, 94, 0.95) 0%, rgba(190, 18, 60, 0.95) 100%)',
   hockey: 'linear-gradient(135deg, rgba(2, 132, 199, 0.95) 0%, rgba(3, 105, 161, 0.95) 100%)',
@@ -683,6 +685,16 @@ function SportIcon({ sport, size = 20 }: { sport: string; size?: number }) {
           <path d="M12.5 15.5L16.5 19.5M14.5 13.5L18.5 17.5M16.5 11.5L20.5 15.5" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
           <path d="M8 20C9.5 22.5 13 24 16 23.5" stroke="rgba(255,255,255,0.7)" strokeWidth="1.2" strokeLinecap="round" />
           <path d="M12 8.5C14.5 9 16 12.5 15.5 15" stroke="rgba(255,255,255,0.7)" strokeWidth="1.2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'volleyball':
+      return (
+        <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <circle cx="16" cy="16" r="13" fill="#f8fafc" stroke="#155e75" />
+          {[0, 120, 240].map(angle => (
+            <path key={angle} d="M16 16Q12 10 16 3M8 6Q6 13 12 20"
+              transform={`rotate(${angle} 16 16)`} stroke="#155e75" strokeWidth="1.6" />
+          ))}
         </svg>
       );
     case 'basketball':

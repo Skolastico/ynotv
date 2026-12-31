@@ -1,3 +1,4 @@
+import { useUIStore } from '../../stores/uiStore';
 import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n, { translateNativeError } from '../../i18n';
@@ -46,6 +47,10 @@ export function StremTab({
   onStremioCacheFetchTimeoutChange,
 }: StremTabProps) {
   useTranslation();
+  const landscape = useUIStore(s => s.stremioLandscape);
+  const setLandscape = useUIStore(s => s.setStremioLandscape);
+  const scale = useUIStore(s => s.stremioScale);
+  const setScale = useUIStore(s => s.setStremioScale);
   const [badgeUrl, setBadgeUrl] = useState('');
   const [badgePaste, setBadgePaste] = useState('');
   const [badgeImportError, setBadgeImportError] = useState('');
@@ -133,6 +138,24 @@ export function StremTab({
       <p style={{ margin: '0 0 12px 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
         {i18n.t('settings:strem.description')}
       </p>
+      <div className="retry-setting-row">
+        <div className="timeshift-toggle-info">
+          <span className="timeshift-toggle-label">{i18n.t('settings:nuvio.landscapePosters')} · 16:9</span>
+          <span className="timeshift-toggle-sub">{i18n.t('settings:nuvio.landscapePostersSub')}</span>
+        </div>
+        <label className="toggle-switch">
+          <input type="checkbox" checked={landscape}
+            aria-label={i18n.t('settings:nuvio.landscapePosters')}
+            onChange={event => setLandscape(event.target.checked)} />
+          <span className="toggle-slider" />
+        </label>
+      </div>
+      <label className="retry-setting-row">
+        <span className="timeshift-toggle-label">{i18n.t('settings:strem.catalogScale')} · {scale}%</span>
+        <input type="range" min="75" max="150" step="5" value={scale}
+          aria-label={i18n.t('settings:strem.catalogScale')} aria-valuetext={scale + '%'}
+          onChange={event => setScale(Number(event.target.value))} />
+      </label>
       <div className="retry-setting-row" style={{ borderBottom: 'none' }}>
         <div className="timeshift-toggle-info">
           <span className="timeshift-toggle-label">{i18n.t('settings:strem.pickerMode')}</span>

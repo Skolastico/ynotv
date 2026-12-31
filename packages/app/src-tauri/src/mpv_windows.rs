@@ -544,14 +544,8 @@ async fn try_spawn_mpv<R: Runtime>(app: &AppHandle<R>, state: &tauri::State<'_, 
             // reports the same strings for the same failures.
             let parse_and_emit = |line_str: &str, app_handle: &tauri::AppHandle<R>| {
                 if let Some(error_msg) = crate::mpv_error_parse::http_error_message(line_str) {
-                    // Record the status in ynoTV.log too: the frontend may be
-                    // suppressing the event, and the raw line names the component
-                    // that failed (ffmpeg vs the ytdl hook).
-                    log::warn!(
-                        "[MPV] HTTP error report: {} | {}",
-                        error_msg,
-                        line_str.trim().chars().take(160).collect::<String>()
-                    );
+                    // Log the status, keeping any credentials in the raw URL out of the log.
+                    log::warn!("[MPV] HTTP error report: {}", error_msg);
                     let _ = app_handle.emit("mpv-http-error", error_msg);
                 }
             };
@@ -1041,10 +1035,25 @@ pub async fn mpv_timeshift_observation(app: AppHandle, enabled: bool) -> Result<
     Ok(())
 }
 
+// Probing MPEG-TS in RTP can incorrectly select MPEG-PS and wait forever.
+// Keep the original URL (including @, interface and multicast options) intact.
+pub(crate) fn is_rtp(url: &str) -> bool {
+    url.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("rtp://"))
+}
+
+pub(crate) fn custom_demuxer(args: &[String]) -> bool {
+    args.iter().any(|arg| matches!(arg.trim_start_matches('-').split(['=', ' ']).next(),
+        Some("demuxer" | "demuxer-lavf-format")))
+}
+
 // Per-file overrides expire on the next load, including the switch to VOD.
 // Leave unknown formats, local recordings and user tuning alone.
 fn live_options(url: &str, live: bool, timeshift: bool, args: &[String]) -> serde_json::Map<String, Value> {
     let mut options = serde_json::Map::new();
+    if is_rtp(url) && !custom_demuxer(args) {
+        options.insert("demuxer-lavf-format".into(), json!("mpegts"));
+        return options;
+    }
     if !live || !(url.starts_with("https://") || url.starts_with("http://")) {
         return options;
     }
@@ -1081,6 +1090,30 @@ fn live_options(url: &str, live: bool, timeshift: bool, args: &[String]) -> serd
     options
 }
 
+// The bundled player uses curl for HTTP by default. A clean disconnect
+// (a common live-TS failure) is EOF there. FFmpeg can reopen the same
+// stream in its existing demuxer, preserving packets behind the playhead.
+// HLS segments, recordings and custom transports must keep their own EOF.
+fn tune_rewind_transport(
+    opts: &mut serde_json::Map<String, Value>, url: &str, enabled: bool, args: &[String],
+) {
+    if !enabled || !opts.contains_key("demuxer-lavf-analyzeduration")
+        || !url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase().ends_with(".ts")
+        || args.iter().any(|arg| {
+            let key = arg.trim_start_matches('-').split(['=', ' ']).next().unwrap_or("");
+            key.starts_with("stream-lavf-o") || key.starts_with("curl-") || key.starts_with("no-curl-")
+                || matches!(key, "http-proxy" | "demuxer" | "no-cache" | "network-timeout")
+                || arg.trim_start_matches('-') == "cache=no"
+        })
+    {
+        return;
+    }
+    opts.insert("curl-enabled".into(), json!("no"));
+    opts.insert("stream-lavf-o".into(), json!(
+        "reconnect=1,reconnect_streamed=1,reconnect_at_eof=1,reconnect_on_network_error=1,reconnect_delay_max=2,reconnect_max_retries=2,reconnect_delay_total_max=3"
+    ));
+}
+
 fn tune_resources(
     opts: &mut serde_json::Map<String, Value>, quality: &str, recovering: bool, args: &[String],
 ) {
@@ -1115,12 +1148,14 @@ fn tune_resources(
 }
 
 pub async fn load_file<R: Runtime>(
-    app: &AppHandle<R>, url: String, live: bool, timeshift: bool, user_agent: Option<String>, quality: &str,
+    app: &AppHandle<R>, url: String, live: bool, timeshift: bool, reconnect: bool,
+    user_agent: Option<String>, quality: &str, local_source: bool,
 ) -> Result<(), String> {
     let state = app.state::<MpvState>();
     let mut options = {
         let args = state.last_spawn_args.lock().unwrap();
         let mut opts = live_options(&url, live, timeshift, &args);
+        tune_rewind_transport(&mut opts, &url, timeshift && reconnect, &args);
         let adaptive = opts.contains_key("demuxer-lavf-analyzeduration")
             && !args.iter().any(|arg| matches!(arg.trim_start_matches('-').split(['=', ' ']).next(),
                 Some("cache-pause" | "no-cache-pause" | "cache-pause-initial" | "no-cache-pause-initial" |
@@ -1131,6 +1166,9 @@ pub async fn load_file<R: Runtime>(
         } else { None };
         let recovering = state.buffering.lock().unwrap().tune(origin, std::time::Instant::now());
         tune_resources(&mut opts, quality, recovering, &args);
+        // NAS tuners often send the audio track before the first video keyframe.
+        // Leave the probe window at the same default as the popout, keeping rewind.
+        if local_source { opts.remove("demuxer-lavf-analyzeduration"); }
         if recovering {
             opts.insert("cache-pause-initial".into(), json!("yes"));
             opts.insert("cache-pause-wait".into(), json!("3.75"));
@@ -1704,6 +1742,49 @@ mod playback_tests {
         assert_eq!(sent, [0, 250, 500, 750]);
         last = None; // a seek or a new file
         assert!(sample_due(&mut last, start + Duration::from_millis(751), 250));
+    }
+
+    #[test]
+    fn short_reconnect_keeps_the_demuxer_only_for_direct_ts_with_rewind() {
+        let ts = "http://nas.local/stream.TS?token=x";
+        let transport = |url, live, enabled, args: &[String]| {
+            let mut opts = live_options(url, live, enabled, args);
+            tune_rewind_transport(&mut opts, url, enabled, args);
+            opts
+        };
+        let tuned = transport(ts, true, true, &[]);
+        assert_eq!(tuned["curl-enabled"], "no");
+        assert!(tuned["stream-lavf-o"].as_str().unwrap().contains("reconnect_at_eof=1"));
+        assert!(!tuned.contains_key("demuxer-max-back-bytes"));
+        for options in [
+            transport(ts, false, true, &[]),
+            transport(ts, true, false, &[]),
+            transport("https://tv.test/live.m3u8?file=.ts", true, true, &[]),
+            transport("file:///movie.ts", true, true, &[]),
+            transport(ts, true, true, &["--stream-lavf-o=user_agent=test".into()]),
+            transport(ts, true, true, &["--curl-enabled=yes".into()]),
+            transport(ts, true, true, &["--http-proxy=http://proxy.test".into()]),
+            transport(ts, true, true, &["--cache=no".into()]),
+        ] {
+            assert!(!options.contains_key("stream-lavf-o"));
+            assert!(!options.contains_key("curl-enabled"));
+        }
+    }
+
+    #[test]
+    fn only_rtp_gets_the_transport_stream_hint() {
+        let rtp = "rtp://@239.255.42.42:1234?localaddr=127.0.0.1";
+        for url in [rtp, "RTP://239.255.42.42:1234"] {
+            let opts = live_options(url, true, true, &[]);
+            assert_eq!(opts.len(), 1);
+            assert_eq!(opts["demuxer-lavf-format"], "mpegts");
+        }
+        for arg in ["--demuxer=lavf", "--demuxer-lavf-format=rtp"] {
+            assert!(live_options(rtp, true, false, &[arg.into()]).is_empty());
+        }
+        for url in ["rtsp://host/stream", "udp://@239.255.42.42:1234", "https://tv.test/?rtp://a"] {
+            assert!(live_options(url, true, true, &[]).is_empty());
+        }
     }
 
     #[test]

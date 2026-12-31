@@ -44,12 +44,13 @@ const ACTION_LABELS: Record<ShortcutAction, string> = {
     toggleStrem: 'Toggle Strem',
     toggleJellyfin: 'Toggle Jellyfin',
     toggleShortcutsOverlay: 'Toggle Shortcuts Overlay',
+    toggleDeinterlace: 'Deinterlacing (MPV)',
     toggleConnectionInfo: 'Show / Hide Connection Info',
     mouseBackNavigation: 'Back Navigation (Mouse Button)'
 };
 
 const GROUPS: Record<string, ShortcutAction[]> = {
-    'Playback': ['togglePlay', 'seekForward', 'seekBackward', 'toggleMute', 'selectSubtitle', 'selectAudio', 'toggleFullscreen', 'toggleConnectionInfo', 'replayLastStream'],
+    'Playback': ['togglePlay', 'seekForward', 'seekBackward', 'toggleMute', 'selectSubtitle', 'selectAudio', 'toggleDeinterlace', 'toggleFullscreen', 'toggleConnectionInfo', 'replayLastStream'],
     'Navigation': ['channelUp', 'channelDown'],
     'Interface': ['toggleShortcutsOverlay', 'toggleLiveTV', 'toggleGuide', 'toggleTransparentGuide', 'toggleCategories', 'toggleDvr', 'toggleSports', 'toggleCalendar', 'toggleSettings', 'toggleStats', 'focusSearch', 'toggleEpgView', 'close', 'mouseBackNavigation', 'toggleNuvio', 'toggleStrem', 'toggleJellyfin'],
     'Layout': ['layoutMain', 'layoutPip', 'layoutBigBottom', 'layout2x2']

@@ -1,3 +1,5 @@
+import { usePlaybackTimer } from '../../stores/playbackTimerStore';
+import { TimerIcon } from '../PlaybackTimer';
 /**
  * SeriesDetail - Full page series detail view with season/episode picker
  *
@@ -20,6 +22,7 @@ import type { StoredSeries, StoredEpisode } from '../../db';
 import { db, recordVodWatch, recordEpisodeWatch, setVodEpisodeWatchedState } from '../../db';
 import type { VodPlayInfo } from '../../types/media';
 import { resolvePlayUrl } from '../../services/stream-resolver';
+import { downloadContainer, downloadTitle, readDownloadFormat } from '../../services/downloadFormat';
 import { useDownloadStore } from '../../stores/downloadStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useVodFavoritesStore } from '../../stores/vodFavoritesStore';
@@ -215,6 +218,7 @@ export function SeriesDetail({ series: seriesProp, onClose, onPlayEpisode, apiKe
       }
 
       const separator = targetDir.includes('\\') ? '\\' : '/';
+      const downloadFormat = await readDownloadFormat();
       const cleanBase = targetDir.endsWith(separator) ? targetDir.slice(0, -1) : targetDir;
 
       let seasonDir = cleanBase;
@@ -237,9 +241,8 @@ export function SeriesDetail({ series: seriesProp, onClose, onPlayEpisode, apiKe
           }
 
           const epTitle = `${series.title || series.name} - S${episode.season_num}E${episode.episode_num}`;
-          const isHls = resolved.url.includes('.m3u8') || resolved.url.includes('/mono.m3u8');
-          const ext = isHls ? 'ts' : 'mp4';
-          const sanitizedTitle = epTitle.replace(/[<>:"/\\|?*]/g, '_').substring(0, 50);
+          const ext = downloadContainer(resolved.url, downloadFormat);
+          const sanitizedTitle = downloadTitle(epTitle);
           const episodeSavePath = `${seasonDir}${separator}${sanitizedTitle}.${ext}`;
 
           await startDownload(
@@ -296,6 +299,7 @@ export function SeriesDetail({ series: seriesProp, onClose, onPlayEpisode, apiKe
       }
 
       const separator = targetDir.includes('\\') ? '\\' : '/';
+      const downloadFormat = await readDownloadFormat();
       const cleanBase = targetDir.endsWith(separator) ? targetDir.slice(0, -1) : targetDir;
       const sanitizedShowTitle = (series.title || series.name).replace(/[<>:"/\\|?*]/g, '_').trim();
 
@@ -318,9 +322,8 @@ export function SeriesDetail({ series: seriesProp, onClose, onPlayEpisode, apiKe
             }
 
             const epTitle = `${series.title || series.name} - S${episode.season_num}E${episode.episode_num}`;
-            const isHls = resolved.url.includes('.m3u8') || resolved.url.includes('/mono.m3u8');
-            const ext = isHls ? 'ts' : 'mp4';
-            const sanitizedTitle = epTitle.replace(/[<>:"/\\|?*]/g, '_').substring(0, 50);
+            const ext = downloadContainer(resolved.url, downloadFormat);
+            const sanitizedTitle = downloadTitle(epTitle);
             const episodeSavePath = `${seasonDir}${separator}${sanitizedTitle}.${ext}`;
 
             await startDownload(
@@ -1012,6 +1015,20 @@ export function SeriesDetail({ series: seriesProp, onClose, onPlayEpisode, apiKe
                               <path d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" strokeLinecap="round" strokeLinejoin="round" />
                             </svg>
                           )}
+                        </button>
+                      )}
+
+                      {episode.direct_url && (
+                        <button className="series-detail__episode-card-download series-detail__episode-timer"
+                          type="button" title={i18n.t('player:playLater')} aria-label={i18n.t('player:playLater')}
+                          onClick={event => {
+                            event.stopPropagation();
+                            usePlaybackTimer.getState().open({
+                              kind: 'episode', id: episode.id, sourceId: series.source_id,
+                              name: `${series.title || series.name} · S${episode.season_num} E${episode.episode_num}`,
+                            });
+                          }}>
+                          <TimerIcon />
                         </button>
                       )}
 

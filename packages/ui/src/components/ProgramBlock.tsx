@@ -1,3 +1,4 @@
+import { WatchlistMark } from './WatchlistMark';
 import { useMemo, memo } from 'react';
 import { useEpgClockFormat } from '../stores/uiStore';
 import { formatTime } from '../utils/dateTime';
@@ -180,7 +181,10 @@ export const ProgramBlock = memo(function ProgramBlock({
           <RecordingIndicator size="small" variant="scheduled" />
         </div>
       )}
-      <span className="program-block-title">{program.title}</span>
+      <span className="program-block-title">
+        <WatchlistMark channelId={program.stream_id} programId={program.id} />
+        {program.title}
+      </span>
       {showSecondLine && hasSubtitle && (
         <span className="program-block-title">{program.subtitle}</span>
       )}

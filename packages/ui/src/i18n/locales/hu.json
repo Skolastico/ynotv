@@ -1430,6 +1430,7 @@
       "missingUserCode": "A Simkl PIN-válaszból hiányzik a user_code"
     },
     "strem": {
+      "catalogScale": "Katalógus méretezése",
       "title": "Strem-lejátszás",
       "description": "Válassza ki, hogyan játszódnak le a Stremio-kiegészítők adásfolyamai.",
       "pickerMode": "Adásfolyam-választó mód",
@@ -1800,6 +1801,7 @@
         "Layout": "Elrendezés"
       },
       "actions": {
+        "toggleDeinterlace": "Váltottsorosság megszüntetése (MPV)",
         "togglePlay": "Lejátszás / Szünet",
         "toggleMute": "Némítás / Némítás feloldása",
         "cycleSubtitle": "Feliratok váltogatása (régi)",
@@ -1843,6 +1845,7 @@
       "configurableInSettings": "Beállítható a Beállítások → Gyorsbillentyűk menüben"
     },
     "exportImport": {
+      "favoriteWarning": "Csak közvetlen hivatkozások kerülnek a fájlba. Jelszót is tartalmazhatnak. Ne oszd meg a fájlt.",
       "autoBackup": {
         "title": "Automatikus biztonsági mentés",
         "description": "Automatikusan elment egy biztonsági mentési fájlt rendszeres időközönként, ugyanabban a formátumban, mint az alábbi Exportálás opció.",
@@ -2073,8 +2076,8 @@
       "indefinitely": "Korlátlan ideig (amíg hely nem kell)",
       "days_one": "{{count}} nap",
       "days_other": "{{count}} nap",
-      "autoConvert": "Felvételek automatikus átalakítása",
-      "autoConvertSub": "A befejezett felvételek automatikus átalakítása MP4 vagy MKV formátumba FFmpeg használatával (veszteségmentes adásfolyam-másolás).",
+      "autoConvert": "Felvételek és letöltések formátuma",
+      "autoConvertSub": "Felvételekre, filmekre és epizódokra érvényes. A kép és a hang újrakódolás nélkül másolódik.",
       "keepOriginal": "Nincs (eredeti .ts megtartása)",
       "streamCompatibility": "Adásfolyam-kompatibilitás és biztonság",
       "streamCompatibilitySub": "Az FFmpeg biztonsági szigorúságának beállítása adásfolyam-szegmensek rögzítésekor.",
@@ -2108,6 +2111,9 @@
       "min_zero": "{{count}} perc"
     },
     "failover": {
+      "hideQualityTags": "Minőségjelölések elrejtése a csatornanevekben",
+      "preferMeasuredQuality": "A legnagyobb mért felbontás és bitráta előnyben",
+      "combineFailoverRows": "Csoportonként egy sor a műsorújságban",
       "deleteAll": "Összes törlése",
       "deleteAllTooltip": "Minden tartalékcsoport és csatorna-hozzárendelésük törlése",
       "deleteAllTitle": "Minden tartalékcsoport törlése",
@@ -3930,6 +3936,7 @@
     "logoLockedHint": "A logó zárolva van — az EPG-egyezés, forrás vagy automatikus egyezés módosítása megőrzi ezt a logót."
   },
   "live": {
+    "internetRadio": "Internetrádió",
     "groupPickerDescription": "Válassz egy csoportot, hogy csatornái és éppen futó műsorai megjelenjenek a többi widget mellett.",
     "active": "Aktív",
     "clickPlusToSelect": "Kattintson a + gombra a csatorna kiválasztásához",
@@ -4154,6 +4161,14 @@
     "tvShowsCount_zero": "{{count}} tévésorozat"
   },
   "player": {
+    "atTime": "Megadott időpontban",
+    "cancelTimer": "Időzítő törlése",
+    "playLater": "Lejátszás később",
+    "stopPlayback": "Lejátszás leállítása",
+    "playbackTimer": "Lejátszási időzítő",
+    "gridSize": "Legfeljebb {{total}} csatorna",
+    "savedLayouts": "Mentett elrendezések",
+    "layoutName": "Elrendezés neve",
     "alignment": "Igazítás",
     "aspectRatio": "Képarány",
     "audioDelaySync": "Hang késleltetés / szinkron",
@@ -5152,9 +5167,9 @@
     "newVersionAvailable": "A ynoTV új verziója érhető el!",
     "currentLabel": "Jelenlegi:",
     "newLabel": "Új:",
-    "guideAndRadioCpu": "A műsorújság és a rádió kevésbé terheli a processzort.",
-    "missingHlsSegment": "Az élő adás akkor is folytatódhat, ha hiányzik egy HLS-szegmens.",
-    "unavailableChannels": "A lejátszó gyorsabban észleli a nem elérhető csatornákat.",
+    "savedChannelGrids": "Ments és nyiss meg újra akár 16 élő csatornát tartalmazó elrendezéseket.",
+    "instantRecording": "Kattints a DVR gombra a felvételhez, majd újra a leállításhoz.",
+    "safePlaylistSync": "A nagy lejátszási listák szinkronizálása kevesebb memóriát igényel.",
     "whatsNew": "Újdonságok:",
     "later": "Később",
     "updateNow": "Frissítés most",
