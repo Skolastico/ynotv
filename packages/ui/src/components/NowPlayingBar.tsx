@@ -1,5 +1,7 @@
 import { type ChangeEvent, useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo } from 'react';
+import { useSeekBar } from '../hooks/useSeekBar';
 import { useToolbarDisclosure } from '../hooks/useToolbarDisclosure';
+import { useTimeshift, type TimeshiftClock } from '../hooks/useTimeshift';
 import { DialogSurface } from './common/DialogSurface';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
@@ -66,13 +68,7 @@ interface NowPlayingBarProps {
   onCatchupSeek?: (channel: StoredChannel, programTitle: string, startTimeMs: number, durationMinutes: number, seekSeconds: number, programDesc?: string) => void;
   onGoToLive?: () => void;
   timeshiftEnabled?: boolean;
-  timeshiftState?: {
-    cacheStart: number;
-    cacheEnd: number;
-    timePos: number;
-    behindLive: number;
-    cachedDuration: number;
-  } | null;
+  timeshiftClock: TimeshiftClock;
   onTimeshiftCatchUp?: () => void;
   onChannelUp?: () => void;
   onChannelDown?: () => void;
@@ -182,7 +178,7 @@ export function NowPlayingBar({
   onCatchupSeek,
   onGoToLive,
   timeshiftEnabled,
-  timeshiftState,
+  timeshiftClock,
   onTimeshiftCatchUp,
   onChannelUp,
   onChannelDown,
@@ -210,6 +206,7 @@ export function NowPlayingBar({
   onSetAudioVisualizerMode,
   onPlayChannel,
 }: NowPlayingBarProps) {
+  const timeshiftState = useTimeshift(timeshiftClock, visible && !!timeshiftEnabled && !isVod && !isCatchup);
   const { t } = useTranslation('player');
   const showVolumePercentSetting = useSettingsStore((s) => s.showVolumePercent);
   const showFailoverMediaBarWidget = useSettingsStore((s) => s.showFailoverMediaBarWidget);
@@ -552,14 +549,8 @@ export function NowPlayingBar({
   const [progress, setProgress] = useState(0);
   const [timeRemaining, setTimeRemaining] = useState('');
 
-  // VOD scrubber state
-  const [isHovering, setIsHovering] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-  const [hoverPosition, setHoverPosition] = useState(0);
-  const progressBarRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || isVod || isCatchup || (isClean && timeshiftState)) return;
     if (!currentProgram) {
       setProgress(0);
       setTimeRemaining('');
@@ -591,191 +582,42 @@ export function NowPlayingBar({
     updateProgress();
     const interval = setInterval(updateProgress, 1000);
     return () => clearInterval(interval);
-  }, [currentProgram, visible]);
+  }, [currentProgram, visible, isVod, isCatchup, isClean, !!timeshiftState]);
 
-  // Calculate position from mouse/touch event on progress bar
-  const getSeekPosition = useCallback((clientX: number): number => {
-    if (!progressBarRef.current || duration <= 0) return 0;
-    const rect = progressBarRef.current.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    return ratio * duration;
-  }, [duration]);
-
-  // Handle click to seek
-  const handleProgressClick = useCallback((e: React.MouseEvent) => {
-    const isLiveCatchup = !isVod && !isCatchup && currentProgram && (Boolean(channel?.tv_archive) || channel?.tv_archive === 1);
-    const hasTimeshift = !isVod && !isCatchup && timeshiftEnabled && timeshiftState && timeshiftState.cachedDuration > 1;
-
-    if (hasTimeshift && timeshiftState && onSeek) {
-      if (!progressBarRef.current) return;
-      const rect = progressBarRef.current.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      const targetPos = timeshiftState.cacheStart + ratio * timeshiftState.cachedDuration;
-      onSeek(Math.min(Math.max(targetPos, timeshiftState.cacheStart), timeshiftState.cacheEnd - 1));
-    } else if (isVod || isCatchup) {
-      if (!onSeek) return;
-      const seekTo = getSeekPosition(e.clientX);
-      onSeek(seekTo);
-    } else if (isLiveCatchup && onCatchupSeek && channel) {
-      if (!progressBarRef.current) return;
-      const rect = progressBarRef.current.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-
-      const rawStartMs = currentProgram.raw_start
-        ? new Date(currentProgram.raw_start).getTime()
-        : new Date(currentProgram.start).getTime();
-      const progStartMs = new Date(currentProgram.start).getTime();
-      const elapsedMins = Math.max(1, Math.ceil((Date.now() - progStartMs) / 60000));
-      const seekSeconds = ratio * (elapsedMins * 60);
-
-      onCatchupSeek(channel, currentProgram.title, rawStartMs, elapsedMins, seekSeconds, currentProgram.description);
+  const hasArchive = !isVod && !isCatchup && !!currentProgram && !!channel?.tv_archive;
+  const useCache = timeshiftState && (isClean || !hasArchive || scrubMode === 'timeshift');
+  const useArchive = hasArchive && !useCache;
+  const programStart = useArchive && currentProgram ? new Date(currentProgram.start).getTime() : 0;
+  const seekDuration = useCache ? timeshiftState.cachedDuration
+    : useArchive ? Math.max(1, (Date.now() - programStart) / 1000)
+    : isVod || isCatchup ? duration : 0;
+  const { hover, dragging: isDragging, handlers: seekHandlers } = useSeekBar(seekDuration > 0
+    ? fraction => {
+      if (useCache) {
+        const target = timeshiftState.cacheStart + fraction * timeshiftState.cachedDuration;
+        onSeek?.(Math.min(target, timeshiftState.cacheEnd - 1));
+      } else if (useArchive && currentProgram && channel) {
+        // Programme start can include a display offset. Request the original
+        // timestamp and calculate elapsed time against the displayed schedule.
+        const rawStart = new Date(currentProgram.raw_start ?? currentProgram.start).getTime();
+        const minutes = Math.max(1, Math.ceil((Date.now() - programStart) / 60000));
+        onCatchupSeek?.(channel, currentProgram.title, rawStart, minutes,
+          fraction * minutes * 60, currentProgram.description);
+      } else {
+        onSeek?.(fraction * duration);
+      }
     }
-  }, [isVod, isCatchup, currentProgram, channel, onSeek, onCatchupSeek, getSeekPosition, timeshiftEnabled, timeshiftState]);
-
-  // Handle mouse move for hover tooltip
-  const handleProgressMouseMove = useCallback((e: React.MouseEvent) => {
-    const isLiveCatchup = !isVod && !isCatchup && currentProgram && (Boolean(channel?.tv_archive) || channel?.tv_archive === 1);
-    const hasTimeshift = !isVod && !isCatchup && timeshiftEnabled && timeshiftState && timeshiftState.cachedDuration > 1;
-    if (!isVod && !isCatchup && !isLiveCatchup && !hasTimeshift) return;
-
-    if (hasTimeshift && timeshiftState) {
-      if (!progressBarRef.current) return;
-      const rect = progressBarRef.current.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      setHoverPosition(timeshiftState.cacheStart + ratio * timeshiftState.cachedDuration);
-    } else if (isLiveCatchup) {
-      if (!progressBarRef.current) return;
-      const rect = progressBarRef.current.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      const progStartMs = new Date(currentProgram.start).getTime();
-      const durationSecs = Math.max(1, (Date.now() - progStartMs) / 1000);
-      setHoverPosition(ratio * durationSecs);
-    } else {
-      if (!progressBarRef.current || duration <= 0) return;
-      const rect = progressBarRef.current.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      setHoverPosition(ratio * duration);
-    }
-  }, [isVod, isCatchup, channel, currentProgram, duration, timeshiftEnabled, timeshiftState]);
-
-  // Handle drag start
-  const handleDragStart = useCallback((e: React.MouseEvent | React.TouchEvent) => {
-    const isLiveCatchup = !isVod && !isCatchup && currentProgram && (Boolean(channel?.tv_archive) || channel?.tv_archive === 1);
-    const hasTimeshift = !isVod && !isCatchup && timeshiftEnabled && timeshiftState && timeshiftState.cachedDuration > 1;
-
-    if (hasTimeshift && timeshiftState) {
-      e.preventDefault();
-      setIsDragging(true);
-      const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
-      if (!progressBarRef.current) return;
-      const rect = progressBarRef.current.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      setHoverPosition(timeshiftState.cacheStart + ratio * timeshiftState.cachedDuration);
-    } else if (isVod || isCatchup) {
-      e.preventDefault();
-      setIsDragging(true);
-      const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
-      if (!progressBarRef.current || duration <= 0) return;
-      const rect = progressBarRef.current.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      setHoverPosition(ratio * duration);
-    } else if (isLiveCatchup && onCatchupSeek && channel) {
-      e.preventDefault();
-      setIsDragging(true);
-      const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
-
-      if (!progressBarRef.current) return;
-      const rect = progressBarRef.current.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-
-      const startMs = new Date(currentProgram.raw_start ?? currentProgram.start).getTime();
-      const durationSecs = Math.max(1, (Date.now() - startMs) / 1000);
-      setHoverPosition(ratio * durationSecs);
-    }
-  }, [isVod, isCatchup, currentProgram, channel, onSeek, onCatchupSeek, getSeekPosition, duration, timeshiftEnabled, timeshiftState]);
-
-  // Handle drag (mouse/touch move while dragging)
-  useEffect(() => {
-    const isLiveCatchup = !isVod && !isCatchup && currentProgram && (Boolean(channel?.tv_archive) || channel?.tv_archive === 1);
-
-    if (!isDragging) return;
-
-    const handleMove = (e: MouseEvent | TouchEvent) => {
-      try {
-        const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
-        const hasTimeshift = !isVod && !isCatchup && timeshiftEnabled && timeshiftState && timeshiftState.cachedDuration > 1;
-
-        if (hasTimeshift && timeshiftState) {
-          if (!progressBarRef.current) return;
-          const rect = progressBarRef.current.getBoundingClientRect();
-          const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-          setHoverPosition(timeshiftState.cacheStart + ratio * timeshiftState.cachedDuration);
-        } else if (isVod || isCatchup) {
-          if (!progressBarRef.current || duration <= 0) return;
-          const rect = progressBarRef.current.getBoundingClientRect();
-          const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-          setHoverPosition(ratio * duration);
-        } else if (isLiveCatchup && onCatchupSeek && channel) {
-          if (!progressBarRef.current) return;
-          const rect = progressBarRef.current.getBoundingClientRect();
-          const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-
-          const startMs = new Date(currentProgram.raw_start ?? currentProgram.start).getTime();
-          const durationSecs = Math.max(1, (Date.now() - startMs) / 1000);
-          setHoverPosition(ratio * durationSecs);
-        }
-      } catch (err) { /* ignore */ }
-    };
-
-    const handleEnd = (e: MouseEvent | TouchEvent) => {
-      setIsDragging(false);
-      try {
-        const clientX = 'changedTouches' in e ? e.changedTouches[0].clientX : e.clientX;
-        const hasTimeshift = !isVod && !isCatchup && timeshiftEnabled && timeshiftState && timeshiftState.cachedDuration > 1;
-
-        if (hasTimeshift && timeshiftState && onSeek) {
-          if (!progressBarRef.current) return;
-          const rect = progressBarRef.current.getBoundingClientRect();
-          const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-          const targetPos = timeshiftState.cacheStart + ratio * timeshiftState.cachedDuration;
-          onSeek(Math.min(Math.max(targetPos, timeshiftState.cacheStart), timeshiftState.cacheEnd - 1));
-        } else if (isVod || isCatchup) {
-          if (onSeek) {
-            if (!progressBarRef.current || duration <= 0) return;
-            const rect = progressBarRef.current.getBoundingClientRect();
-            const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-            onSeek(ratio * duration);
-          }
-        } else if (isLiveCatchup && onCatchupSeek && channel) {
-          if (!progressBarRef.current) return;
-          const rect = progressBarRef.current.getBoundingClientRect();
-          const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-
-          const startMs = new Date(currentProgram.raw_start ?? currentProgram.start).getTime();
-          const elapsedMins = Math.max(1, Math.ceil((Date.now() - startMs) / 60000));
-          const seekSeconds = ratio * (elapsedMins * 60);
-
-          onCatchupSeek(channel, currentProgram.title, startMs, elapsedMins, seekSeconds, currentProgram.description);
-        }
-      } catch (err) { /* ignore */ }
-    };
-
-    document.addEventListener('mousemove', handleMove);
-    document.addEventListener('mouseup', handleEnd);
-    document.addEventListener('touchmove', handleMove, { passive: false });
-    document.addEventListener('touchend', handleEnd);
-
-    return () => {
-      document.removeEventListener('mousemove', handleMove);
-      document.removeEventListener('mouseup', handleEnd);
-      document.removeEventListener('touchmove', handleMove);
-      document.removeEventListener('touchend', handleEnd);
-    };
-  }, [isDragging, isVod, isCatchup, currentProgram, channel, onSeek, onCatchupSeek, getSeekPosition, duration, timeshiftEnabled, timeshiftState]);
+    : undefined);
+  const isHovering = hover !== null;
+  const hoverPosition = (hover ?? 0) * seekDuration;
+  const tooltipLeft = `${(hover ?? 0) * 100}%`;
 
   // VOD progress calculation
   const vodProgress = duration > 0 ? (position / duration) * 100 : 0;
   const vodRemaining = duration - position;
+  const cleanProgress = isVod || isCatchup ? vodProgress : timeshiftState
+    ? Math.max(0, Math.min(100, 100 * (timeshiftState.timePos - timeshiftState.cacheStart) / timeshiftState.cachedDuration))
+    : progress;
 
   // Jellyfin chapter markers (item DTO Chapters, carried through VodPlayInfo)
   // positioned as ticks on the VOD seek bar. startPositionTicks are 100ns units.
@@ -830,22 +672,16 @@ export function NowPlayingBar({
                 </span>
 
                 <div
-                  ref={progressBarRef}
                   className={`npb-clean-progressbar ${isHovering || isDragging ? 'active' : ''}`}
-                  onClick={handleProgressClick}
-                  onMouseEnter={() => setIsHovering(true)}
-                  onMouseLeave={() => setIsHovering(false)}
-                  onMouseMove={handleProgressMouseMove}
-                  onMouseDown={handleDragStart}
-                  onTouchStart={handleDragStart}
+                  {...seekHandlers}
                 >
                   <div
                     className="npb-clean-progress-fill"
-                    style={{ width: `${isVod || isCatchup ? vodProgress : (timeshiftState ? Math.max(0, Math.min(100, ((timeshiftState.timePos - timeshiftState.cacheStart) / timeshiftState.cachedDuration) * 100)) : progress)}%` }}
+                    style={{ transform: `scaleX(${cleanProgress / 100})` }}
                   />
                   <div
                     className="npb-clean-scrubber-handle"
-                    style={{ left: `${isVod || isCatchup ? vodProgress : (timeshiftState ? Math.max(0, Math.min(100, ((timeshiftState.timePos - timeshiftState.cacheStart) / timeshiftState.cachedDuration) * 100)) : progress)}%` }}
+                    style={{ left: `${cleanProgress}%` }}
                   />
                   {chapterMarkers.map((c, i) => (
                     <div
@@ -858,13 +694,9 @@ export function NowPlayingBar({
                   {isHovering && !isDragging && (
                     <div
                       className="npb-time-tooltip"
-                      style={{
-                        left: `${!isVod && !isCatchup && timeshiftEnabled && timeshiftState && timeshiftState.cachedDuration > 1
-                          ? Math.max(0, Math.min(100, ((hoverPosition - timeshiftState.cacheStart) / timeshiftState.cachedDuration) * 100))
-                          : (hoverPosition / (duration || 1)) * 100}%`
-                      }}
+                      style={{ left: tooltipLeft }}
                     >
-                      {formatTime(!isVod && !isCatchup && timeshiftEnabled && timeshiftState && timeshiftState.cachedDuration > 1 ? hoverPosition - timeshiftState.cacheStart : hoverPosition)}
+                      {formatTime(hoverPosition)}
                     </div>
                   )}
                 </div>
@@ -1343,18 +1175,12 @@ export function NowPlayingBar({
                 <div className="npb-progress-section npb-progress-vod">
                   <span className="npb-time-elapsed">{formatTime(position)}</span>
                   <div
-                    ref={progressBarRef}
                     className={`npb-progress-bar npb-progress-interactive ${isHovering || isDragging ? 'active' : ''}`}
-                    onClick={handleProgressClick}
-                    onMouseEnter={() => setIsHovering(true)}
-                    onMouseLeave={() => setIsHovering(false)}
-                    onMouseMove={handleProgressMouseMove}
-                    onMouseDown={handleDragStart}
-                    onTouchStart={handleDragStart}
+                    {...seekHandlers}
                   >
                     <div
                       className="npb-progress-fill"
-                      style={{ width: `${vodProgress}%` }}
+                      style={{ transform: `scaleX(${vodProgress / 100})` }}
                     />
                     <div
                       className={`npb-scrubber-handle ${isDragging ? 'dragging' : ''}`}
@@ -1371,7 +1197,7 @@ export function NowPlayingBar({
                     {isHovering && !isDragging && (
                       <div
                         className="npb-time-tooltip"
-                        style={{ left: `${(hoverPosition / duration) * 100}%` }}
+                        style={{ left: tooltipLeft }}
                       >
                         {formatTime(hoverPosition)}
                       </div>
@@ -1400,45 +1226,26 @@ export function NowPlayingBar({
                     const showEpgCatchupScrubber = hasEpgCatchup && (!hasTimeshiftData || scrubMode === 'epgcatchup');
 
                     if (showTimeshiftScrubber && timeshiftState) {
-                      const { cacheStart, cacheEnd, timePos, behindLive, cachedDuration } = timeshiftState;
+                      const { cacheStart, timePos, behindLive, cachedDuration } = timeshiftState;
                       const playheadPct = Math.max(0, Math.min(100, ((timePos - cacheStart) / cachedDuration) * 100));
                       const isLive = behindLive < 5;
-
-                      const handleTimeshiftClick = (e: React.MouseEvent<HTMLDivElement>) => {
-                        if (!progressBarRef.current || !onSeek) return;
-                        const rect = progressBarRef.current.getBoundingClientRect();
-                        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                        const targetPos = cacheStart + ratio * cachedDuration;
-                        onSeek(Math.min(Math.max(targetPos, cacheStart), cacheEnd - 1));
-                      };
-
-                      const handleTimeshiftMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-                        if (!progressBarRef.current) return;
-                        const rect = progressBarRef.current.getBoundingClientRect();
-                        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                        setHoverPosition(cacheStart + ratio * cachedDuration);
-                      };
 
                       return (
                         <>
                           <span className="npb-time-elapsed">{formatTime(timePos - cacheStart)}</span>
                           <div className="npb-ts-container">
                             <div
-                              ref={progressBarRef}
                               className="npb-ts-scrubber"
-                              onClick={handleTimeshiftClick}
-                              onMouseEnter={() => setIsHovering(true)}
-                              onMouseLeave={() => setIsHovering(false)}
-                              onMouseMove={handleTimeshiftMouseMove}
+                              {...seekHandlers}
                             >
-                              <div className="npb-ts-fill" style={{ width: `${playheadPct}%` }} />
+                              <div className="npb-ts-fill" style={{ transform: `scaleX(${playheadPct / 100})` }} />
                               <div className="npb-ts-handle" style={{ left: `${playheadPct}%` }} />
                               {isHovering && (
                                 <div
                                   className="npb-time-tooltip"
-                                  style={{ left: `${((hoverPosition - cacheStart) / cachedDuration) * 100}%` }}
+                                  style={{ left: tooltipLeft }}
                                 >
-                                  {formatTime(hoverPosition - cacheStart)}
+                                  {formatTime(hoverPosition)}
                                 </div>
                               )}
                               {/* Live edge marker */}
@@ -1485,21 +1292,15 @@ export function NowPlayingBar({
                           )}
                           <span className="npb-time-elapsed">{formatTime(Math.max(0, (Date.now() - new Date(currentProgram.start).getTime()) / 1000))}</span>
                           <div
-                            ref={progressBarRef}
                             className={`npb-progress-bar npb-progress-interactive ${isHovering || isDragging ? 'active' : ''}`}
-                            onClick={handleProgressClick}
-                            onMouseEnter={() => setIsHovering(true)}
-                            onMouseLeave={() => setIsHovering(false)}
-                            onMouseMove={handleProgressMouseMove}
-                            onMouseDown={handleDragStart}
-                            onTouchStart={handleDragStart}
+                            {...seekHandlers}
                           >
                             <div className="npb-progress-fill" style={{ width: `100%` }} />
                             <div className={`npb-scrubber-handle ${isDragging ? 'dragging' : ''}`} style={{ left: `100%` }} />
                             {isHovering && !isDragging && (
                               <div
                                 className="npb-time-tooltip"
-                                style={{ left: `${(hoverPosition / Math.max(1, (Date.now() - new Date(currentProgram.start).getTime()) / 1000)) * 100}%` }}
+                                style={{ left: tooltipLeft }}
                               >
                                 {formatTime(hoverPosition)}
                               </div>
@@ -1515,7 +1316,7 @@ export function NowPlayingBar({
                           <div className="npb-progress-bar">
                             <div
                               className="npb-progress-fill"
-                              style={{ width: currentProgram ? `${progress}%` : '0%' }}
+                              style={{ transform: `scaleX(${currentProgram ? progress / 100 : 0})` }}
                             />
                           </div>
                           <span className="npb-time-remaining">

@@ -164,8 +164,7 @@ export function useMpvListeners(options: UseMpvListenersOptions = {}) {
     });
 
     // When true, the mpv-http-error event is silenced.
-    // Used for Stalker/MAC sources where auth headers cause false 401/403 errors
-    // even when the stream actually plays successfully.
+    // Used for sources with recoverable HTTP errors, including HLS segments.
     const ignoreHttpErrorsRef = useRef(false);
     const setIgnoreHttpErrors = useCallback((val: boolean) => { ignoreHttpErrorsRef.current = val; }, []);
     const isIgnoringHttpErrors = useCallback(() => ignoreHttpErrorsRef.current, []);
@@ -343,7 +342,11 @@ export function useMpvListeners(options: UseMpvListenersOptions = {}) {
             });
 
             const unlistenEndFileError = await listen('mpv-end-file-error', (e: any) => {
-                setError(prev => prev ? prev : (translateNativeError(e.payload) || e.payload));
+                // The load really did fail. Prefer a specific pending HTTP
+                // status to a generic end-file error, without a delayed overlay.
+                const message = pendingHttpErrorRef.current || translateNativeError(e.payload) || e.payload;
+                clearPendingHttpError();
+                setError(prev => prev || message);
             });
 
             // Natural end of file (reason "eof") — lets the UI advance to the

@@ -253,6 +253,7 @@ mod mpv_macos;
 #[cfg(target_os = "windows")]
 mod mpv_windows;
 mod mpv_canvas;mod mpv_popout;
+#[cfg(windows)]
 mod audio_capture;
 
 // Re-export the MPV state and functions based on platform
@@ -581,7 +582,7 @@ async fn apply_quality_profile_on_load<R: Runtime>(app: &AppHandle<R>, engine: P
         quality,
         args.len()
     );
-    for arg in args.iter().copied() {
+    let apply = |arg: &'static str| async move {
         let (key, value) = match arg.split_once('=') {
             Some((k, v)) => (k, serde_json::json!(v)),
             None => (arg, serde_json::json!(true)),
@@ -601,6 +602,16 @@ async fn apply_quality_profile_on_load<R: Runtime>(app: &AppHandle<R>, engine: P
                 }
             }
         }
+    };
+    #[cfg(target_os = "windows")]
+    if engine == PlayerEngine::Sidecar {
+        // All properties belong to this profile. Queue them in order and
+        // wait once for completion before submitting the loadfile command.
+        futures_util::future::join_all(args.iter().copied().map(apply)).await;
+        return quality;
+    }
+    for arg in args.iter().copied() {
+        apply(arg).await;
     }
     quality
 }
@@ -1980,14 +1991,31 @@ async fn mpv_set_verbose_logging<R: Runtime>(app: AppHandle<R>, enabled: bool) -
 async fn mpv_set_properties<R: Runtime>(
     app: AppHandle<R>,
     properties: Vec<(String, serde_json::Value)>,
+    best_effort: Option<bool>,
 ) -> Result<(), String> {
+    #[cfg(not(target_os = "windows"))]
+    let _ = best_effort;
     #[cfg(target_os = "macos")]
     {
         mpv_core::set_properties(&app, properties.into_iter().collect()).await?;
     }
     #[cfg(target_os = "windows")]
     {
-        if get_player_engine(&app).await == PlayerEngine::LibMpv {
+        let engine = get_player_engine(&app).await;
+        if best_effort.unwrap_or(false) {
+            // Optional subtitle properties vary by mpv build. Send the
+            // independent preferences in order and allow unsupported ones
+            // to fail without skipping the rest of the user's settings.
+            if engine == PlayerEngine::LibMpv {
+                for (name, value) in properties {
+                    let _ = mpv_core::set_property(&app, name, value).await;
+                }
+            } else {
+                let writes = properties.into_iter()
+                    .map(|(name, value)| mpv_windows::set_property(&app, name, value));
+                futures_util::future::join_all(writes).await;
+            }
+        } else if engine == PlayerEngine::LibMpv {
             mpv_core::set_properties(&app, properties.into_iter().collect()).await?;
         } else {
             for (name, value) in properties {
@@ -5497,9 +5525,10 @@ pub fn run() {
         // Manage platform-specific MPV state
         .manage(MpvState::new())
         .manage(MpvCoreState::new())
-        .manage(audio_capture::AudioCaptureState::new())
         .manage(std::sync::Arc::new(cast::CastManager::new()))
         .setup(|app| {
+            #[cfg(windows)]
+            app.manage(audio_capture::AudioCaptureState::default());
             #[cfg(windows)]
             tv_link::start(app.handle());
             app.manage(WindowStateTracker::default());
@@ -5797,6 +5826,12 @@ pub fn run() {
             tv_link::tv_accounts,
             #[cfg(windows)]
             mpv_windows::mpv_timeshift_observation,
+            #[cfg(windows)]
+            mpv_windows::mpv_playback_health,
+            #[cfg(windows)]
+            mpv_windows::mpv_video_metadata,
+            #[cfg(windows)]
+            audio_capture::set_visualizer_active,
             // MPV commands
             init_mpv,
             mpv_load,

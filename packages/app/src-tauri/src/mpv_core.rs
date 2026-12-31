@@ -279,24 +279,13 @@ pub async fn init_mpv_with_params<R: Runtime>(
 ) -> Result<(), String> {
     let state = app.state::<MpvCoreState>();
 
+    #[cfg(windows)]
+    let sidecar = app.state::<crate::mpv_windows::MpvState>();
+    #[cfg(windows)]
+    let _lifecycle = crate::mpv_windows::begin_embedded(&app, &sidecar).await?;
+
     // Stop and teardown any existing MPV session
     kill_mpv(&app).await;
-
-    // If the user switched engines in settings without restarting, a stale
-    // sidecar mpv.exe may still be embedded in the window. Tear it down too so
-    // we never have two players drawing over each other.
-    #[cfg(windows)]
-    {
-        if app
-            .state::<crate::mpv_windows::MpvState>()
-            .process
-            .lock()
-            .unwrap()
-            .is_some()
-        {
-            crate::mpv_windows::kill_mpv(&app).await;
-        }
-    }
 
     let mut embed_hwnd: Option<i64> = None;
     #[cfg(windows)]
@@ -380,7 +369,7 @@ pub async fn init_mpv_with_params<R: Runtime>(
     #[cfg(windows)]
     {
         if let Some(audio_state) = app.try_state::<crate::audio_capture::AudioCaptureState>() {
-            audio_state.start(app.clone(), std::process::id());
+            audio_state.set_player(&app, std::process::id());
         }
     }
 
@@ -1335,7 +1324,7 @@ pub async fn kill_mpv<R: Runtime>(app: &AppHandle<R>) {
     #[cfg(windows)]
     {
         if let Some(audio_state) = app.try_state::<crate::audio_capture::AudioCaptureState>() {
-            audio_state.stop();
+            audio_state.clear_player(std::process::id());
         }
         // The embedded window is destroyed with the mpv instance; drop the
         // cached HWND so the next init re-discovers it.

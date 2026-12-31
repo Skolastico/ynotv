@@ -5,8 +5,10 @@ import { listen } from '@tauri-apps/api/event';
 import type { StoredChannel } from '../db';
 import { getFailoverCandidatesAfter, getPrimaryChannelForGroup } from '../services/failover-groups';
 import type { VodPlayInfo } from '../types/media';
-import { Bridge, registerOnAppClose, unregisterOnAppClose, resolveSubAssOverride } from '../services/tauri-bridge';
+import { Bridge, registerOnAppClose, unregisterOnAppClose } from '../services/tauri-bridge';
+import { applyPlayerPreferences, subtitleProperties } from '../services/subtitleProperties';
 import { resolvePlayUrl } from '../services/stream-resolver';
+import { assessPlayback, playbackHealth, type CacheReading } from '../services/playbackHealth';
 import { addToRecentChannels } from '../utils/recentChannels';
 import { db, recordVodWatch, updateVodWatchProgress, getVodWatchProgress, recordEpisodeWatch, getEpisodeProgress, updateDvrRecordingProgress } from '../db';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -65,53 +67,6 @@ export async function pushNuvioPlaybackProgress(
     window.dispatchEvent(new CustomEvent('ynotv:nuvio-sync-required'));
   } catch (e) {
     logWarn('[NuvioProgress] Failed to sync progress:', e);
-  }
-}
-
-/**
- * Apply saved subtitle settings to MPV.
- */
-async function applySubtitleSettings() {
-  try {
-    const ss = useSettingsStore.getState().subtitleSettings;
-    if (!ss) return;
-
-    const size = ss.defaultSize || 35;
-    await Bridge.setSubtitleSize(size).catch(() => {});
-
-    const effectiveOverride = resolveSubAssOverride(ss.subAssOverride);
-    await Bridge.setSubAssOverride(effectiveOverride).catch(() => {});
-    await Bridge.setProperty('sub-ass-scale-with-window', true).catch(() => {});
-
-    const align = ss.subAlign || 'center';
-    await Bridge.setSubtitleAlign(align).catch(() => {});
-
-    if (ss.subColor) {
-      await Bridge.setSubtitleColor(ss.subColor).catch(() => {});
-    }
-    if (ss.subBackgroundEnabled && ss.subBackgroundColor) {
-      const opacityPercent = ss.subBackgroundOpacity ?? 80;
-      await Bridge.setSubtitleBackColor(ss.subBackgroundColor, opacityPercent).catch(() => {});
-      await Bridge.setSubtitleBorderStyle('background-box').catch(() => {});
-    } else if (ss.subBackgroundEnabled === false) {
-      await Bridge.setSubtitleBackColor(ss.subBackgroundColor ?? '#000000', 0).catch(() => {});
-      await Bridge.setSubtitleBorderStyle('outline-and-shadow').catch(() => {});
-    }
-    if (ss.subOutlineColor) {
-      await Bridge.setSubtitleBorderColor(ss.subOutlineColor).catch(() => {});
-    }
-    if (ss.subDelay) {
-      await Bridge.setSubtitleDelay(ss.subDelay).catch(() => {});
-    }
-    if (ss.subVerticalOffset !== undefined) {
-      const pos = Math.max(0, Math.min(100, ss.subVerticalOffset));
-      await Bridge.setSubtitlePos(pos).catch(() => {});
-    }
-    if (ss.audioDevice) {
-      await Bridge.setProperty('audio-device', ss.audioDevice).catch(() => {});
-    }
-  } catch (e) {
-    console.warn('[Playback] Failed to apply subtitle settings:', e);
   }
 }
 
@@ -195,21 +150,6 @@ function getStreamFallbacks(url: string, isLive: boolean): string[] {
 const HEALTH_POLL_INTERVAL_MS = 1000;
 const MIN_LOAD_GRACE_MS = 5000;
 const MIN_BUFFER_STARVATION_MS = 3500;
-
-function mpvNumber(value: any): number | null {
-  const data = value && typeof value === 'object' && 'data' in value ? value.data : value;
-  return typeof data === 'number' && Number.isFinite(data) ? data : null;
-}
-
-function mpvBoolean(value: any): boolean | null {
-  const data = value && typeof value === 'object' && 'data' in value ? value.data : value;
-  return typeof data === 'boolean' ? data : null;
-}
-
-function mpvObject(value: any): Record<string, any> | null {
-  const data = value && typeof value === 'object' && 'data' in value ? value.data : value;
-  return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
-}
 
 /**
  * Try loading a stream URL with fallbacks on failure.
@@ -448,6 +388,20 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     setIgnoreHttpErrors, isIgnoringHttpErrors,
     suppressStatusUpdates,
   } = mpvListeners;
+
+  const subtitleSettings = useSettingsStore((s) => s.subtitleSettings);
+  const appliedSettings = useRef<typeof subtitleSettings | null>(null);
+  const applySubtitleSettings = useCallback(async () => {
+    const settings = useSettingsStore.getState().subtitleSettings;
+    if (!settings) return;
+    appliedSettings.current = settings;
+    try {
+      await applyPlayerPreferences(subtitleProperties(settings, 'load'));
+    } catch (e) {
+      if (appliedSettings.current === settings) appliedSettings.current = null;
+      console.warn('[Playback] Failed to apply subtitle settings:', e);
+    }
+  }, []);
 
   const playingRef = useRef(playing);
   useEffect(() => {
@@ -751,8 +705,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   const lastPositionRef = useRef<number>(0);
   const lastPositionTimeRef = useRef<number>(Date.now());
   const lastHealthPositionRef = useRef<number>(0);
-  const lastHealthCacheEndRef = useRef<number | null>(null);
-  const lastHealthForwardBytesRef = useRef<number | null>(null);
+  const lastCacheReadingRef = useRef<CacheReading | null>(null);
   const lastHealthActivityTimeRef = useRef<number>(Date.now());
   const bufferStarvedSinceRef = useRef<number | null>(null);
   const healthCheckInFlightRef = useRef(false);
@@ -785,6 +738,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       ++playChannelSeqRef.current;
       if (autoSelectTimerRef.current) {
         clearInterval(autoSelectTimerRef.current);
+        autoSelectTimerRef.current = null;
       }
     };
   }, []);
@@ -826,8 +780,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     lastPositionRef.current = positionRef.current;
     lastPositionTimeRef.current = now;
     lastHealthPositionRef.current = positionRef.current;
-    lastHealthCacheEndRef.current = null;
-    lastHealthForwardBytesRef.current = null;
+    lastCacheReadingRef.current = null;
     lastHealthActivityTimeRef.current = now;
     bufferStarvedSinceRef.current = null;
     healthCheckInFlightRef.current = false;
@@ -1077,7 +1030,11 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       const isStalker = resolved.sourceType === 'stalker';
       const isLocal = isLocalUrl(resolved.url);
       const isTrailer = channel.source_id === 'trailer' || isYouTubeUrl(resolved.url) || isYouTubeUrl(channel.direct_url);
-      setIgnoreHttpErrors(isStalker || isLocal || isTrailer);
+      // FFmpeg can log several 404s for a single missing HLS segment and
+      // still play the following segments. A hard failure is signalled by
+      // end-file or the stall detector even while log messages are deferred.
+      const liveHls = navigator.platform.startsWith('Win') && /\.m3u8(?:[?#]|$)/i.test(resolved.url);
+      setIgnoreHttpErrors(isStalker || isLocal || isTrailer || liveHls);
 
       if (Bridge.getIsCasting?.()) {
         Bridge.setCastMetadata(channel.name, 'Live TV');
@@ -1776,68 +1733,17 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
       healthCheckInFlightRef.current = true;
 
       try {
-        const [
-          timePosResult,
-          pausedForCacheResult,
-          bufferingStateResult,
-          cacheStateResult,
-          eofReachedResult,
-          coreIdleResult,
-          idleActiveResult,
-        ] = await Promise.allSettled([
-          Bridge.getProperty('time-pos'),
-          Bridge.getProperty('paused-for-cache'),
-          Bridge.getProperty('cache-buffering-state'),
-          Bridge.getProperty('demuxer-cache-state'),
-          Bridge.getProperty('eof-reached'),
-          Bridge.getProperty('core-idle'),
-          Bridge.getProperty('idle-active'),
-        ]);
-
-        if (disposed || seq !== playChannelSeqRef.current || userPausedRef.current) return;
-        const getValue = (result: PromiseSettledResult<any>) =>
-          result.status === 'fulfilled' ? result.value : null;
-
-        const sampledPosition = mpvNumber(getValue(timePosResult)) ?? pendingLiveClock.current?.position ?? positionRef.current;
-        const pausedForCache = mpvBoolean(getValue(pausedForCacheResult)) === true;
-        const bufferingState = mpvNumber(getValue(bufferingStateResult));
-        const cacheState = mpvObject(getValue(cacheStateResult));
-        const eofReached = mpvBoolean(getValue(eofReachedResult)) === true;
-        const coreIdle = mpvBoolean(getValue(coreIdleResult)) === true;
-        const idleActive = mpvBoolean(getValue(idleActiveResult)) === true;
-
-        const cacheStart = mpvNumber(cacheState?.['cache-start']);
-        const cacheEnd = mpvNumber(cacheState?.['cache-end']);
-        const cacheDurationProp = mpvNumber(cacheState?.['cache-duration']);
-        const readerPts = mpvNumber(cacheState?.['reader-pts']);
-        const forwardBytes = mpvNumber(cacheState?.['fw-bytes']);
-        const cacheDuration = cacheDurationProp
-          ?? (cacheStart !== null && cacheEnd !== null ? Math.max(0, cacheEnd - cacheStart) : null);
-
-        const positionAdvanced = sampledPosition > lastHealthPositionRef.current + 0.25;
-        const cacheEndAdvanced = cacheEnd !== null && (
-          lastHealthCacheEndRef.current === null ||
-          cacheEnd > lastHealthCacheEndRef.current + 0.25
+        const snapshot = await playbackHealth(Bridge.getProperty);
+        if (disposed || seq !== playChannelSeqRef.current || userPausedRef.current ||
+            isRetryingRef.current || failoverSwitchingRef.current || Bridge.getIsCasting?.()) return;
+        const health = assessPlayback(
+          snapshot, lastCacheReadingRef.current, pendingLiveClock.current?.position ?? positionRef.current
         );
-        const readerAdvanced = readerPts !== null && readerPts > sampledPosition + 0.5;
-        const forwardBytesAdvanced = forwardBytes !== null && (
-          lastHealthForwardBytesRef.current === null ||
-          forwardBytes > lastHealthForwardBytesRef.current
-        );
-        const cacheHasPlayableData = cacheDuration !== null && cacheDuration > 1.5;
-        const cacheIsGrowing = cacheEndAdvanced || readerAdvanced || forwardBytesAdvanced;
-        const buffering = pausedForCache || (bufferingState !== null && bufferingState < 100);
-        const madeProgress = positionAdvanced || cacheIsGrowing;
-
+        lastCacheReadingRef.current = health.cache;
+        const positionAdvanced = health.position > lastHealthPositionRef.current + 0.25;
+        const madeProgress = positionAdvanced || health.growing;
         if (positionAdvanced) {
-          lastHealthPositionRef.current = sampledPosition;
-          lastPositionRef.current = sampledPosition;
-        }
-        if (cacheEnd !== null) {
-          lastHealthCacheEndRef.current = cacheEnd;
-        }
-        if (forwardBytes !== null) {
-          lastHealthForwardBytesRef.current = forwardBytes;
+          lastHealthPositionRef.current = lastPositionRef.current = health.position;
         }
         if (madeProgress) {
           if (retryAttemptRef.current > 0 && !isRetryingRef.current) {
@@ -1856,13 +1762,13 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
 
         // mpv also reports core-idle while filling the cache. Let the
         // starvation timeout handle a temporary underrun before reconnecting.
-        if (eofReached || ((idleActive || (coreIdle && !buffering)) && !madeProgress)) {
+        if (health.eof || ((health.idle || health.coreIdle) && !health.buffering && !madeProgress)) {
           logWarn('[Health] MPV reported idle/eof during live playback, triggering failover/retry');
           handleStreamDied();
           return;
         }
 
-        if (buffering && !cacheIsGrowing && !cacheHasPlayableData) {
+        if (health.buffering && !health.growing && !health.hasReserve && !positionAdvanced) {
           bufferStarvedSinceRef.current ??= now;
           const starvedFor = now - bufferStarvedSinceRef.current;
           const starvationThreshold = Math.min(
@@ -1894,7 +1800,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
 
     return () => { disposed = true; clearInterval(watchdog); watchdogIntervalRef.current = null; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentChannel?.stream_id, !!vodInfo, !!catchupInfo, resetHealthTracking]);
+  }, [currentChannel?.stream_id, currentChannel?.source_id, !!vodInfo, !!catchupInfo, resetHealthTracking]);
 
   const handlePlayChannel = useCallback(async (
     channel: StoredChannel,
@@ -1913,7 +1819,6 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     lastSubTracksCountRef.current = 0;
     lastAudioTracksCountRef.current = 0;
     isStalkerVodRef.current = false;
-    startAutoSelectPolling();
 
     clearRetryTimers();
     clearWatchdog();
@@ -2023,7 +1928,12 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     if (!autoSwitched) {
       addToRecentChannels(channelToPlay);
     }
-    handleLoadStream(channelToPlay);
+    // A portal lookup can outlast the first polling window. Do not query
+    // tracks on the old channel while the new address is being resolved.
+    const loaded = await handleLoadStream(channelToPlay);
+    if (loaded && playSeq === playChannelSeqRef.current && !autoSelectTimerRef.current) {
+      startAutoSelectPolling();
+    }
   }, [handleLoadStream, resetHealthTracking, vodInfo, position, duration]);
 
   const applyJellyfinSubtitleSelection = useCallback(
@@ -2403,13 +2313,13 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     };
   }, [autoSelectSubtitle]);
 
-  // Synchronize live MPV playback when subtitle settings change in store
-  const subtitleSettings = useSettingsStore((s) => s.subtitleSettings);
+  // A load already applies the saved settings. Only send them again on
+  // resume if they changed while paused or during asynchronous hydration.
   useEffect(() => {
-    if (playing) {
-      applySubtitleSettings().catch(() => {});
+    if (playing && subtitleSettings !== appliedSettings.current) {
+      void applySubtitleSettings();
     }
-  }, [subtitleSettings, playing]);
+  }, [subtitleSettings, playing, applySubtitleSettings]);
 
   const autoSelectAudio = useCallback(async (providedAudioTracks?: any[]) => {
     // Jellyfin supplies the authoritative selected audio stream index.
@@ -2462,11 +2372,14 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
     }
 
     autoSelectAttemptsRef.current = 0;
-    autoSelectTimerRef.current = setInterval(async () => {
+    let pending = false;
+    const timer = setInterval(async () => {
+      if (pending || timer !== autoSelectTimerRef.current) return;
+      pending = true;
       autoSelectAttemptsRef.current += 1;
-      
       try {
         const trackList = await Bridge.getTrackList();
+        if (timer !== autoSelectTimerRef.current) return;
         const subTracks = trackList.filter((t: any) => t.type === 'sub');
         const audioTracks = trackList.filter((t: any) => t.type === 'audio');
 
@@ -2514,36 +2427,33 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         if (!hasAutoSelectedSubRef.current) {
           await autoSelectSubtitle(subTracks);
         }
-        if (!hasAutoSelectedAudioRef.current) {
+        if (timer === autoSelectTimerRef.current && !hasAutoSelectedAudioRef.current) {
           await autoSelectAudio(audioTracks);
         }
       } catch (err) {
         logWarn('[Playback] Error during auto-selection polling:', err);
+      } finally {
+        pending = false;
       }
 
+      if (timer !== autoSelectTimerRef.current) return;
       const allDone = hasAutoSelectedSubRef.current && hasAutoSelectedAudioRef.current;
-      if (allDone && autoSelectAttemptsRef.current >= 15) {
-        if (autoSelectTimerRef.current) {
-          clearInterval(autoSelectTimerRef.current);
-          autoSelectTimerRef.current = null;
-        }
-      } else if (autoSelectAttemptsRef.current >= 40) {
-        if (autoSelectTimerRef.current) {
-          clearInterval(autoSelectTimerRef.current);
-          autoSelectTimerRef.current = null;
-        }
+      if ((allDone && autoSelectAttemptsRef.current >= 15) || autoSelectAttemptsRef.current >= 40) {
+        clearInterval(timer);
+        autoSelectTimerRef.current = null;
       }
     }, 500);
+    autoSelectTimerRef.current = timer;
   }, [autoSelectSubtitle, autoSelectAudio]);
 
   // Trigger or restart auto-selection polling when playback starts (for Live TV, VODs, Catchup, Recordings, Stremio)
   useEffect(() => {
-    if (playing) {
+    if (playing && !loadInFlight && !autoSelectTimerRef.current) {
       if (!hasAutoSelectedSubRef.current || !hasAutoSelectedAudioRef.current) {
         startAutoSelectPolling();
       }
     }
-  }, [playing, startAutoSelectPolling]);
+  }, [playing, loadInFlight, startAutoSelectPolling]);
 
   const handlePlayCatchup = useCallback(async (channel: StoredChannel, programTitle: string, startTimeMs: number, durationMinutes: number, programDesc?: string) => {
     ++playChannelSeqRef.current;
@@ -3231,6 +3141,7 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
   const handleSeek = useCallback(async (seconds: number) => {
     seekingRef.current = true;
     wasSeekingRef.current = true;
+    pendingLiveClock.current = null;
     setPosition(seconds);
     try {
       await Bridge.seek(seconds);

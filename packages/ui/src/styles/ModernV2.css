@@ -139,7 +139,9 @@
   --guide-row-current-bar-content: '';
   --guide-row-current-bar-bg: linear-gradient(180deg, var(--accent-primary, #00d4ff) 0%, color-mix(in srgb, var(--accent-primary, #00d4ff) 60%, transparent) 100%);
   --guide-row-current-bar-shadow: 0 0 10px color-mix(in srgb, var(--accent-primary, #00d4ff) 70%, transparent);
-  --guide-row-current-bar-anim: accent-glow 3s ease-in-out infinite;
+  /* Keep the live channel identifiable without redrawing the glow at the
+     display refresh rate. Change only opacity, five times per second. */
+  --guide-row-current-bar-anim: accent-glow 2.4s steps(6, end) infinite;
   /* Channel info column */
   --guide-info-gap: 14px;
   --guide-info-padding: 10px 18px;

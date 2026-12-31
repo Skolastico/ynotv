@@ -3,7 +3,10 @@
 Run from the repo root with Python 3 and psutil. The default source is a local
 silent 720p MPEG-TS fixture. Only live (Caltrans) and swiss (143b.ch) go online.
 A is the original baseline, B the earlier live policy, C the TV Link release.
-With C use --profile balanced or performance to exercise the newer efficiency settings.
+D tests direct IPTV, pipelined observation and no extractor on the initial tune.
+Use --mode missing to time terminal failures on local TS and HLS URLs (HTTP 404).
+Use --mode hls for matched local 1080p/2160p changes with a fixed delay per HTTP request.
+With C or D use --profile balanced or performance to exercise the newer efficiency settings.
 --gpu uses per-process Windows PDH engine utilization, not aggregate adapter load.
 P models C on the next tune after repeated starvation on the same origin.
 Use --timeshift for the 256 MiB rewind configuration. The Swiss camera is video only.
@@ -20,6 +23,7 @@ import queue
 import re
 import statistics
 import subprocess
+import tempfile
 import threading
 import urllib.parse
 import urllib.request
@@ -94,10 +98,16 @@ class Player:
             self.messages = collections.deque()
             self.seq = 0
             self.reset()
+            observers = []
             for index, name in enumerate(PROPERTIES, 1):
-                if policy in "CP" and not timeshift and name == "demuxer-cache-state":
+                if policy in "CDP" and not timeshift and name == "demuxer-cache-state":
                     continue
-                self.command("observe_property", index, name)
+                observers.append(("observe_property", index, name))
+            if policy == "D":
+                self.batch(observers)
+            else:
+                for command in observers:
+                    self.command(*command)
             print(json.dumps(dict(policy=policy, ready_ms=round((now()-started)*1000))), flush=True)
         except BaseException:
             self.close()
@@ -138,6 +148,25 @@ class Player:
             self.error = True
         return msg
 
+    def batch(self, commands):
+        pending = set()
+        lines = []
+        for args in commands:
+            self.seq += 1
+            pending.add(self.seq)
+            lines.append(json.dumps(dict(command=args, request_id=self.seq)))
+        self.file.write(("\n".join(lines)+"\n").encode())
+        deadline = now() + 6
+        while pending:
+            msg = self.receive(max(0, deadline - now()))
+            request_id = msg.get("request_id")
+            if request_id in pending:
+                if msg["error"] != "success":
+                    raise RuntimeError(msg["error"])
+                pending.remove(request_id)
+            if now() > deadline:
+                raise TimeoutError("mpv command batch")
+
     def command(self, *args):
         self.seq += 1
         self.file.write(json.dumps(dict(command=args, request_id=self.seq)).encode()+b"\n")
@@ -152,22 +181,24 @@ class Player:
 
     def sample(self, url, seconds):
         self.reset()
-        if self.policy not in "CP":
+        if self.policy not in "CDP":
             self.command("set_property", "audio-delay", 0)
         if self.policy == "A":
             self.command("loadfile", url)
         else:
             options = {} if self.timeshift else {"cache-secs": "30"}
-            if self.policy in "CP":
+            if self.policy in "CDP":
                 if not self.timeshift:
                     options["demuxer-max-back-bytes"] = "0"
                 options.update({"audio-delay": "0",
                                 "demuxer-lavf-analyzeduration": "0.25" if url.endswith(".ts") else "0.5"})
+                if self.policy == "D":
+                    options["ytdl"] = "no"
                 if self.policy == "P":
                     options.update({"cache-pause-initial": "yes", "cache-pause-wait": "3.75"})
             elif url.endswith(".ts"):
                 options["demuxer-lavf-analyzeduration"] = "0.5"
-            if self.policy == "C" and self.profile in ("balanced", "performance"):
+            if self.policy in "CD" and self.profile in ("balanced", "performance"):
                 if not self.timeshift:
                     options["cache-secs"] = "18" if self.profile == "performance" else "24"
                 if self.profile == "performance":
@@ -221,6 +252,36 @@ class Player:
             summary['out'] = [self.command('get_property', key) for key in ('osd-width','osd-height')]
         print(json.dumps(summary), flush=True)
 
+    def missing(self, server, ext, timeout):
+        """Time a terminal error independently of any app retry countdown."""
+        self.reset()
+        server.requests_seen = 0
+        url = f"http://127.0.0.1:{server.server_port}/absent.{ext}"
+        options = {"audio-delay": "0", "demuxer-lavf-analyzeduration": "0.25" if ext == "ts" else "0.5"}
+        if self.policy == "D":
+            options["ytdl"] = "no"
+        peak = 0
+        self.command("loadfile", url, "replace", -1, options)
+        self.command("set_property", "pause", False)
+        while not self.error and now()-self.t < timeout:
+            try:
+                self.receive(0.02)
+            except TimeoutError:
+                pass
+            rss = 0
+            for proc in self.proc.children(recursive=True):
+                try:
+                    rss += proc.memory_info().rss
+                except psutil.Error:
+                    pass
+            peak = max(peak, rss)
+        if not self.error:
+            raise RuntimeError("Missing channel did not produce an end-file error")
+        print(json.dumps(dict(policy=self.policy, ext=ext, ms=round((now()-self.t)*1000),
+                              hits=server.requests_seen, helperMiB=round(peak/2**20, 2))), flush=True)
+        if self.policy == "D" and server.requests_seen != 1:
+            raise RuntimeError("Unexpected second request to unavailable IPTV channel")
+
     def close(self):
         try:
             if hasattr(self, "file"):
@@ -236,7 +297,7 @@ class Player:
                 self.file.close()
 
 
-def local_server(runtime, mode, size):
+def local_transport(runtime, size):
     duration, bitrate, mux = {"720": (150, "4M", 5000000),
                               "1080": (72, "6M", 8000000),
                               "2160": (72, "16M", 20000000)}[size]
@@ -252,6 +313,11 @@ def local_server(runtime, mode, size):
             "-b:v", bitrate, "-maxrate", bitrate, "-bufsize", bitrate, "-c:a", "aac",
             "-muxrate", str(mux), "-f", "mpegts", str(path),
         ], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    return path, duration
+
+
+def local_server(runtime, mode, size):
+    path, duration = local_transport(runtime, size)
     data = path.read_bytes()
 
     class Source(BaseHTTPRequestHandler):
@@ -285,6 +351,62 @@ def local_server(runtime, mode, size):
     return server
 
 
+def hls_server(runtime):
+    """Same HLS segments in each run, independent of internet jitter and live-edge position."""
+    assets = {}
+    with tempfile.TemporaryDirectory(prefix="ynotv-hls-") as directory:
+        folder = Path(directory)
+        for size in ("1080", "2160"):
+            source, _ = local_transport(runtime, size)
+            subprocess.run([
+                str(runtime/"ffmpeg.exe"), "-nostdin", "-loglevel", "error", "-i", str(source),
+                "-t", "16", "-c", "copy", "-hls_time", "2", "-hls_list_size", "0",
+                "-hls_segment_filename", str(folder/f"{size}-%d.ts"), str(folder/f"{size}.m3u8"),
+            ], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        for file in folder.iterdir():
+            assets["/" + file.name] = file.read_bytes()
+
+    class Hls(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            payload = assets.get(self.path)
+            if payload is None:
+                self.send_error(404)
+                return
+            sleep(0.04)
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.apple.mpegurl"
+                                 if self.path.endswith(".m3u8") else "video/mp2t")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+            except OSError:
+                pass  # the client changed channel
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Hls)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def missing_server():
+    class Missing(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            self.server.requests_seen += 1
+            self.send_error(404)
+
+        do_HEAD = do_GET
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Missing)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
 def swiss_feeds():
     master = "https://live.143b.ch/cam/flux/ts:abr.m3u8"
     with urllib.request.urlopen(master, timeout=12) as response:
@@ -296,7 +418,7 @@ def swiss_feeds():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=["steady", "burst", "jitter", "live", "swiss", "stress"], default="steady")
+    parser.add_argument("--mode", choices=["steady", "burst", "jitter", "live", "swiss", "stress", "missing", "hls"], default="steady")
     parser.add_argument("--size", choices=["720", "1080", "2160"], default="720")
     parser.add_argument("--order", type=str)
     parser.add_argument("--seconds", type=float)
@@ -312,10 +434,11 @@ def main():
         "steady": ("ABBA", 4, 0.9), "burst": ("ABBA", 1, 8),
         "jitter": ("AB", 1, 16), "live": ("BA", 2, 20),
         "swiss": ("BC", 2, 180), "stress": ("BC", 1, 60),
+        "missing": ("CDDC", 4, 12), "hls": ("CDDCDCCD", 11, 2),
     }[args.mode]
     order, count, seconds = args.order or order, args.count or count, args.seconds or seconds
-    if not set(order) <= set("ABCP") or seconds <= 0 or count <= 0:
-        parser.error("Use A/B/C/P policies and positive durations and counts")
+    if not set(order) <= set("ABCDP") or seconds <= 0 or count <= 0:
+        parser.error("Use A/B/C/D/P policies and positive durations and counts")
     result = queue.Queue()
     threading.Thread(target=parent_window, args=(result, args.window[0], args.window[1]), daemon=True).start()
     hwnd = result.get(timeout=5)
@@ -325,6 +448,15 @@ def main():
     urls = CAMERAS
     if args.mode == "swiss":
         urls = swiss_feeds()
+    elif args.mode == "hls":
+        if seconds > 12:
+            parser.error("Use up to 12 seconds per tune with the fixed 16-second HLS fixture")
+        server = hls_server(args.runtime)
+        urls = [f"http://127.0.0.1:{server.server_port}/{size}.m3u8" for size in (1080, 2160)]
+    elif args.mode == "missing":
+        if not set(order) <= set("CD"):
+            parser.error("Use C/D policies for the missing-channel benchmark")
+        server = missing_server()
     elif args.mode != "live":
         server = local_server(args.runtime, args.mode, args.size)
         urls = [f"http://127.0.0.1:{server.server_port}/{ch}.ts" for ch in ("a", "b")]
@@ -334,7 +466,10 @@ def main():
             player = Player(args.runtime/"mpv.exe", hwnd, policy, args.timeshift, args.gpu, profile)
             try:
                 for index in range(count):
-                    player.sample(urls[index % 2], seconds)
+                    if args.mode == "missing":
+                        player.missing(server, ("ts", "m3u8")[index % 2], seconds)
+                    else:
+                        player.sample(urls[index % 2], seconds)
             finally:
                 player.close()
     finally:

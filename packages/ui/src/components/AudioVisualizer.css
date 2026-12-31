@@ -27,14 +27,10 @@
   border-radius: 50%;
   background: radial-gradient(circle, rgba(168, 85, 247, 0.22) 0%, rgba(6, 182, 212, 0.15) 40%, rgba(0, 0, 0, 0) 70%);
   filter: blur(40px);
-  animation: pulseBackdrop 6s ease-in-out infinite alternate;
+  /* The circular blur looks the same at every angle. Leave it on a
+     stationary layer while the spectrum or record is moving. */
+  opacity: 0.9;
   pointer-events: none;
-}
-
-@keyframes pulseBackdrop {
-  0% { transform: scale(0.9) rotate(0deg); opacity: 0.7; }
-  50% { transform: scale(1.1) rotate(180deg); opacity: 1; }
-  100% { transform: scale(0.95) rotate(360deg); opacity: 0.8; }
 }
 
 .visualizer-canvas {

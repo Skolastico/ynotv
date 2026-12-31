@@ -10,6 +10,8 @@ import { debug as logDebug, info as logInfo, warn as logWarn, error as logError 
 import i18n, { translateNativeError } from '../i18n';
 import { useSettingsStore } from '../stores/settingsStore';
 import { setSubtitleIntent } from '../utils/subtitleIntent';
+import { applyPlayerPreferences, resolveSubAssOverride, subtitleBackground, subtitleProperties, subtitleSize } from './subtitleProperties';
+export { resolveSubAssOverride };
 import { setAddonSubtitleTraceEnabled } from './addonSubtitleLog';
 
 // Store instance for Tauri
@@ -296,13 +298,6 @@ function guessMimeType(url: string, fallbackUrl?: string): string {
         return 'video/webm';
     }
     return 'application/x-mpegURL';
-}
-
-export function resolveSubAssOverride(override?: string): 'no' | 'scale' | 'force' | 'strip' {
-    if (override === 'no') return 'no';
-    if (override === 'scale') return 'scale';
-    if (override === 'force') return 'force';
-    return 'strip';
 }
 
 export const Bridge = {
@@ -676,47 +671,8 @@ export const Bridge = {
         if (id > 0) {
             // Force rendering on. A user-supplied --sub-visibility=no in custom
             // mpv parameters would otherwise silently hide every selected subtitle.
-            await invoke('mpv_set_property', { name: 'sub-visibility', value: true }).catch(() => {});
-            try {
-                const ss = useSettingsStore.getState().subtitleSettings;
-                const size = ss?.defaultSize || 35;
-                const effectiveOverride = resolveSubAssOverride(ss?.subAssOverride);
-                const scale = effectiveOverride === 'scale' ? Math.max(0.2, Math.min(3.0, size / 35)) : 1.0;
-                await invoke('mpv_set_property', { name: 'sub-font-size', value: size }).catch(() => {});
-                await invoke('mpv_set_property', { name: 'sub-scale', value: scale }).catch(() => {});
-                await invoke('mpv_set_property', { name: 'sub-ass-override', value: effectiveOverride }).catch(() => {});
-                await invoke('mpv_set_property', { name: 'sub-ass-scale-with-window', value: true }).catch(() => {});
-                if (ss?.subColor) {
-                    await invoke('mpv_set_property', { name: 'sub-color', value: ss.subColor }).catch(() => {});
-                }
-                if (ss?.subBackgroundEnabled && ss?.subBackgroundColor) {
-                    const opacityPercent = ss.subBackgroundOpacity ?? 80;
-                    const hex = ss.subBackgroundColor.replace('#', '').substring(0, 6);
-                    const r = parseInt(hex.substring(0, 2), 16) / 255;
-                    const g = parseInt(hex.substring(2, 4), 16) / 255;
-                    const b = parseInt(hex.substring(4, 6), 16) / 255;
-                    const a = opacityPercent / 100;
-                    await invoke('mpv_set_property', { name: 'sub-back-color', value: `${r}/${g}/${b}/${a}` }).catch(() => {});
-                    await invoke('mpv_set_property', { name: 'sub-border-style', value: 'background-box' }).catch(() => {});
-                } else if (ss?.subBackgroundEnabled === false) {
-                    const hex = (ss.subBackgroundColor || '#000000').replace('#', '').substring(0, 6);
-                    const r = parseInt(hex.substring(0, 2), 16) / 255;
-                    const g = parseInt(hex.substring(2, 4), 16) / 255;
-                    const b = parseInt(hex.substring(4, 6), 16) / 255;
-                    await invoke('mpv_set_property', { name: 'sub-back-color', value: `${r}/${g}/${b}/0` }).catch(() => {});
-                    await invoke('mpv_set_property', { name: 'sub-border-style', value: 'outline-and-shadow' }).catch(() => {});
-                }
-                if (ss?.subOutlineColor) {
-                    await invoke('mpv_set_property', { name: 'sub-border-color', value: ss.subOutlineColor }).catch(() => {});
-                }
-                if (ss?.subVerticalOffset !== undefined) {
-                    const pos = Math.max(0, Math.min(100, ss.subVerticalOffset));
-                    await invoke('mpv_set_property', { name: 'sub-pos', value: pos }).catch(() => {});
-                }
-                const align = ss?.subAlign || 'center';
-                const alignX = align === 'left' ? 'left' : (align === 'right' ? 'right' : 'center');
-                await invoke('mpv_set_property', { name: 'sub-align-x', value: alignX }).catch(() => {});
-            } catch (e) {}
+            const ss = useSettingsStore.getState().subtitleSettings;
+            await applyPlayerPreferences(subtitleProperties(ss ?? {}, 'track')).catch(() => {});
         } else {
             await invoke('mpv_set_property', { name: 'sub-visibility', value: false }).catch(() => {});
         }
@@ -760,15 +716,8 @@ export const Bridge = {
 
     async setSubtitleSize(size: number) {
         const ss = useSettingsStore.getState().subtitleSettings;
-        const effectiveOverride = resolveSubAssOverride(ss?.subAssOverride);
-        const scale = effectiveOverride === 'scale' ? Math.max(0.2, Math.min(3.0, size / 35)) : 1.0;
-        await invoke('mpv_set_property', { name: 'sub-font-size', value: size }).catch(() => {});
-        await invoke('mpv_set_property', { name: 'sub-scale', value: scale }).catch(() => {});
-        await invoke('mpv_set_property', { name: 'sub-ass-override', value: effectiveOverride }).catch(() => {});
-        await invoke('mpv_set_property', { name: 'sub-ass-scale-with-window', value: true }).catch(() => {});
-        return;
+        await applyPlayerPreferences(subtitleSize(size, ss?.subAssOverride)).catch(() => {});
     },
-
     async setSubtitleScale(scale: number) {
         return invoke('mpv_set_property', { name: 'sub-scale', value: scale });
     },
@@ -783,13 +732,7 @@ export const Bridge = {
     },
 
     async setSubtitleBackColor(color: string, opacity: number = 100) {
-        // MPV IPC accepts colors as r/g/b/a floats (alpha: 0.0=transparent, 1.0=opaque)
-        const hex = color.replace('#', '').substring(0, 6);
-        const r = parseInt(hex.substring(0, 2), 16) / 255;
-        const g = parseInt(hex.substring(2, 4), 16) / 255;
-        const b = parseInt(hex.substring(4, 6), 16) / 255;
-        const a = opacity / 100;
-        return invoke('mpv_set_property', { name: 'sub-back-color', value: `${r}/${g}/${b}/${a}` });
+        return invoke('mpv_set_property', { name: 'sub-back-color', value: subtitleBackground(color, opacity) });
     },
 
     async setSubtitleBackOpacity(opacity: number) {

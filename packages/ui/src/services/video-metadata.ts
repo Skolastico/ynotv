@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { Bridge } from './tauri-bridge';
 import { db, ChannelMetadata } from '../db';
 import { dbEvents } from '../db/sqlite-adapter';
@@ -40,6 +41,9 @@ export interface VideoMetadata {
  */
 export async function captureVideoMetadata(): Promise<VideoMetadata | null> {
     try {
+        if (navigator.platform.startsWith('Win')) {
+            return await invoke<VideoMetadata>('mpv_video_metadata');
+        }
         // Get video properties from MPV
         const [width, height, fps, audioParams] = await Promise.all([
             Bridge.getProperty('width'),

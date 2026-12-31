@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
 
 // Auto-sync check interval: 10 minutes
 const AUTO_SYNC_CHECK_INTERVAL_MS = 10 * 60 * 1000;
@@ -123,7 +123,7 @@ import './styles/themes.css';
 import './styles/ModernThemeBase.css'; // Modern UI shared base (fonts, keyframes, unscoped rules)
 // ModernV2.css / ModernV3.css / light-theme-overrides.css are loaded at runtime by applyUiDesign()
 // so each UI design version only downloads the CSS it needs.
-import { useTimeshift } from './hooks/useTimeshift';
+import { useTimeshiftClock } from './hooks/useTimeshift';
 import { useDvrEvents } from './hooks/useDvrEvents';
 import { useDvrUrlResolver } from './hooks/useDvrUrlResolver';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
@@ -3260,16 +3260,18 @@ function useTmdbPresencePoster(
   // ==========================================================================
   // TimeShift State
   // ==========================================================================
-  // The guide's live scrubber uses the cache window. Only recordings, catch-up
-  // and VOD need the per-frame media clock in that view.
+  // Live bars use the cache window and the broadcast schedule. Keep the
+  // precise mpv clock available to seeks and stall detection without
+  // rendering the whole app on each tick.
+  const timeshiftClock = useTimeshiftClock(timeshiftEnabled, currentChannel?.source_id, currentChannel?.stream_id);
+  const cacheAvailable = useSyncExternalStore(timeshiftClock.subscribe, timeshiftClock.available);
   const hideLiveClock = !!currentChannel && multiviewLayout === 'main'
-    && (activeView === 'guide' || (activeView === 'none' && !showControls))
-    && !pipMode && !vodInfo && !catchupInfo && playing && !error
+    && (cacheAvailable || (!pipMode && (activeView === 'guide' || (activeView === 'none' && !showControls))))
+    && !vodInfo && !catchupInfo && playing && !error
     && !mpv.coreIdle && !mpv.pausedForCache && loadingState === 'idle' && position > 0
     && currentChannel.stream_id !== 'vod' && !currentChannel.stream_id?.startsWith('recording_');
   const { setLiveClockHidden } = mpv;
   useLayoutEffect(() => { setLiveClockHidden(hideLiveClock); }, [hideLiveClock, setLiveClockHidden]);
-  const timeshiftState = useTimeshift(timeshiftEnabled, hideLiveClock && activeView === 'none');
 
   // ==========================================================================
   // DVR Events & URL Resolver
@@ -5113,7 +5115,7 @@ function useTmdbPresencePoster(
     categoriesOpen,
     categoriesHidden,
     categoriesHiddenTransparent,
-    position,
+    get position() { return mpv.pendingLiveClock.current?.position ?? position; },
     currentChannels,
     currentChannel,
     categoryId,
@@ -5447,8 +5449,8 @@ function useTmdbPresencePoster(
     const onSeek = (e: Event) => {
       const { delta } = (e as CustomEvent).detail || {};
       if (typeof delta === 'number') {
-        const cur = positionRef.current;
-        const dur = durationRef.current || 999999;
+        const cur = mpv.pendingLiveClock.current?.position ?? positionRef.current;
+        const dur = (mpv.pendingLiveClock.current?.duration ?? durationRef.current) || 999999;
         remoteRefs.current.handleSeek?.(Math.max(0, Math.min(dur, cur + delta)));
       }
     };
@@ -6937,8 +6939,9 @@ function useTmdbPresencePoster(
         onGoToLive={() => currentChannel && handlePlayChannelWrapper(currentChannel)}
         onCatchupSeek={handleCatchupSeek}
         timeshiftEnabled={timeshiftEnabled}
-        timeshiftState={timeshiftState}
+        timeshiftClock={timeshiftClock}
         onTimeshiftCatchUp={() => {
+          const timeshiftState = timeshiftClock.read();
           if (timeshiftState) {
             handleSeek(Math.max(0, timeshiftState.cacheEnd - liveBufferOffset));
           }
@@ -6979,7 +6982,7 @@ function useTmdbPresencePoster(
             position={position}
             duration={duration}
             isVod={currentChannel?.stream_id === 'vod' || currentChannel?.stream_id?.startsWith('recording_')}
-            timeshiftState={timeshiftState}
+            timeshiftClock={timeshiftClock}
             aspectRatio={pipAspectRatio}
             onTogglePlay={handleTogglePlay}
             onToggleMute={handleToggleMute}
@@ -7401,8 +7404,11 @@ function useTmdbPresencePoster(
         loadingState={loadingState}
         onCatchupSeek={handleCatchupSeek}
         timeshiftEnabled={timeshiftEnabled}
-        timeshiftState={timeshiftState}
-        onTimeshiftCatchUp={timeshiftState ? () => handleSeek(timeshiftState.cacheEnd - 1) : undefined}
+        timeshiftClock={timeshiftClock}
+        onTimeshiftCatchUp={() => {
+          const state = timeshiftClock.read();
+          if (state) handleSeek(Math.max(0, state.cacheEnd - 1));
+        }}
         pipMode={pipMode}
         onTogglePip={handlePipFromPreview}
         playerControlDesign={playerControlDesign}

@@ -1,5 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, memo } from 'react';
 import { useCompactWindow } from '../hooks/useCompactWindow';
+import { useTimeshift, type TimeshiftClock } from '../hooks/useTimeshift';
+import { useSeekBar } from '../hooks/useSeekBar';
 import { invoke } from '@tauri-apps/api/core';
 import { useSourceVersion } from '../contexts/SourceVersionContext';
 import { VirtualList, type VirtualListHandle } from './common/VirtualList';
@@ -37,6 +39,33 @@ import { pickCurrentProgram, EPG_WINDOW_BACK_MS, EPG_WINDOW_FWD_MS } from '../ut
 import { clampRowPreviewWidthPct, didPreviewWidthChange } from '../utils/guidePreviewWidth';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
+
+function GuideSeekBar({ clock, onSeek }: { clock: TimeshiftClock; onSeek: (seconds: number) => void }) {
+  const state = useTimeshift(clock, true);
+  const { hover, dragging, handlers } = useSeekBar(state
+    ? fraction => onSeek(state.cacheStart + fraction * state.cachedDuration)
+    : undefined);
+  if (!state) return null;
+  const elapsed = Math.max(0, state.timePos - state.cacheStart);
+  const fill = Math.min(100, 100 * elapsed / state.cachedDuration);
+  return (
+    <div className="guide-minibar-seek-row">
+      <span className="guide-minibar-seek-time">{formatSeekTime(elapsed)}</span>
+      <div
+        className={`guide-minibar-seek-bar ${hover !== null || dragging ? 'active' : ''} ${dragging ? 'dragging' : ''}`}
+        {...handlers}
+      >
+        <div className="guide-minibar-seek-fill" style={{ width: `${fill}%` }} />
+        {hover !== null && !dragging && (
+          <div className="guide-minibar-seek-tip" style={{ left: `${hover * 100}%` }}>
+            {formatSeekTime(hover * state.cachedDuration)}
+          </div>
+        )}
+      </div>
+      <span className="guide-minibar-seek-time">-{formatSeekTime(state.behindLive)}</span>
+    </div>
+  );
+}
 
 function formatSeekTime(seconds: number): string {
   if (!isFinite(seconds) || seconds < 0) return '0:00';
@@ -401,13 +430,7 @@ interface ChannelPanelProps {
   onShowAudioModal?: () => void;
   onCatchupSeek?: (channel: StoredChannel, programTitle: string, startTimeMs: number, durationMinutes: number, seekSeconds: number, programDesc?: string) => void;
   timeshiftEnabled?: boolean;
-  timeshiftState?: {
-    cacheStart: number;
-    cacheEnd: number;
-    timePos: number;
-    behindLive: number;
-    cachedDuration: number;
-  } | null;
+  timeshiftClock: TimeshiftClock;
   onTimeshiftCatchUp?: () => void;
   aspectRatio?: AspectRatioMode;
   onSetAspectRatio?: (mode: AspectRatioMode) => void;
@@ -497,7 +520,7 @@ export function ChannelPanel({
   onShowAudioModal,
   onCatchupSeek,
   timeshiftEnabled = false,
-  timeshiftState = null,
+  timeshiftClock,
   onTimeshiftCatchUp,
   aspectRatio = 'fit',
   onSetAspectRatio,
@@ -1005,58 +1028,6 @@ export function ChannelPanel({
   // Volume/mute state for mini media bar
   const [previewVolume, setPreviewVolume] = useState(100);
   const [previewMuted, setPreviewMuted] = useState(false);
-
-  // Seek bar state for mini media bar (timeshift / VOD)
-  const [seekHover, setSeekHover] = useState(false);
-  const [seekDrag, setSeekDrag] = useState(false);
-  const [hoverPos, setHoverPos] = useState(0);
-  const seekBarRef = useRef<HTMLDivElement>(null);
-
-  const hasTimeshift = timeshiftState && timeshiftState.cachedDuration > 1;
-  const showSeek = (timeshiftEnabled && !!hasTimeshift) && !!onSeek;
-
-  const getSeekRatio = useCallback((clientX: number): number => {
-    if (!seekBarRef.current) return 0;
-    const rect = seekBarRef.current.getBoundingClientRect();
-    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-  }, []);
-
-  const ts = hasTimeshift ? timeshiftState! : null;
-  const seekFillPct = ts ? ((ts.timePos - ts.cacheStart) / ts.cachedDuration) * 100 : 0;
-
-  const handleSeekClick = useCallback((e: React.MouseEvent) => {
-    if (!showSeek || !onSeek) return;
-    const ratio = getSeekRatio(e.clientX);
-    if (ts) {
-      onSeek(ts.cacheStart + ratio * ts.cachedDuration);
-    }
-  }, [showSeek, onSeek, getSeekRatio, ts]);
-
-  const handleSeekDragStart = useCallback((e: React.MouseEvent) => {
-    if (!showSeek || !onSeek) return;
-    e.preventDefault();
-    setSeekDrag(true);
-    const ratio = getSeekRatio(e.clientX);
-    setHoverPos(ts ? ts.cacheStart + ratio * ts.cachedDuration : 0);
-  }, [showSeek, onSeek, getSeekRatio, ts]);
-
-  useEffect(() => {
-    if (!seekDrag) return;
-    const onMove = (e: MouseEvent) => {
-      const ratio = getSeekRatio(e.clientX);
-      setHoverPos(ts ? ts.cacheStart + ratio * ts.cachedDuration : 0);
-    };
-    const onUp = (e: MouseEvent) => {
-      setSeekDrag(false);
-      if (onSeek) {
-        const ratio = getSeekRatio(e.clientX);
-        if (ts) onSeek(ts.cacheStart + ratio * ts.cachedDuration);
-      }
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    return () => { document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); };
-  }, [seekDrag, onSeek, getSeekRatio, ts]);
 
   // Aspect ratio menu state for mini media bar
   const [showAspectMenu, setShowAspectMenu] = useState(false);
@@ -3038,7 +3009,7 @@ export function ChannelPanel({
         <div className="video-glass-border" />
 
         {/* Audio Visualizer Overlay for Audio-Only Channels in EPG Preview Pane - ONLY when playing audio-only stream */}
-        {isPlaying && currentChannel && (currentChannel.stream_id === selectedChannel?.stream_id) && isAudioOnly && (
+        {visible && isPlaying && currentChannel && (currentChannel.stream_id === selectedChannel?.stream_id) && isAudioOnly && (
           <AudioVisualizer
             mode={audioVisualizerMode}
             channel={selectedChannel}
@@ -3088,31 +3059,8 @@ export function ChannelPanel({
           className="guide-preview-minibar"
           onDoubleClick={(e) => e.stopPropagation()}
         >
-          {/* Seek bar row (timeshift) */}
-          {showSeek && (
-            <div className="guide-minibar-seek-row">
-              <span className="guide-minibar-seek-time">
-                {formatSeekTime(ts ? ts.timePos - ts.cacheStart : (isVod ? 0 : 0))}
-              </span>
-              <div
-                ref={seekBarRef}
-                className={`guide-minibar-seek-bar ${seekHover || seekDrag ? 'active' : ''} ${seekDrag ? 'dragging' : ''}`}
-                onClick={handleSeekClick}
-                onMouseEnter={() => setSeekHover(true)}
-                onMouseLeave={() => setSeekHover(false)}
-                onMouseDown={handleSeekDragStart}
-              >
-                <div className="guide-minibar-seek-fill" style={{ width: `${seekFillPct}%` }} />
-                {seekHover && !seekDrag && (
-                  <div className="guide-minibar-seek-tip" style={{ left: `${((hoverPos - (ts ? ts.cacheStart : 0)) / (ts ? ts.cachedDuration : 1)) * 100}%` }}>
-                    {formatSeekTime(hoverPos)}
-                  </div>
-                )}
-              </div>
-              <span className="guide-minibar-seek-time">
-                {ts ? `-${formatSeekTime(ts.behindLive)}` : ''}
-              </span>
-            </div>
+          {visible && timeshiftEnabled && !isVod && !isCatchup && onSeek && (
+            <GuideSeekBar clock={timeshiftClock} onSeek={onSeek} />
           )}
           {/* Buttons row — three groups: left (ch up/down), center (play/stop), right (volume/PiP) */}
           <div className="guide-minibar-buttons">
@@ -3227,7 +3175,7 @@ export function ChannelPanel({
       {/* NowPlayingBar Overlay for Alternate View */}
       {epgView === 'alternate' && (
         <NowPlayingBar
-          visible={alternateControlsVisible}
+          visible={visible && alternateControlsVisible}
           channel={selectedChannel}
           playing={!!isPlaying}
           muted={muted}
@@ -3257,7 +3205,7 @@ export function ChannelPanel({
             if (selectedChannel) onPlayChannel(selectedChannel);
           }}
           timeshiftEnabled={timeshiftEnabled}
-          timeshiftState={timeshiftState}
+          timeshiftClock={timeshiftClock}
           onTimeshiftCatchUp={onTimeshiftCatchUp}
           onChannelUp={onChannelUp}
           onChannelDown={onChannelDown}
@@ -4348,6 +4296,8 @@ export function ChannelPanel({
           {isSearchMode && (
             <button
               className={`guide-scroll-top ${showSearchScrollTop ? 'visible' : ''}`}
+              tabIndex={showSearchScrollTop ? 0 : -1}
+              aria-hidden={!showSearchScrollTop}
               onClick={() => searchScroller?.scrollTo({ top: 0, behavior: 'smooth' })}
               aria-label={t('scrollToTop')}
               title={t('scrollToTop')}

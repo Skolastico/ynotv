@@ -1,18 +1,11 @@
-import React, { useEffect, useRef } from 'react';
-import { listen } from '@tauri-apps/api/event';
+import React, { useEffect, useRef, useState } from 'react';
+import { subscribeToSpectrum, type SpectrumFrame } from '../services/radioSpectrum';
 import i18n from '../i18n';
 import type { StoredChannel } from '../db';
 import { parseCategoryIds } from '../hooks/useChannels';
 import './AudioVisualizer.css';
 
 export type VisualizerMode = 'spectrum' | 'wave' | 'vinyl' | 'circular' | 'off';
-
-interface AudioSpectrumPayload {
-  bins: number[];     // 64 logarithmic frequency magnitude bins [0.0..1.0]
-  wave: number[];     // 64 time-domain waveform points [-1.0..1.0]
-  stereo_l: number[]; // 64 left channel samples [-1.0..1.0]
-  stereo_r: number[]; // 64 right channel samples [-1.0..1.0]
-}
 
 interface AudioVisualizerProps {
   mode: VisualizerMode;
@@ -39,12 +32,14 @@ export function AudioVisualizer({
   const animationFrameRef = useRef<number | null>(null);
 
   // Real audio spectrum data from Rust WASAPI capture
-  const audioDataRef = useRef<AudioSpectrumPayload | null>(null);
+  const audioDataRef = useRef<SpectrumFrame | null>(null);
   const lastAudioDataTimeRef = useRef<number>(0);
+  const [visible, setVisible] = useState(false);
+  const needsCanvas = mode !== 'off' && mode !== 'vinyl';
+  const active = needsCanvas && visible && playing;
 
   // Smooth fallback clock
   const localClockRef = useRef<number>(0);
-  const lastFrameTimeRef = useRef<number>(performance.now());
 
   // Physics state refs for smooth attack/decay & peak gravity (up to 120 bins)
   const currentBarsRef = useRef<number[]>(new Array(120).fill(0));
@@ -61,43 +56,71 @@ export function AudioVisualizer({
     prevPlayingRef.current = playing;
   }, [playing]);
 
-  // Subscribe to real audio spectrum data from Rust backend
+  // The guide stays mounted off screen. Suspend both the canvas and WASAPI
+  // when it is hidden or the WebView is minimized.
   useEffect(() => {
-    let unlistenFn: (() => void) | undefined;
-    const setupListener = async () => {
-      try {
-        unlistenFn = await listen<AudioSpectrumPayload>('audio-spectrum-data', (event) => {
-          audioDataRef.current = event.payload;
-          lastAudioDataTimeRef.current = performance.now();
-        });
-      } catch (err) {
-        console.warn('[AudioVisualizer] Could not setup audio-spectrum-data listener:', err);
-      }
-    };
-    setupListener();
+    const canvas = canvasRef.current;
+    if (!needsCanvas || !canvas) {
+      setVisible(false);
+      return;
+    }
+    let intersects = false;
+    const update = () => setVisible(intersects && !document.hidden);
+    const observer = new IntersectionObserver(entries => {
+      const entry = entries[entries.length - 1];
+      intersects = entry.isIntersecting && entry.intersectionRatio > 0;
+      update();
+    }, { threshold: [0, 0.001] });
+    observer.observe(canvas);
+    document.addEventListener('visibilitychange', update);
     return () => {
-      if (unlistenFn) unlistenFn();
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', update);
     };
-  }, []);
+  }, [needsCanvas]);
 
   useEffect(() => {
-    if (mode === 'off' || mode === 'vinyl' || !canvasRef.current) return;
+    if (!active) return;
+    const unsubscribe = subscribeToSpectrum(data => {
+      audioDataRef.current = data;
+      lastAudioDataTimeRef.current = performance.now();
+    });
+    return () => {
+      unsubscribe();
+      audioDataRef.current = null;
+    };
+  }, [active]);
+
+  useEffect(() => {
+    if (!active || !canvasRef.current) return;
 
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    lastFrameTimeRef.current = performance.now();
+    // WASAPI produces at most one frame per ~16 ms. Do not redraw the
+    // full canvas at 144/240 Hz. Keep the smaller preview at 30 Hz.
+    const interval = 1000 / (compact ? 30 : 60);
+    let nextDraw = performance.now();
+    let lastDraw = nextDraw - interval;
+    let gradient: CanvasGradient | undefined;
+    let gradientHeight = 0;
+    const radii = [compact ? 2 : 4, compact ? 2 : 4, 0, 0];
 
-    const render = () => {
+    const render = (now: number) => {
+      animationFrameRef.current = requestAnimationFrame(render);
+      if (now + 0.5 < nextDraw) return;
+      nextDraw += interval;
+      if (nextDraw < now) nextDraw = now + interval;
       const dpr = window.devicePixelRatio || 1;
       const width = canvas.width / dpr;
       const height = canvas.height / dpr;
       if (width === 0 || height === 0) return;
 
-      const now = performance.now();
-      const dt = (now - lastFrameTimeRef.current) / 1000;
-      lastFrameTimeRef.current = now;
+      const dt = Math.max(0, now - lastDraw) / 1000;
+      lastDraw = now;
+      // Preserve the attack, decay and peak hold in wall-clock time.
+      const step = Math.min(4, dt * 60);
 
       if (playing) {
         localClockRef.current += dt;
@@ -130,11 +153,16 @@ export function AudioVisualizer({
         const totalGap = gap * (barCount - 1);
         const barWidth = Math.max(3, (width - totalGap) / barCount);
 
-        const gradient = ctx.createLinearGradient(0, height, 0, 0);
-        gradient.addColorStop(0, '#2563eb');   // Deep blue
-        gradient.addColorStop(0.35, '#8b5cf6'); // Purple
-        gradient.addColorStop(0.75, '#ec4899'); // Pink
-        gradient.addColorStop(1, '#06b6d4');   // Bright cyan
+        if (!gradient || height !== gradientHeight) {
+          gradientHeight = height;
+          gradient = ctx.createLinearGradient(0, height, 0, 0);
+          gradient.addColorStop(0, '#2563eb');
+          gradient.addColorStop(0.35, '#8b5cf6');
+          gradient.addColorStop(0.75, '#ec4899');
+          gradient.addColorStop(1, '#06b6d4');
+        }
+        const attack = 1 - 0.35 ** step;
+        const decay = 0.85 ** step;
 
         for (let i = 0; i < barCount; i++) {
           let targetHeight = 0;
@@ -166,9 +194,9 @@ export function AudioVisualizer({
           const curH = currentBarsRef.current[i] || 0;
           let newH = curH;
           if (targetHeight > curH) {
-            newH = curH + (targetHeight - curH) * 0.65;
+            newH = curH + (targetHeight - curH) * attack;
           } else {
-            newH = Math.max(targetHeight, curH * 0.85);
+            newH = Math.max(targetHeight, curH * decay);
           }
           currentBarsRef.current[i] = newH;
 
@@ -178,7 +206,7 @@ export function AudioVisualizer({
           // Draw spectrum bar
           ctx.fillStyle = gradient;
           ctx.beginPath();
-          ctx.roundRect(x, y, barWidth, newH, [compact ? 2 : 4, compact ? 2 : 4, 0, 0]);
+          ctx.roundRect(x, y, barWidth, newH, radii);
           ctx.fill();
 
           // Peak holding caps with gravity drop physics
@@ -191,10 +219,10 @@ export function AudioVisualizer({
             peakHoldRef.current[i] = 12;
             peakVelRef.current[i] = 0;
           } else if (curHold > 0) {
-            peakHoldRef.current[i] = curHold - 1;
+            peakHoldRef.current[i] = curHold - step;
           } else {
-            const nextVel = curVel + (compact ? 0.45 : 0.7);
-            const nextPeak = Math.max(newH, curPeak - nextVel);
+            const nextVel = curVel + (compact ? 0.45 : 0.7) * step;
+            const nextPeak = Math.max(newH, curPeak - nextVel * step);
             peakYRef.current[i] = nextPeak;
             peakVelRef.current[i] = nextVel;
           }
@@ -204,6 +232,8 @@ export function AudioVisualizer({
           ctx.fillRect(x, peakYPos, barWidth, compact ? 2 : 3);
         }
       } else if (mode === 'circular') {
+        const attack = 1 - 0.45 ** step;
+        const decay = 0.86 ** step;
         const centerX = width / 2;
         const centerY = height / 2;
         const baseRadius = Math.min(width, height) * (compact ? 0.14 : 0.19);
@@ -251,9 +281,9 @@ export function AudioVisualizer({
           const curL = currentBarsRef.current[i] || 0;
           let newL = curL;
           if (targetLength > curL) {
-            newL = curL + (targetLength - curL) * 0.55;
+            newL = curL + (targetLength - curL) * attack;
           } else {
-            newL = Math.max(targetLength, curL * 0.86);
+            newL = Math.max(targetLength, curL * decay);
           }
           currentBarsRef.current[i] = newL;
 
@@ -284,10 +314,10 @@ export function AudioVisualizer({
             peakHoldRef.current[i] = 10;
             peakVelRef.current[i] = 0;
           } else if (curHold > 0) {
-            peakHoldRef.current[i] = curHold - 1;
+            peakHoldRef.current[i] = curHold - step;
           } else {
-            const nextVel = curVel + (compact ? 0.35 : 0.55);
-            const nextPeak = Math.max(newL, curPeak - nextVel);
+            const nextVel = curVel + (compact ? 0.35 : 0.55) * step;
+            const nextPeak = Math.max(newL, curPeak - nextVel * step);
             peakYRef.current[i] = nextPeak;
             peakVelRef.current[i] = nextVel;
           }
@@ -365,18 +395,16 @@ export function AudioVisualizer({
       }
 
       ctx.restore();
-
-      animationFrameRef.current = requestAnimationFrame(render);
     };
 
-    render();
+    render(nextDraw);
 
     return () => {
       if (animationFrameRef.current !== null) {
         cancelAnimationFrame(animationFrameRef.current);
       }
     };
-  }, [mode, playing, compact]);
+  }, [active, mode, playing, compact]);
 
   // Handle canvas High-DPI resolution scaling with ResizeObserver
   useEffect(() => {

@@ -39,6 +39,14 @@
   animation-play-state: paused;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .guide-panel .guide-channel-row.currently-playing::before,
+  .guide-panel .live-dot,
+  .guide-panel .live-dot-pulse {
+    animation: none;
+  }
+}
+
 /* With categories visible */
 .guide-panel.with-categories {
   padding-left: var(--category-strip-content-width, 240px);
@@ -312,6 +320,9 @@
 }
 
 .guide-preview-pane:not(:hover) .guide-preview-minibar:not(:has(:focus-visible)) {
+  /* A transparent backdrop filter still retains the preview's GPU surfaces.
+     Keep the controls focusable so keyboard navigation reveals them too. */
+  --gpm-filter: none;
   opacity: 0;
   pointer-events: none;
 }
@@ -341,6 +352,7 @@
 
 .guide-minibar-seek-bar {
   position: relative;
+  touch-action: none;
   flex: 1;
   height: 3px;
   background: rgba(255, 255, 255, 0.2);
@@ -2084,8 +2096,6 @@ html.epg-disable-channel-fade .guide-channels {
   height: 44px;
   border-radius: 50%;
   background: rgba(8, 8, 12, 0.45);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: rgba(255, 255, 255, 0.65);
   display: flex;
@@ -2105,6 +2115,8 @@ html.epg-disable-channel-fade .guide-channels {
 }
 
 .guide-scroll-top.visible {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   opacity: 1;
   transform: translateY(0) scale(1);
   pointer-events: auto;
@@ -2627,7 +2639,7 @@ html.epg-disable-channel-fade .guide-channels {
   background: #ff4d4d;
   border-radius: 50%;
   box-shadow: 0 0 6px #ff4d4d;
-  animation: pulse-live 1.6s infinite ease-in-out;
+  animation: pulse-live 1.6s ease-in-out;
 }
 
 @keyframes pulse-live {
@@ -2821,7 +2833,8 @@ html.epg-disable-channel-fade .guide-channels {
   height: 8px;
   background: rgba(255, 59, 48, 0.9);
   border-radius: 50%;
-  animation: pulse 2s infinite;
+  /* Signal a change once, then let an idle guide stop compositing frames. */
+  animation: pulse 1.6s ease-in-out;
 }
 
 @keyframes pulse {

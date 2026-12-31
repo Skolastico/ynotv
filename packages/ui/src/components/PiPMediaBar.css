@@ -62,6 +62,7 @@
 
 /* Seek bar */
 .pip-seek-bar {
+  touch-action: none;
   position: relative;
   flex: 1;
   min-width: 30px;

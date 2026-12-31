@@ -14,19 +14,29 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 // --hidden compares fully hidden controls and then checks their current
 // timeshift position when re-opened. With two builds it alternates ABBA.
 const hidden = process.argv.includes('--hidden');
+const radio = process.argv.includes('--radio');
+const playing = process.argv.includes('--playing') || radio;
+const stall = process.argv.includes('--stall');
+const gaps = process.argv.includes('--gaps');
+const controls = process.argv.includes('--controls');
+const normalGuide = process.argv.includes('--guide');
 const pairing = process.argv.includes('--pairing');
 const alerts = process.argv.includes('--alerts');
 // Optional Windows sampling of the test browser's GPU process. Video decoding
 // is measured separately by bench-player-windows.py.
 const gpu = process.argv.includes('--gpu');
-const dirs = process.argv.slice(2).filter(arg => !['--hidden', '--gpu', '--alerts', '--pairing'].includes(arg));
+const dirs = process.argv.slice(2).filter(arg => !['--hidden', '--gpu', '--alerts', '--pairing', '--controls', '--playing', '--stall', '--gaps', '--radio', '--guide'].includes(arg));
 assert.ok(dirs.length === 1 || dirs.length === 2, 'Expected one or two dist directories');
 const mock = readFileSync('packages/ui/public/tauri-mock.js', 'utf8')
-  .replace('let rows = channels;', "if (sql.includes('like')) return channels; let rows = channels;")
+  // The generic mock treats every IN as a list of stream IDs, including
+  // the source filter used by All Channels. Never benchmark an empty grid.
+  .replace('let rows = channels;', `if (sql.includes('like') ||
+    (sql.includes('source_id in (') && !sql.includes('stream_id in (') && params?.includes('mock-source'))) return channels;
+    let rows = channels;`)
   .replace('stream_id: String(10000 + i),',
-    'stream_id: String(10000 + i), direct_url: "http://example.test/" + i + ".ts", enabled: 1,');
+    `stream_id: String(10000 + i), direct_url: "http://example.test/" + i + ".${gaps ? 'm3u8' : 'ts'}", enabled: 1,`);
 
-function installPlayer(pairing) {
+function installPlayer({ pairing, controls }) {
   if (pairing) Object.defineProperty(navigator, 'platform', { value: 'Win32' });
   document.addEventListener('readystatechange', () => {
     if (document.readyState !== 'interactive') return;
@@ -37,6 +47,7 @@ function installPlayer(pairing) {
     window.calls = [];
     window.positions = 0;
     window.probes = 0;
+    window.healthRequests = 0;
     window.emitPlayer = (event, payload) => {
       for (const [id, entry] of listeners) {
         if (entry.event === event) callbacks.get(entry.handler)?.({ event, id, payload });
@@ -47,6 +58,14 @@ function installPlayer(pairing) {
     ipc.invoke = async (cmd, args) => {
       if (cmd === 'plugin:event|listen') { listeners.set(++next, args); return next; }
       if (cmd === 'plugin:event|unlisten') { listeners.delete(args.eventId); return; }
+      if (controls && cmd.startsWith('plugin:window|')) {
+        const method = cmd.split('|')[1];
+        if (method === 'inner_size' || method === 'outer_size') return { width: innerWidth, height: innerHeight };
+        if (method === 'outer_position') return { x: 0, y: 0 };
+        if (method === 'scale_factor') return 1;
+        if (method === 'is_maximized' || method === 'is_always_on_top') return false;
+        if (method.startsWith('set_')) return;
+      }
       if (pairing && cmd === 'tv_accounts') {
         window.tvCalls ||= [];
         window.tvCalls.push(args);
@@ -76,7 +95,25 @@ function installPlayer(pairing) {
         window.initAt = performance.now();
         window.emitPlayer('mpv-ready', true);
       }
+      if (cmd === 'mpv_video_metadata') {
+        return { width: 1280, height: 720, fps: 30, audioChannels: 2 };
+      }
+      if (cmd === 'mpv_playback_health') {
+        window.probes++;
+        window.healthRequests++;
+        return {
+          'time-pos': window.positions, 'paused-for-cache': !!window.buffering,
+          'core-idle': !!window.buffering, 'cache-buffering-state': window.buffering ? 20 : 100,
+          'demuxer-cache-state': window.cacheSample,
+        };
+      }
+      if (cmd === 'set_visualizer_active') {
+        (window.spectrum ||= []).push(args.active);
+        return;
+      }
       if (cmd === 'mpv_get_property') {
+        if (['time-pos', 'paused-for-cache', 'cache-buffering-state', 'demuxer-cache-state',
+          'eof-reached', 'core-idle', 'idle-active'].includes(args.name)) window.healthRequests++;
         if (args.name === 'time-pos') { window.probes++; return window.positions; }
         if (args.name === 'paused-for-cache' || args.name === 'core-idle') return !!window.buffering;
         if (args.name === 'width') return 1280;
@@ -102,10 +139,26 @@ function installPlayer(pairing) {
   });
 }
 
-function startClock(sampled) {
+function startClock({ sampled, radio }) {
+  if (radio) {
+    // Count actual canvas draws independently of the monitor refresh rate.
+    const clear = CanvasRenderingContext2D.prototype.clearRect;
+    window.draws = 0;
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      if (this.canvas.classList.contains('visualizer-canvas')) window.draws++;
+      return clear.apply(this, args);
+    };
+    const bins = Array.from({ length: 64 }, (_, i) => (i % 8 + 1) / 8);
+    let first = true;
+    window.spectrumTimer = setInterval(() => {
+      first = !first;
+      window.emitPlayer('audio-spectrum-data', { bins: first ? bins : bins.slice().reverse(), wave: bins });
+    }, 16);
+  }
   const status = position => window.emitPlayer('mpv-status', {
     playing: true, volume: 100, muted: false, position, duration: position + 2,
-    pausedForCache: false, coreIdle: false, eofReached: false, videoFormat: 'h264', videoTrackId: 1,
+    pausedForCache: false, coreIdle: false, eofReached: false,
+    videoFormat: radio ? null : 'h264', videoTrackId: radio ? false : 1,
   });
   const started = performance.now();
   let lastClock = 0, lastCache = 0;
@@ -118,7 +171,7 @@ function startClock(sampled) {
       if (!sampled) status(window.positions); // duration also changed
       lastClock = ms;
     }
-    if (ms - lastCache >= (sampled ? 500 : 250)) {
+    if (ms - lastCache >= (sampled ? 1000 : 250)) {
       if (!sampled) status(window.positions);
       window.emitPlayer('timeshift-update', {
         cacheStart: 0, cacheEnd: window.positions + 2, timePos: window.positions,
@@ -127,6 +180,196 @@ function startClock(sampled) {
       lastCache = ms;
     }
   }, 1000 / 30);
+}
+
+async function checkHlsErrors(page) {
+  const count = cmd => page.evaluate(cmd => window.calls.filter(c => c.cmd === cmd).length, cmd);
+  await page.waitForTimeout(1700);
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent('ynotv:retry-settings-changed', {
+      detail: { useEventBasedReconnect: true },
+    }));
+    for (let i = 0; i < 4; i++) window.emitPlayer('mpv-http-error', 'Stream Not Found (404)');
+  });
+  await page.waitForTimeout(2200);
+  assert.equal(await count('mpv_stop'), 0);
+  assert.equal(await count('mpv_load'), 1);
+  await page.evaluate(() => {
+    clearInterval(window.timer);
+    window.emitPlayer('mpv-end-file-error', 'Stream Error: loading failed');
+    window.emitPlayer('mpv-stream-ended', null);
+  });
+  await page.waitForFunction(() => window.calls.filter(c => c.cmd === 'mpv_load').length >= 2,
+    undefined, { timeout: 5000 });
+  await page.waitForTimeout(1300);
+  assert.equal(await count('mpv_load'), 2);
+  assert.equal(await count('mpv_stop'), 1);
+  console.log('Missing HLS segment ignored, terminal error retried once');
+}
+
+async function checkStallRecovery(page) {
+  // A slow but growing buffer is valid. A constant reader PTS ahead of
+  // the paused frame, with no new packets arriving, must not mask a stall.
+  const loads = () => page.evaluate(() => window.calls.filter(c => c.cmd === 'mpv_load').length);
+  await page.waitForTimeout(6200);
+  assert.equal(await loads(), 1);
+  assert.equal(await page.evaluate(() => window.probes), 0);
+  await page.evaluate(() => {
+    clearInterval(window.timer);
+    window.dispatchEvent(new CustomEvent('ynotv:retry-settings-changed', {
+      detail: { streamWatchdogSeconds: 4, stallDetectionEnabled: true },
+    }));
+    window.buffering = true;
+    window.cacheSample = { 'reader-pts': window.positions + 0.9, 'cache-duration': 0.1, 'fw-bytes': 10 };
+    window.timer = setInterval(() => { window.cacheSample['fw-bytes'] += 1024; }, 250);
+    window.emitPlayer('mpv-status', {
+      playing: true, position: window.positions, coreIdle: true, pausedForCache: true,
+    });
+  });
+  await page.waitForTimeout(7100);
+  assert.equal(await loads(), 1, 'A filling cache must not trigger a restart');
+  const probes = await page.evaluate(() => {
+    clearInterval(window.timer);
+    window.cacheSample['fw-bytes'] = 0;
+    if (window.healthRequests !== window.probes) throw new Error('Expected one IPC per health check');
+    return window.probes;
+  });
+  assert.ok(probes >= 4);
+  await page.waitForFunction(() => window.calls.filter(c => c.cmd === 'mpv_load').length >= 2,
+    undefined, { timeout: 9500 });
+  await page.waitForTimeout(1000);
+  assert.equal(await loads(), 2);
+  assert.equal(await page.evaluate(() => window.calls.filter(c => c.cmd === 'mpv_stop').length), 1);
+  console.log('Growing cache preserved, frozen reader recovered once');
+}
+
+async function checkPlaybackControls(page) {
+  // A fixed cache window makes it easy to detect a stale seek or a double
+  // command when the mouse is released. The test only uses the mock bridge.
+  const key = () => page.evaluate(() => window.calls.filter(c => c.cmd === 'mpv_seek').map(c => c.args.seconds));
+  await page.evaluate(() => {
+    window.setPosition = (position, video = true, playing = true) => {
+      window.positions = position;
+      window.emitPlayer('mpv-status', {
+        playing, position, duration: 110, coreIdle: false, pausedForCache: false, eofReached: false,
+        videoTrackId: video ? 1 : false, videoFormat: video ? 'h264' : null,
+      });
+    };
+    window.setPosition(0);
+    window.setPosition(11);
+    window.emitPlayer('timeshift-update', {
+      cacheStart: 10, timePos: 73, cacheEnd: 110, cachedDuration: 100, behindLive: 37,
+    });
+  });
+  const guide = page.locator('.guide-minibar-seek-bar').first();
+  await guide.waitFor();
+  await page.waitForFunction(() => document.querySelector('.guide-minibar-seek-fill')?.style.width === '63%');
+  // Hidden controls must release backdrop textures without making them
+  // unreachable from the keyboard. The fixture uses V3 with blur enabled.
+  const bar = page.locator('.guide-preview-minibar').first();
+  const barStyle = () => bar.evaluate(el => {
+    const style = getComputedStyle(el);
+    return { opacity: style.opacity, filter: style.backdropFilter };
+  });
+  await page.mouse.move(1, 1);
+  assert.deepEqual(await barStyle(), { opacity: '0', filter: 'none' });
+  await page.keyboard.press('Tab');
+  await bar.locator('button:enabled').first().focus();
+  assert.equal((await barStyle()).opacity, '1');
+  assert.notEqual((await barStyle()).filter, 'none');
+  await page.evaluate(() => document.activeElement?.blur());
+  assert.deepEqual(await barStyle(), { opacity: '0', filter: 'none' });
+  await page.locator('.guide-preview-pane').first().hover();
+  assert.equal((await barStyle()).opacity, '1');
+  assert.notEqual((await barStyle()).filter, 'none');
+  const box = await guide.boundingBox();
+  assert.ok(box && box.width > 30);
+  const x = ratio => box.x + box.width * ratio;
+  const y = box.y + box.height / 2;
+  await page.mouse.click(x(0.35), y);
+  await page.waitForTimeout(300);
+  const clicked = await key();
+  assert.equal(clicked.length, 1);
+  assert.ok(Math.abs(clicked[0] - 45) < 1);
+  await page.mouse.move(x(0.2), y);
+  await page.mouse.down();
+  await page.mouse.move(x(0.75), y + 24, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const dragged = await key();
+  assert.equal(dragged.length, 2);
+  assert.ok(Math.abs(dragged[1] - 85) < 1);
+  if (!await page.locator('.app.active-view-none').count()) {
+    await page.locator('.title-bar .segmented-btn.active').first().dispatchEvent('click');
+  }
+  await page.waitForFunction(() => document.querySelector('.app.active-view-none'));
+  await page.evaluate(() => {
+    document.activeElement?.blur();
+    window.setPosition(71);
+    window.setPosition(73);
+  });
+  await page.waitForTimeout(120);
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForTimeout(300);
+  assert.deepEqual((await key()).slice(2), [63]);
+  await page.mouse.move(640, 430);
+  const main = page.locator('.now-playing-bar.visible .npb-clean-progressbar').first();
+  await main.waitFor();
+  const rect = await main.boundingBox();
+  assert.ok(rect && rect.width > 100);
+  const middle = rect.y + rect.height / 2;
+  const pixel = ratio => rect.x + rect.width * ratio;
+  await page.mouse.click(pixel(0.55), middle);
+  await page.waitForTimeout(300);
+  const tapped = (await key()).slice(3);
+  assert.equal(tapped.length, 1);
+  assert.ok(Math.abs(tapped[0] - 65) < 1);
+  await page.mouse.move(pixel(0.45), middle);
+  await page.mouse.down();
+  await page.mouse.move(pixel(0.25), middle - 15, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const mainDrag = (await key()).slice(4);
+  assert.equal(mainDrag.length, 1);
+  assert.ok(Math.abs(mainDrag[0] - 35) < 1);
+  await page.locator('.now-playing-bar.visible button[title^="Picture-in-Picture"]').first().click();
+  const pip = page.locator('.pip-media-bar.visible .pip-seek-bar').first();
+  await pip.waitFor({ timeout: 5000 });
+  const mini = await pip.boundingBox();
+  assert.ok(mini && mini.width > 40);
+  await page.mouse.click(mini.x + mini.width * 0.6, mini.y + mini.height / 2);
+  await page.waitForTimeout(300);
+  const pipClick = (await key()).slice(5);
+  assert.equal(pipClick.length, 1);
+  assert.ok(Math.abs(pipClick[0] - 70) < 1);
+  await page.locator('.pip-exit-btn').first().click();
+  await page.mouse.move(640, 430);
+  await main.waitFor();
+  await page.evaluate(() => {
+    window.emitPlayer('timeshift-update', null);
+    window.setPosition(82);
+  });
+  await page.waitForTimeout(80);
+  await page.evaluate(() => window.setPosition(84));
+  await page.waitForFunction(() => document.querySelector('.npb-clean-time-elapsed')?.textContent?.endsWith('1:24'));
+  assert.deepEqual(await page.evaluate(() => window.spectrum ?? []), []);
+  await page.evaluate(() => { window.setPosition(74, false); window.setPosition(75, false); });
+  await page.waitForFunction(() => window.spectrum?.at(-1) === true);
+  await page.evaluate(() => window.setPosition(76, false, false));
+  await page.waitForFunction(() => window.spectrum.at(-1) === false);
+  await page.evaluate(() => window.setPosition(76, false, true));
+  await page.waitForFunction(() => window.spectrum.at(-1) === true);
+  for (const hidden of [true, false]) {
+    await page.evaluate(hidden => {
+      Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    await page.waitForFunction(hidden => window.spectrum.at(-1) === !hidden, hidden);
+  }
+  await page.evaluate(() => window.setPosition(77));
+  await page.waitForFunction(() => window.spectrum.at(-1) === false);
+  assert.deepEqual(await page.evaluate(() => window.spectrum), [true, false, true, false, true, false]);
+  console.log('Guide, main and PiP seeks, keyboard, fallback clock, radio pause/resume and return to TV passed');
 }
 
 async function checkRecovery(page) {
@@ -155,10 +398,15 @@ async function checkRecovery(page) {
   });
   await page.getByText('Channel 2', { exact: true }).first().dispatchEvent('click');
   await page.waitForFunction(() => window.releaseFirst !== undefined);
+  const tracks = () => page.evaluate(() => window.calls.filter(c => c.cmd === 'mpv_get_track_list').length);
+  const before = await tracks();
+  await page.waitForTimeout(1100);
+  assert.equal(await tracks(), before, 'Did not poll tracks on a superseded channel');
   await page.getByText('Channel 3', { exact: true }).first().dispatchEvent('click');
   await page.waitForFunction(() => window.calls.some(x => x.cmd === 'mpv_load' && x.args.url.endsWith('/3.ts')));
   await page.evaluate(() => window.releaseFirst());
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(800);
+  assert.ok(await tracks() > before, 'New channel began track selection');
   const urls = await page.evaluate(() => window.calls.filter(x => x.cmd === 'mpv_load').map(x => x.args.url));
   assert.deepEqual(urls, ['http://example.test/1.ts', 'http://example.test/3.ts']);
   console.log('Temporary buffering and out-of-order channel resolutions passed');
@@ -267,7 +515,8 @@ async function checkPairing(page) {
 async function sample(dir, playback) {
   const dist = path.resolve(dir);
   const page = await browser.newPage({
-    viewport: { width: 1440, height: 800 }, reducedMotion: 'reduce', serviceWorkers: 'block',
+    viewport: { width: 1440, height: 800 },
+    reducedMotion: gpu ? 'no-preference' : 'reduce', serviceWorkers: 'block',
   });
   const errors = [];
   let score = 55;
@@ -301,7 +550,7 @@ async function sample(dir, playback) {
       return route.fulfill({ path: file });
     });
     await page.addInitScript({ content: mock });
-    await page.addInitScript(installPlayer, pairing);
+    await page.addInitScript(installPlayer, { pairing, controls });
     await page.goto('https://desktop.test/index.html?ui=v3&theme=dark', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.readyAt && window.initAt);
     const times = await page.evaluate(() => [Math.round(window.readyAt), Math.round(window.initAt)]);
@@ -330,7 +579,28 @@ async function sample(dir, playback) {
     const sampling = await page.evaluate(() => window.calls.find(x => x.cmd === 'mpv_load').args.live === true);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Performance.enable');
-    await page.evaluate(startClock, sampling);
+    if (controls) {
+      await checkPlaybackControls(page);
+      assert.deepEqual(errors, []);
+      return;
+    }
+    await page.evaluate(startClock, { sampled: sampling, radio });
+    if (normalGuide) {
+      await page.locator('.title-bar-search-clear').click();
+      await page.locator('.title-bar-search-input').blur();
+      await page.locator('.guide-search-tabs').waitFor({ state: 'detached' });
+      await page.locator('.guide-channel-row.currently-playing').first().waitFor();
+      assert.ok(await page.locator('.guide-channel-row').count() >= 3);
+      if (playback === 'check' && !gpu) {
+        const row = page.locator('.guide-channel-row.currently-playing').first();
+        assert.equal(await row.evaluate(el => getComputedStyle(el, '::before').animationName), 'none');
+      }
+    }
+    if (stall || gaps) {
+      await (gaps ? checkHlsErrors : checkStallRecovery)(page);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (alerts) {
       const sports = page.locator('.title-bar button').filter({ hasText: /Sports/i }).first();
       const capture = async name => {
@@ -374,20 +644,30 @@ async function sample(dir, playback) {
         throw e;
       }
     }
-    if (hidden) {
+    if (hidden || playing) {
       if (!await page.locator('.app.active-view-none').count()) {
         await page.locator('.title-bar .segmented-btn.active').first().dispatchEvent('click');
       }
       await page.mouse.move(655, 422);
-      await page.locator('.app.controls-hidden.active-view-none').waitFor({ state: 'attached' });
+      if (playing) {
+        await page.locator('.now-playing-bar.visible').first().hover();
+      } else {
+        await page.locator('.app.controls-hidden.active-view-none').waitFor({ state: 'attached' });
+      }
       await page.waitForTimeout(1400);
     } else await page.waitForTimeout(2100);
     const metrics = async () => Object.fromEntries(
       (await cdp.send('Performance.getMetrics')).metrics.map(({ name, value }) => [name, value]));
     const finishGpu = gpu && await startGpuMeasurement();
+    const startDraws = radio && await page.evaluate(() => window.draws);
     const start = await metrics();
-    await page.waitForTimeout(hidden ? 8000 : 6000);
+    await page.waitForTimeout(hidden || playing ? 8000 : 6000);
     const end = await metrics();
+    const draws = radio ? (await page.evaluate(() => {
+      clearInterval(window.spectrumTimer);
+      return window.draws;
+    })) - startDraws : undefined;
+    if (radio) assert.ok(draws > 25, 'Expected a visible radio canvas');
     const graphics = finishGpu ? await finishGpu() : {};
     await page.evaluate(() => clearInterval(window.timer));
     await cdp.send('HeapProfiler.collectGarbage');
@@ -395,14 +675,24 @@ async function sample(dir, playback) {
     const loads = await page.evaluate(() => window.calls.filter(x => x.cmd === 'mpv_load').length);
     assert.equal(loads, 1);
     const probes = await page.evaluate(() => window.probes);
+    const subtitleIpc = await page.evaluate(() => window.calls.filter(c =>
+      (c.cmd === 'mpv_set_property' && c.args.name.startsWith('sub-')) ||
+      (c.cmd === 'mpv_set_properties' && c.args.properties.some(([name]) => name.startsWith('sub-')))
+    ).length);
     console.log(JSON.stringify({
-      dir, sampling, reads, times, probes, ...graphics,
+      dir, sampling, reads, times, probes, subtitleIpc, draws, ...graphics,
       layout: end.LayoutCount - start.LayoutCount,
       recalc: end.RecalcStyleCount - start.RecalcStyleCount,
       taskMs: Math.round((end.TaskDuration - start.TaskDuration) * 1000),
       scriptMs: Math.round((end.ScriptDuration - start.ScriptDuration) * 1000),
       heapMiB: +(retained.JSHeapUsedSize / 1048576).toFixed(2),
     }));
+    if (playing) {
+      assert.equal(probes, 0);
+      assert.equal(await page.locator('.now-playing-bar.visible').count(), 1);
+      assert.deepEqual(errors, []);
+      return times;
+    }
     if (hidden) {
       assert.equal(probes, 0);
       await page.evaluate(() => window.emitPlayer('timeshift-update', {
@@ -411,7 +701,7 @@ async function sample(dir, playback) {
       await page.mouse.move(520, 434);
       await page.waitForFunction(() => {
         const fill = document.querySelector('.now-playing-bar.visible .npb-clean-progress-fill');
-        return fill?.style.width === '63%';
+        return fill?.style.width === '63%' || fill?.style.transform === 'scaleX(0.63)';
       });
       await page.locator('.title-bar .segmented-btn').first().dispatchEvent('click');
       await page.locator('.guide-panel.visible').first().waitFor();
@@ -419,7 +709,7 @@ async function sample(dir, playback) {
       console.log('Restored current timeshift position and guide');
       return times;
     }
-    if (playback === 'check') {
+    if (playback === 'check' && !normalGuide) {
       assert.equal(reads, 1);
       assert.equal(probes, 0);
       await checkRecovery(page);
@@ -435,7 +725,7 @@ async function sample(dir, playback) {
 }
 
 try {
-  if (hidden && dirs.length === 2) {
+  if ((hidden || playing) && dirs.length === 2) {
     for (const dir of [...dirs, ...dirs.slice().reverse()]) await sample(dir, true);
   } else if (dirs.length === 1) {
     await sample(dirs[0], 'check');

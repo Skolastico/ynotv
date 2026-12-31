@@ -24,6 +24,7 @@
 }
 
 .now-playing-bar.hidden {
+  --npb-bar-filter: none;
   transform: var(--npb-bar-hidden-transform, translateY(100%));
   opacity: 0;
   pointer-events: none;
@@ -254,12 +255,20 @@
   overflow: hidden;
 }
 
+/* Animate the fill without laying out the player on every animation frame. */
+.npb-progress-fill,
+.npb-ts-fill,
+.npb-clean-progress-fill {
+  width: 100%;
+  transform-origin: left center;
+}
+
 .npb-progress-fill {
   height: 100%;
   background: var(--npb-prog-fill-bg, var(--accent-primary, #00d4ff));
   border-radius: var(--npb-prog-fill-radius, 2px);
   box-shadow: var(--npb-prog-fill-shadow, none);
-  transition: width 0.5s ease;
+  transition: transform 0.5s ease;
 }
 
 /* VOD progress section */
@@ -278,6 +287,7 @@
 
 /* Interactive progress bar for VOD */
 .npb-progress-interactive {
+  touch-action: none;
   cursor: pointer;
   position: relative;
   height: var(--npb-prog-interactive-height, 3px);
@@ -290,7 +300,7 @@
 }
 
 .npb-progress-interactive .npb-progress-fill {
-  transition: width 0.1s ease;
+  transition: transform 0.1s ease;
 }
 
 /* Scrubber handle */
@@ -897,6 +907,7 @@
 
 /* The timeshift scrubber bar - infinite style like YouTube Live */
 .npb-ts-scrubber {
+  touch-action: none;
   position: relative;
   height: var(--npb-ts-height, 8px);
   background: var(--npb-ts-bg, rgba(255, 255, 255, 0.15));
@@ -920,7 +931,7 @@
   background: var(--npb-ts-fill-bg, var(--accent-primary, #00d4ff));
   border-radius: var(--npb-ts-fill-radius, 4px);
   box-shadow: var(--npb-ts-fill-shadow, none);
-  transition: width 0.1s linear;
+  transition: transform 0.1s linear;
 }
 
 /* Scrubber handle - always visible for TimeShift */
@@ -1208,6 +1219,7 @@ html.modern-ui-v3 .now-playing-bar.clean-design::after,
 }
 
 .npb-clean-progressbar {
+  touch-action: none;
   position: relative;
   flex: 1;
   height: 4px;
@@ -1221,7 +1233,7 @@ html.modern-ui-v3 .now-playing-bar.clean-design::after,
   height: 100%;
   background: var(--accent-primary, #00d4ff);
   border-radius: 2px;
-  transition: width 0.1s linear;
+  transition: transform 0.1s linear;
 }
 
 .npb-clean-scrubber-handle {

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useRef } from 'react';
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { listen } from '@tauri-apps/api/event';
 
 export interface TimeshiftState {
@@ -9,58 +9,63 @@ export interface TimeshiftState {
     cachedDuration: number; // total cached window size in seconds
 }
 
-/**
- * Subscribes to the `timeshift-update` Tauri event emitted by mpv_windows.rs
- * whenever the demuxer-cache-state property changes.
- *
- * Returns null when timeshift is disabled or no cache state is available yet.
- */
-export function useTimeshift(enabled: boolean, hidden = false): TimeshiftState | null {
-    const [state, setState] = useState<TimeshiftState | null>(null);
-    const unlistenRef = useRef<(() => void) | null>(null);
-    const hiddenRef = useRef(hidden);
-    const latest = useRef<TimeshiftState | null>(null);
+// Retain the newest position even with no visible scrubber. Updating the
+// clock must not render App or the guide's entire channel list.
+export function createTimeshiftClock() {
+    let latest: TimeshiftState | null = null;
+    const listeners = new Set<() => void>();
+    return {
+        read: () => latest,
+        available: () => latest !== null,
+        publish(next: TimeshiftState | null) {
+            if (next === latest) return;
+            if (next) {
+                if (!(next.cachedDuration > 1) || !Number.isFinite(next.cachedDuration)
+                    || !Number.isFinite(next.cacheStart) || !Number.isFinite(next.cacheEnd)
+                    || !Number.isFinite(next.timePos) || !Number.isFinite(next.behindLive)) return;
+                if (latest && next.timePos === latest.timePos && next.cacheStart === latest.cacheStart
+                    && next.cacheEnd === latest.cacheEnd && next.behindLive === latest.behindLive
+                    && next.cachedDuration === latest.cachedDuration) return;
+            }
+            latest = next;
+            for (const notify of listeners) notify();
+        },
+        subscribe(notify: () => void) {
+            listeners.add(notify);
+            return () => { listeners.delete(notify); };
+        },
+    };
+}
 
+export type TimeshiftClock = ReturnType<typeof createTimeshiftClock>;
+
+export function useTimeshiftClock(enabled: boolean, source?: string | null, channel?: string | null) {
+    const [clock] = useState(createTimeshiftClock);
     useLayoutEffect(() => {
-        hiddenRef.current = hidden;
-        if (enabled && !hidden) setState(latest.current);
-    }, [enabled, hidden]);
+        clock.publish(null);
+    }, [clock, enabled, source, channel]);
 
     useEffect(() => {
-        if (!enabled) {
-            latest.current = null;
-            setState(null);
-            return;
-        }
-
+        if (!enabled) return;
         let cancelled = false;
-
-        listen<TimeshiftState>('timeshift-update', (event) => {
-            if (!cancelled) {
-                const payload = event.payload;
-                // Only update if we have meaningful cache data
-                if (payload.cachedDuration > 1) {
-                    latest.current = payload;
-                    if (!hiddenRef.current) setState(payload);
-                }
-            }
-        }).then((unlisten) => {
-            if (cancelled) {
-                unlisten();
-            } else {
-                unlistenRef.current = unlisten;
-            }
+        const listener = listen<TimeshiftState | null>('timeshift-update', ({ payload }) => {
+            if (!cancelled) clock.publish(payload);
         });
-
         return () => {
             cancelled = true;
-            if (unlistenRef.current) {
-                unlistenRef.current();
-                unlistenRef.current = null;
-            }
-            setState(null);
+            void listener.then(stop => stop());
         };
-    }, [enabled]);
+    }, [enabled, clock]);
 
-    return state;
+    return clock;
+}
+
+const noSubscription = () => () => {};
+const noPosition = () => null;
+
+export function useTimeshift(clock: TimeshiftClock, visible: boolean) {
+    return useSyncExternalStore(
+        visible ? clock.subscribe : noSubscription,
+        visible ? clock.read : noPosition,
+    );
 }

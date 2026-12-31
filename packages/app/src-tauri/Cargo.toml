@@ -130,8 +130,10 @@ core-video = "0.4"
 # Win32 APIs for MPV HWND resizing and WASAPI loopback audio capture (Windows only)
 [target.'cfg(target_os = "windows")'.dependencies]
 ring = "0.17"
+windows-core = "0.58"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 windows = { version = "0.58", features = [
+    "implement",
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Shell",

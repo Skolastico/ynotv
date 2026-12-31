@@ -42,15 +42,15 @@ impl BufferHistory {
 
 pub struct MpvState {
     buffering: Arc<Mutex<BufferHistory>>,
-    pub process: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    process: tokio::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     pub child: Mutex<Option<CommandChild>>,
     pub pid: Mutex<u32>,
     pub main_hwnd: Mutex<isize>,
-    pub socket_connected: Mutex<bool>,
     pub ipc_tx: Mutex<Option<tokio::sync::mpsc::Sender<String>>>,
     pub pending_requests: Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Result<Value, String>>>>>,
     pub request_id_counter: Mutex<u64>,
-    pub initializing: Mutex<bool>,
+    // Concurrent init/stop callers must wait for actual readiness.
+    lifecycle: tokio::sync::Mutex<()>,
     /// Target preview geometry (x, y, width, height) when embedded in preview box.
     /// None when in full player / fullscreen view (0, 0, 0, 0).
     pub target_geometry: Mutex<Option<(i32, i32, u32, u32)>>,
@@ -64,60 +64,86 @@ impl MpvState {
     pub fn new() -> Self {
         MpvState {
             buffering: Arc::default(),
-            process: Mutex::new(None),
+            process: tokio::sync::Mutex::new(None),
             child: Mutex::new(None),
             pid: Mutex::new(0),
             main_hwnd: Mutex::new(0),
             target_geometry: Mutex::new(None),
-            socket_connected: Mutex::new(false),
             ipc_tx: Mutex::new(None),
             pending_requests: Arc::new(Mutex::new(HashMap::new())),
             request_id_counter: Mutex::new(0),
-            initializing: Mutex::new(false),
+            lifecycle: tokio::sync::Mutex::new(()),
             last_spawn_args: Mutex::new(Vec::new()),
         }
+    }
+
+    fn connected(&self) -> bool {
+        self.ipc_tx.lock().unwrap().as_ref().is_some_and(|tx| !tx.is_closed())
+    }
+
+    // Keep ownership on timeout (or if the caller is cancelled). PID zero
+    // with an outstanding waiter means the old process is still retiring.
+    async fn wait_for_exit(&self, timeout: Duration) -> bool {
+        let mut monitor = self.process.lock().await;
+        if let Some(task) = monitor.as_mut() {
+            if tokio::time::timeout(timeout, task).await.is_err() { return false; }
+            *monitor = None;
+        }
+        true
+    }
+
+    /// A late EOF from an old pipe must never cancel a newer player's requests.
+    /// Drop the reply senders so waiting commands wake up immediately.
+    fn disconnect(&self, source: Option<&tokio::sync::mpsc::Sender<String>>) -> bool {
+        let mut current = self.ipc_tx.lock().unwrap();
+        if let Some(source) = source {
+            if !current.as_ref().is_some_and(|tx| tx.same_channel(source)) {
+                return false;
+            }
+        }
+        *current = None;
+        self.pending_requests.lock().unwrap().clear();
+        true
     }
 }
 
 /// Fully reset MPV state so the next init attempt will respawn.
-fn kill_and_clear_state(state: &tauri::State<'_, MpvState>) {
-    log::warn!("[MPV] Clearing MPV state for respawn...");
-    {
-        let mut tx = state.ipc_tx.lock().unwrap();
-        *tx = None;
-    }
-    {
-        let mut connected = state.socket_connected.lock().unwrap();
-        *connected = false;
-    }
-    {
-        let mut child = state.child.lock().unwrap();
-        if let Some(c) = child.take() {
-            let _ = c.kill();
+async fn kill_and_clear_state<R: Runtime>(app: &AppHandle<R>, state: &tauri::State<'_, MpvState>) {
+    log::info!("[MPV] Clearing MPV state");
+    let pid = std::mem::take(&mut *state.pid.lock().unwrap());
+    app.state::<crate::audio_capture::AudioCaptureState>().clear_player(pid);
+    state.disconnect(None);
+    *state.buffering.lock().unwrap() = BufferHistory::default();
+    *state.main_hwnd.lock().unwrap() = 0;
+    *state.target_geometry.lock().unwrap() = None;
+    let child = state.child.lock().unwrap().take();
+    if let Some(child) = child {
+        if let Err(e) = child.kill() {
+            log::debug!("[MPV] Process {} ended or could not be stopped: {}", pid, e);
         }
     }
-    {
-        let mut proc = state.process.lock().unwrap();
-        if let Some(handle) = proc.take() {
-            handle.abort();
+    // TerminateProcess is asynchronous. Let the shell's waiter reap the old
+    // process before a new one reuses the same pipe and video surface. This
+    // only runs on shutdown/restart, never when switching channels.
+    if !state.wait_for_exit(Duration::from_millis(800)).await {
+        log::warn!("[MPV] Process {} is still closing, deferring reuse of its pipe", pid);
+    }
+}
+
+// The embedded and external players own the same native window. Hold the
+// lifecycle lock until libmpv has actually attached to it.
+pub(crate) async fn begin_embedded<'a, R: Runtime>(
+    app: &AppHandle<R>,
+    state: &'a tauri::State<'_, MpvState>,
+) -> Result<tokio::sync::MutexGuard<'a, ()>, String> {
+    let guard = state.lifecycle.lock().await;
+    if state.process.lock().await.is_some() {
+        kill_and_clear_state(app, state).await;
+        if !state.wait_for_exit(Duration::from_millis(3500)).await {
+            return Err("The previous MPV process is still shutting down".into());
         }
     }
-    {
-        let mut pid = state.pid.lock().unwrap();
-        *pid = 0;
-    }
-    {
-        let mut main_hwnd = state.main_hwnd.lock().unwrap();
-        *main_hwnd = 0;
-    }
-    {
-        let mut target_geo = state.target_geometry.lock().unwrap();
-        *target_geo = None;
-    }
-    {
-        let mut init = state.initializing.lock().unwrap();
-        *init = false;
-    }
+    Ok(guard)
 }
 
 /// Check if a Windows process with the given PID is still alive.
@@ -174,7 +200,22 @@ struct MpvResponse<'a> {
     name: Option<&'a str>,
     request_id: Option<u64>,
     error: Option<String>,
+    reason: Option<&'a str>,
+    #[serde(alias = "file-error")]
+    file_error: Option<String>,
     data: Option<Value>,
+}
+
+impl MpvResponse<'_> {
+    // JSON IPC puts end-file fields next to "event". Older wrappers may
+    // nest them inside "data". A normal stop/replace must never reconnect.
+    fn end_file(&self) -> (&str, &str) {
+        let nested = self.data.as_ref();
+        let reason = self.reason.or_else(|| nested?.get("reason")?.as_str()).unwrap_or("");
+        let error = self.file_error.as_deref()
+            .or_else(|| nested?.get("file_error")?.as_str()).unwrap_or("");
+        (reason, error)
+    }
 }
 
 /// Find an MPV child HWND by exact Window Title using Win32 EnumChildWindows
@@ -398,9 +439,8 @@ async fn spawn_mpv<R: Runtime>(app: &AppHandle<R>, state: &tauri::State<'_, MpvS
         Err(e) => {
             // If the first attempt failed, check if we auto-injected the ytdl hook path.
             // Retry without it so we can isolate whether yt-dlp is the culprit.
-            if crate::find_ytdl_path().is_some() && !crate::args_contains_ytdl_path(&custom_params) {
+            if state.process.lock().await.is_none() && crate::find_ytdl_path().is_some() && !crate::args_contains_ytdl_path(&custom_params) {
                 log::warn!("[MPV] First spawn failed ({}). Retrying WITHOUT ytdl-hook path...", e);
-                kill_and_clear_state(state);
                 try_spawn_mpv(app, state, custom_params, false).await
             } else {
                 Err(e)
@@ -410,43 +450,16 @@ async fn spawn_mpv<R: Runtime>(app: &AppHandle<R>, state: &tauri::State<'_, MpvS
 }
 
 async fn try_spawn_mpv<R: Runtime>(app: &AppHandle<R>, state: &tauri::State<'_, MpvState>, custom_params: Vec<String>, inject_ytdl: bool) -> Result<(), String> {
-    // Prevent concurrent inits
-    {
-        let mut init = state.initializing.lock().unwrap();
-        if *init {
-            return Ok(());
-        }
-
-        let proc = state.process.lock().unwrap();
-        if proc.is_some() {
-            return Ok(());
-        }
-        *init = true;
+    // Exclusive under lifecycle. Never open the previous session's pipe,
+    // even if Windows takes longer than usual to release the GPU driver.
+    if !state.wait_for_exit(Duration::from_millis(3500)).await {
+        return Err("The previous MPV process is still shutting down".into());
     }
-
     let socket_path = get_socket_path();
-
-    // Get the main window handle for embedding
-    let window = match app.get_window("main") {
-        Some(w) => w,
-        None => {
-            *state.initializing.lock().unwrap() = false;
-            return Err("Main window not found".to_string());
-        }
-    };
-
-    let hwnd = match window.window_handle() {
-        Ok(h) => match h.as_raw() {
-            RawWindowHandle::Win32(h) => h.hwnd.get(),
-            _ => {
-                *state.initializing.lock().unwrap() = false;
-                return Err("Unsupported window handle type".to_string());
-            }
-        },
-        Err(e) => {
-            *state.initializing.lock().unwrap() = false;
-            return Err(e.to_string());
-        }
+    let window = app.get_window("main").ok_or("Main window not found")?;
+    let hwnd = match window.window_handle().map_err(|e| e.to_string())?.as_raw() {
+        RawWindowHandle::Win32(h) => h.hwnd.get(),
+        _ => return Err("Unsupported window handle type".to_string()),
     };
 
     // Prepare arguments
@@ -510,6 +523,8 @@ async fn try_spawn_mpv<R: Runtime>(app: &AppHandle<R>, state: &tauri::State<'_, 
         .map_err(|e| format!("Failed to create sidecar: {}", e))?;
 
     let cmd = sidecar.args(&args);
+    // Install the monitor without an await point after a successful spawn.
+    let mut proc_handle = state.process.lock().await;
     let (mut rx, child) = cmd.spawn()
         .map_err(|e| format!("Failed to spawn mpv: {}", e))?;
 
@@ -518,14 +533,11 @@ async fn try_spawn_mpv<R: Runtime>(app: &AppHandle<R>, state: &tauri::State<'_, 
     *state.pid.lock().unwrap() = pid;
     *state.child.lock().unwrap() = Some(child);
 
-    // Trigger per-process WASAPI audio capture targeting mpv.exe PID
-    if let Some(audio_state) = app.try_state::<crate::audio_capture::AudioCaptureState>() {
-        audio_state.start(app.clone(), pid);
-    }
+    // Register the player without opening an audio stream for video or idle TV.
+    app.state::<crate::audio_capture::AudioCaptureState>().set_player(app, pid);
 
     // Spawn a thread to monitor the process
     {
-        let mut proc_handle = state.process.lock().unwrap();
         let app_handle_for_stderr = app.clone();
         *proc_handle = Some(tauri::async_runtime::spawn(async move {
             // The mapping lives in mpv_error_parse so the embedded libmpv engine
@@ -545,6 +557,12 @@ async fn try_spawn_mpv<R: Runtime>(app: &AppHandle<R>, state: &tauri::State<'_, 
             };
 
             while let Some(event) = rx.recv().await {
+                if *app_handle_for_stderr.state::<MpvState>().pid.lock().unwrap() != pid {
+                    // The process was stopped deliberately. Drain its output
+                    // without forwarding stale errors into the next session.
+                    if matches!(event, CommandEvent::Terminated(_)) { break; }
+                    continue;
+                }
                 let event: CommandEvent = event;
                 match event {
                     CommandEvent::Stdout(line) => {
@@ -559,6 +577,7 @@ async fn try_spawn_mpv<R: Runtime>(app: &AppHandle<R>, state: &tauri::State<'_, 
                         log::error!("[MPV] Process error: {}", e);
                     }
                     CommandEvent::Terminated(payload) => {
+                        app_handle_for_stderr.state::<crate::audio_capture::AudioCaptureState>().clear_player(pid);
                         log::warn!("[MPV] Process terminated. code={:?} signal={:?}", payload.code, payload.signal);
                         let _ = app_handle_for_stderr.emit("mpv-terminated", "MPV process terminated unexpectedly");
                     }
@@ -569,11 +588,12 @@ async fn try_spawn_mpv<R: Runtime>(app: &AppHandle<R>, state: &tauri::State<'_, 
         }));
     }
 
+    drop(proc_handle);
     let connect_res = connect_ipc(app, state, &socket_path, pid).await;
 
     if connect_res.is_err() {
         log::error!("[MPV] IPC connection failed: {:?}", connect_res);
-        kill_and_clear_state(state);
+        kill_and_clear_state(app, state).await;
     } else {
         #[cfg(target_os = "windows")]
         {
@@ -584,8 +604,6 @@ async fn try_spawn_mpv<R: Runtime>(app: &AppHandle<R>, state: &tauri::State<'_, 
         }
     }
 
-    *state.initializing.lock().unwrap() = false;
-
     connect_res
 }
 
@@ -595,6 +613,42 @@ fn sample_due(last: &mut Option<std::time::Instant>, now: std::time::Instant, in
     }
     *last = Some(now);
     true
+}
+
+// Submit subscriptions together. The mpv client ID for cache observation is
+// also used by mpv_timeshift_observation when the setting changes at runtime.
+async fn observe_playback(state: &MpvState, timeshift: bool) -> Result<(), String> {
+    let properties = [
+        (1, "pause"), (2, "volume"), (3, "mute"), (4, "time-pos"), (5, "duration"),
+        (6, "demuxer-cache-state"), (7, "paused-for-cache"), (8, "core-idle"),
+        (9, "vid"), (10, "video-format"), (11, "eof-reached"),
+    ];
+    let commands = properties.into_iter().filter(|(id, _)| *id != 6 || timeshift)
+        .map(|(id, name)| send_command_internal(state, "observe_property", vec![json!(id), json!(name)]));
+    let replies = futures_util::future::join_all(commands).await;
+    // The basic pause observer confirms the pipe works. Older mpv versions
+    // can lack optional properties, so do not fail startup for those.
+    replies.into_iter().next().unwrap()?;
+    if !state.connected() { return Err("IPC disconnected during startup".into()); }
+    Ok(())
+}
+
+async fn write_commands(
+    mut writer: impl tokio::io::AsyncWrite + Unpin,
+    mut rx: tokio::sync::mpsc::Receiver<String>,
+) -> std::io::Result<()> {
+    while let Some(mut message) = rx.recv().await {
+        // mpv accepts newline-delimited JSON. Coalesce only immediately
+        // available commands, without delaying an isolated keypress or zap.
+        message.push('\n');
+        for _ in 1..32 {
+            let Ok(next) = rx.try_recv() else { break };
+            message.push_str(&next);
+            message.push('\n');
+        }
+        writer.write_all(message.as_bytes()).await?;
+    }
+    Ok(())
 }
 
 async fn connect_ipc<R: Runtime>(
@@ -623,22 +677,25 @@ async fn connect_ipc<R: Runtime>(
         }
     }?;
 
-    let (reader, mut writer) = tokio::io::split(stream);
+    let (reader, writer) = tokio::io::split(stream);
     let mut buf_reader = BufReader::new(reader);
 
     // Channel for sending commands
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(32);
+    let (tx, rx) = tokio::sync::mpsc::channel::<String>(32);
     // Clone sender so the reader task can fire fire-and-forget commands back into mpv
     let tx_for_reader = tx.clone();
     *state.ipc_tx.lock().unwrap() = Some(tx);
-    *state.socket_connected.lock().unwrap() = true;
 
-    // Spawn writer task
+    let writer_app = app.clone();
+    let writer_source = tx_for_reader.downgrade();
     tauri::async_runtime::spawn(async move {
-        while let Some(msg) = rx.recv().await {
-            let _ = writer.write_all(msg.as_bytes()).await;
-            let _ = writer.write_all(b"\n").await;
-            let _ = writer.flush().await;
+        if let Err(error) = write_commands(writer, rx).await {
+            if let Some(tx) = writer_source.upgrade() {
+                if writer_app.state::<MpvState>().disconnect(Some(&tx)) {
+                    log::warn!("[MPV] Pipe write failed: {error}");
+                    let _ = writer_app.emit("mpv-error", "IPC connection lost");
+                }
+            }
         }
     });
 
@@ -682,7 +739,7 @@ async fn connect_ipc<R: Runtime>(
                 Ok(_) => {
                     if let Ok(msg) = serde_json::from_str::<MpvResponse>(&line) {
                         match msg {
-                            MpvResponse { event: Some(event), name, data, .. } => {
+                            MpvResponse { event: Some(event), name, ref data, .. } => {
                                 if event == "start-file" {
                                     // time-pos and duration can become unavailable between
                                     // files. Never send the old position with the new track.
@@ -696,6 +753,7 @@ async fn connect_ipc<R: Runtime>(
                                     status.video_format = None;
                                     last_progress = None;
                                     last_cache = None;
+                                    let _ = app_handle.emit("timeshift-update", ());
                                     let _ = app_handle.emit("mpv-status", &status);
                                 } else if event == "file-loaded" {
                                     // mpv has just finished loading a new file and auto-selected
@@ -808,9 +866,10 @@ async fn connect_ipc<R: Runtime>(
                                         let _ = app_handle.emit("mpv-status", &status);
                                     }
                                 } else if event == "end-file" {
-                                    // Parse fallback errors if stderr didn't catch them
-                                    let reason = data.clone().and_then(|d| d.get("reason").and_then(|r| r.as_str().map(|s| s.to_string())));
-                                    let file_error = data.and_then(|d| d.get("file_error").and_then(|e| e.as_str().map(|s| s.to_string())));
+                                    let (reason, file_error) = msg.end_file();
+                                    if reason == "eof" && last_eof_reached {
+                                        continue; // already signalled by keep-open
+                                    }
 
                                     // Surface every end-file event with its reason so the frontend can
                                     // distinguish a natural EOF (playback finished) from errors/stop.
@@ -818,15 +877,14 @@ async fn connect_ipc<R: Runtime>(
                                     // EOF mpv unloads the file and resets time-pos to 0, so the
                                     // frontend can't rely on live state to know the episode finished.
                                     let _ = app_handle.emit("mpv-end-file", json!({
-                                        "reason": reason.as_deref().unwrap_or(""),
-                                        "fileError": file_error.as_deref().unwrap_or(""),
+                                        "reason": reason,
+                                        "fileError": file_error,
                                         "position": status.position,
                                         "duration": status.duration,
                                     }));
 
                                     if let Some(error_msg) = crate::mpv_error_parse::end_file_error_message(
-                                        reason.as_deref().unwrap_or(""),
-                                        file_error.as_deref().unwrap_or(""),
+                                        reason, file_error,
                                     ) {
                                         let _ = app_handle.emit("mpv-end-file-error", error_msg);
                                     }
@@ -835,7 +893,7 @@ async fn connect_ipc<R: Runtime>(
                                     // "eof" fires when the server closes the connection (proxy killed, stream dropped).
                                     // "network" fires on network-level failures.
                                     // "error" covers HTTP/demux/load failures; a separate error overlay event is also emitted above.
-                                    if matches!(reason.as_deref(), Some("eof") | Some("network") | Some("error")) {
+                                    if matches!(reason, "eof" | "network" | "error") {
                                         log::info!("[MPV] Stream ended unexpectedly (reason={:?}), emitting mpv-stream-ended", reason);
                                         let _ = app_handle.emit("mpv-stream-ended", ());
                                     }
@@ -860,30 +918,20 @@ async fn connect_ipc<R: Runtime>(
                 Err(_) => break,
             }
         }
-        let _ = app_handle.emit("mpv-error", "IPC connection lost");
+        if app_handle.state::<MpvState>().disconnect(Some(&tx_for_reader)) {
+            let _ = app_handle.emit("mpv-error", "IPC connection lost");
+        }
     });
 
-    // Observe properties
-    let _ = send_command_internal(state, "observe_property", vec![json!(1), json!("pause")]).await;
-    let _ = send_command_internal(state, "observe_property", vec![json!(2), json!("volume")]).await;
-    let _ = send_command_internal(state, "observe_property", vec![json!(3), json!("mute")]).await;
-    let _ = send_command_internal(state, "observe_property", vec![json!(4), json!("time-pos")]).await;
-    let _ = send_command_internal(state, "observe_property", vec![json!(5), json!("duration")]).await;
-    if crate::read_store_setting(app, "timeshiftEnabled").and_then(|v| v.as_bool()).unwrap_or(true) {
-        let _ = send_command_internal(state, "observe_property", vec![json!(6), json!("demuxer-cache-state")]).await;
-    }
-    let _ = send_command_internal(state, "observe_property", vec![json!(7), json!("paused-for-cache")]).await;
-    let _ = send_command_internal(state, "observe_property", vec![json!(8), json!("core-idle")]).await;
-    let _ = send_command_internal(state, "observe_property", vec![json!(9), json!("vid")]).await;
-    let _ = send_command_internal(state, "observe_property", vec![json!(10), json!("video-format")]).await;
-    let _ = send_command_internal(state, "observe_property", vec![json!(11), json!("eof-reached")]).await;
-
+    let timeshift = crate::read_store_setting(app, "timeshiftEnabled")
+        .and_then(|v| v.as_bool()).unwrap_or(true);
+    observe_playback(state, timeshift).await?;
     let _ = app.emit("mpv-ready", true);
     Ok(())
 }
 
 async fn send_command_internal(
-    state: &tauri::State<'_, MpvState>,
+    state: &MpvState,
     command: &str,
     args: Vec<Value>,
 ) -> Result<Value, String> {
@@ -893,11 +941,6 @@ async fn send_command_internal(
         *counter
     };
 
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    {
-        state.pending_requests.lock().unwrap().insert(request_id, tx);
-    }
-
     let mut cmd_args = vec![Value::String(command.to_string())];
     cmd_args.extend(args);
 
@@ -906,18 +949,21 @@ async fn send_command_internal(
         "request_id": request_id
     });
 
-    let tx_channel = state.ipc_tx.lock().unwrap().clone();
-    let sent = match tx_channel {
-        Some(sender) => sender.send(cmd_json.to_string()).await.is_ok(),
-        None => false,
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let sender = {
+        // Bind the reply to this connection before a teardown can clear it.
+        let current = state.ipc_tx.lock().unwrap();
+        let sender = current.as_ref().ok_or("IPC not connected")?.clone();
+        state.pending_requests.lock().unwrap().insert(request_id, tx);
+        sender
     };
-    if !sent {
+    if sender.send(cmd_json.to_string()).await.is_err() {
         state.pending_requests.lock().unwrap().remove(&request_id);
         return Err("IPC not connected".to_string());
     }
 
     match tokio::time::timeout(Duration::from_secs(5), rx).await {
-        Ok(Ok(res)) => res.map_err(|e| e),
+        Ok(Ok(res)) => res,
         Ok(Err(_)) => Err("Channel closed".to_string()),
         Err(_) => {
             state.pending_requests.lock().unwrap().remove(&request_id);
@@ -944,6 +990,7 @@ pub async fn init_mpv_with_params<R: Runtime>(
     state: tauri::State<'_, MpvState>,
     custom_params: Vec<String>,
 ) -> Result<(), String> {
+    let _lifecycle = state.lifecycle.lock().await;
     // If the user switched engines in settings without restarting, a stale
     // in-process libmpv instance may still be embedded in the window. Tear it
     // down so we never have two players drawing over each other.
@@ -958,19 +1005,24 @@ pub async fn init_mpv_with_params<R: Runtime>(
     }
 
     let (has_proc, pid) = {
-        let proc = state.process.lock().unwrap();
+        let proc = state.process.lock().await;
         let pid = *state.pid.lock().unwrap();
         (proc.is_some(), pid)
     };
 
-    if has_proc {
-        if pid > 0 && is_process_alive(pid) {
+    if has_proc && pid > 0 {
+        if is_process_alive(pid) {
+            if state.connected() {
+                let _ = app.emit("mpv-ready", true);
+                return Ok(());
+            }
+            state.disconnect(None);
             log::info!("[MPV] Process alive (pid={}), reconnecting IPC...", pid);
             let socket_path = get_socket_path();
             return connect_ipc(&app, &state, &socket_path, pid).await;
         } else {
             log::warn!("[MPV] Previous process (pid={}) is dead; clearing state and respawning", pid);
-            kill_and_clear_state(&state);
+            kill_and_clear_state(&app, &state).await;
         }
     }
 
@@ -980,7 +1032,7 @@ pub async fn init_mpv_with_params<R: Runtime>(
 #[tauri::command]
 pub async fn mpv_timeshift_observation(app: AppHandle, enabled: bool) -> Result<(), String> {
     let state = app.state::<MpvState>();
-    if !*state.socket_connected.lock().unwrap() { return Ok(()); }
+    if !state.connected() { return Ok(()); }
     // Re-registering the same ID in mpv adds a second observer.
     send_command_internal(&state, "unobserve_property", vec![json!(6)]).await?;
     if enabled {
@@ -1010,6 +1062,13 @@ fn live_options(url: &str, live: bool, timeshift: bool, args: &[String]) -> serd
         // Direct MPEG-TS can start as soon as the first audio/video packets arrive.
         // HLS needs a larger probe. Recovery loads still use mpv's full defaults.
         options.insert("demuxer-lavf-analyzeduration".into(), json!(if ts { "0.25" } else { "0.5" }));
+        // A failed direct tune should reach the backup channel immediately.
+        // Otherwise mpv may start yt-dlp and fetch the same broken URL again.
+        // Keep explicit extractor settings and non-live/recovery loads intact.
+        if !custom("ytdl") && !custom("no-ytdl") && !custom("ytdl-format")
+            && !custom("ytdl-raw-options") && !args.iter().any(|arg| arg.contains("ytdl_hook-try_ytdl_first")) {
+            options.insert("ytdl".into(), json!("no"));
+        }
     }
     if !timeshift && !custom("cache-secs") && !custom("demuxer-readahead-secs")
         && !custom("demuxer-max-bytes") && !custom("cache-pause-wait") {
@@ -1251,6 +1310,60 @@ pub async fn get_property<R: Runtime>(app: &AppHandle<R>, name: String) -> Resul
     send_command_internal(&state, "get_property", vec![json!(name)]).await
 }
 
+/// One WebView round trip and one settings lookup for a stalled stream.
+/// A property can be unavailable while mpv is replacing a file. Keep all
+/// other readings and never return the demuxer's list of buffered ranges.
+#[tauri::command]
+pub async fn mpv_playback_health(app: AppHandle) -> Value {
+    read_properties(&app, [
+        "time-pos", "paused-for-cache", "cache-buffering-state", "demuxer-cache-state",
+        "eof-reached", "core-idle", "idle-active",
+    ]).await
+}
+
+// Each metadata probe used to read the settings store and cross the
+// WebView boundary four times, including on slow connections and radio.
+#[tauri::command]
+pub async fn mpv_video_metadata(app: AppHandle) -> Value {
+    let properties = read_properties(&app, [
+        "width", "height", "estimated-vf-fps", "audio-params",
+    ]).await;
+    video_metadata(&properties)
+}
+
+fn video_metadata(properties: &Value) -> Value {
+    let audio = &properties["audio-params"];
+    json!({
+        "width": properties["width"].as_u64().unwrap_or(0),
+        "height": properties["height"].as_u64().unwrap_or(0),
+        "fps": properties["estimated-vf-fps"].as_f64().unwrap_or(0.0),
+        "audioChannels": audio["channel-count"].as_u64()
+            .or_else(|| audio["channels"].as_u64()).unwrap_or(2),
+    })
+}
+
+async fn read_properties<const N: usize>(app: &AppHandle, keys: [&'static str; N]) -> Value {
+    let engine = crate::get_player_engine(app).await;
+    let read = |key: &'static str| async move {
+        match engine {
+            crate::PlayerEngine::LibMpv => crate::mpv_core::get_property(app, key.into()).await,
+            crate::PlayerEngine::Sidecar => get_property(app, key.into()).await,
+        }
+    };
+    let values = futures_util::future::join_all(keys.map(read)).await;
+    let mut snapshot = serde_json::Map::new();
+    for (name, value) in keys.into_iter().zip(values) {
+        let Ok(mut value) = value else { continue };
+        if name == "demuxer-cache-state" {
+            let Some(state) = value.as_object_mut() else { continue };
+            state.retain(|key, _| matches!(key.as_str(),
+                "cache-start" | "cache-end" | "cache-duration" | "reader-pts" | "fw-bytes"));
+        }
+        snapshot.insert(name.into(), value);
+    }
+    Value::Object(snapshot)
+}
+
 pub async fn sync_window<R: Runtime>(
     _app: &AppHandle<R>,
     _x: i32,
@@ -1360,39 +1473,8 @@ pub async fn mpv_set_geometry<R: Runtime>(
 
 pub async fn kill_mpv<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<MpvState>();
-    
-    {
-        let mut tx = state.ipc_tx.lock().unwrap();
-        *tx = None;
-    }
-    {
-        let mut connected = state.socket_connected.lock().unwrap();
-        *connected = false;
-    }
-    {
-        let mut child = state.child.lock().unwrap();
-        if let Some(c) = child.take() {
-            let _ = c.kill();
-        }
-    }
-    {
-        let mut proc = state.process.lock().unwrap();
-        if let Some(handle) = proc.take() {
-            handle.abort();
-        }
-    }
-    {
-        let mut pid = state.pid.lock().unwrap();
-        *pid = 0;
-    }
-    {
-        let mut main_hwnd = state.main_hwnd.lock().unwrap();
-        *main_hwnd = 0;
-    }
-    {
-        let mut target_geo = state.target_geometry.lock().unwrap();
-        *target_geo = None;
-    }
+    let _lifecycle = state.lifecycle.lock().await;
+    kill_and_clear_state(app, &state).await;
 }
 
 /// Absolute path (forward-slash) of the mpv --log-file used for diagnostics.
@@ -1451,6 +1533,99 @@ mod playback_tests {
     use super::*;
 
     #[test]
+    fn metadata_keeps_numeric_channels_and_tolerates_unavailable_properties() {
+        let data = video_metadata(&json!({
+            "width": 3840, "height": 2160, "estimated-vf-fps": 59.94,
+            "audio-params": { "channels": "5.1", "channel-count": 6 }
+        }));
+        assert_eq!(data, json!({"width":3840,"height":2160,"fps":59.94,"audioChannels":6}));
+        assert_eq!(video_metadata(&Value::Null)["width"], 0);
+        assert_eq!(video_metadata(&json!({}))["audioChannels"], 2);
+    }
+
+    #[tokio::test]
+    async fn startup_pipelines_observers_and_matches_out_of_order_replies() {
+        for timeshift in [false, true] {
+            let state = MpvState::new();
+            let (tx, mut rx) = tokio::sync::mpsc::channel(32);
+            *state.ipc_tx.lock().unwrap() = Some(tx);
+            let player = async {
+                let mut ids = Vec::new();
+                let mut observed = Vec::new();
+                for _ in 0..if timeshift { 11 } else { 10 } {
+                    let msg = tokio::time::timeout(Duration::from_secs(1), rx.recv()).await.unwrap().unwrap();
+                    let command: Value = serde_json::from_str(&msg).unwrap();
+                    assert_eq!(command["command"][0], "observe_property");
+                    if command["command"][1] == 6 {
+                        assert_eq!(command["command"][2], "demuxer-cache-state");
+                    }
+                    observed.push(command["command"][1].as_u64().unwrap());
+                    ids.push(command["request_id"].as_u64().unwrap());
+                }
+                assert_eq!(observed.contains(&6), timeshift);
+                for id in ids.into_iter().rev() {
+                    let reply = state.pending_requests.lock().unwrap().remove(&id).unwrap();
+                    reply.send(Ok(Value::Null)).unwrap();
+                }
+            };
+            let (result, _) = tokio::join!(observe_playback(&state, timeshift), player);
+            result.unwrap();
+            assert!(state.pending_requests.lock().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slow_shutdown_keeps_the_waiter_until_the_process_has_exited() {
+        let state = MpvState::new();
+        let (done, exit) = tokio::sync::oneshot::channel::<()>();
+        *state.process.lock().await = Some(tauri::async_runtime::spawn(async move {
+            let _ = exit.await;
+        }));
+        assert!(!state.wait_for_exit(Duration::from_millis(5)).await);
+        assert!(state.process.lock().await.is_some());
+        assert!(!state.wait_for_exit(Duration::from_millis(5)).await);
+        done.send(()).unwrap();
+        assert!(state.wait_for_exit(Duration::from_secs(2)).await);
+        assert!(state.process.lock().await.is_none());
+        assert!(state.wait_for_exit(Duration::ZERO).await);
+    }
+
+    #[tokio::test]
+    async fn disconnect_only_cancels_the_matching_session() {
+        let state = MpvState::new();
+        let (stale, _) = tokio::sync::mpsc::channel(1);
+        let (current, mut rx) = tokio::sync::mpsc::channel(1);
+        *state.ipc_tx.lock().unwrap() = Some(current.clone());
+        let disconnect = async {
+            rx.recv().await.unwrap();
+            assert!(!state.disconnect(Some(&stale)));
+            assert!(state.connected());
+            assert_eq!(state.pending_requests.lock().unwrap().len(), 1);
+            assert!(state.disconnect(Some(&current)));
+        };
+        let request = send_command_internal(&state, "stop", Vec::new());
+        let (result, _) = tokio::join!(request, disconnect);
+        assert_eq!(result.unwrap_err(), "Channel closed");
+        assert!(!state.connected());
+        assert!(state.pending_requests.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn queued_commands_keep_newlines_and_order() {
+        let (tx, rx) = tokio::sync::mpsc::channel(64);
+        for id in 0..39 {
+            tx.try_send(json!({"request_id": id}).to_string()).unwrap();
+        }
+        drop(tx);
+        let mut bytes = Vec::new();
+        write_commands(&mut bytes, rx).await.unwrap();
+        assert_eq!(bytes.last(), Some(&b'\n'));
+        let actual: Vec<u64> = std::str::from_utf8(&bytes).unwrap().lines()
+            .map(|s| serde_json::from_str::<Value>(s).unwrap()["request_id"].as_u64().unwrap()).collect();
+        assert_eq!(actual, (0..39).collect::<Vec<_>>());
+    }
+
+    #[test]
     fn ipc_decodes_events_and_direct_replies() {
         let tick: MpvResponse = serde_json::from_str(r#"{"event":"property-change","name":"time-pos","data":1.5}"#).unwrap();
         assert_eq!(tick.name, Some("time-pos"));
@@ -1458,6 +1633,20 @@ mod playback_tests {
         let reply: MpvResponse = serde_json::from_str(r#"{"request_id":12,"data":{"tracks":[]},"error":"success"}"#).unwrap();
         assert_eq!(reply.request_id, Some(12));
         assert_eq!(reply.data.unwrap()["tracks"], json!([]));
+    }
+
+    #[test]
+    fn end_file_matches_real_sidecar_errors_and_channel_replacement() {
+        for (line, reason, error) in [
+            (r#"{"event":"end-file","reason":"error","playlist_entry_id":1,"file_error":"loading failed"}"#, "error", "loading failed"),
+            (r#"{"event":"end-file","reason":"stop","playlist_entry_id":2}"#, "stop", ""),
+            (r#"{"event":"end-file","reason":"eof"}"#, "eof", ""),
+            (r#"{"event":"end-file","data":{"reason":"error","file_error":"demuxer failed"}}"#, "error", "demuxer failed"),
+            (r#"{"event":"end-file","reason":"stop","data":{"reason":"error"}}"#, "stop", ""),
+        ] {
+            let event: MpvResponse = serde_json::from_str(line).unwrap();
+            assert_eq!(event.end_file(), (reason, error));
+        }
     }
 
     #[test]
@@ -1524,10 +1713,16 @@ mod playback_tests {
         assert!(live_options("file:///movie.ts", true, false, &[]).is_empty());
         assert!(live_options("https://example.test/movie.mp4?a=.ts", true, false, &[]).is_empty());
         let enabled = live_options(ts, true, true, &[]);
-        assert_eq!(enabled.len(), 1);
+        assert_eq!(enabled["ytdl"], "no");
         assert_eq!(enabled["demuxer-lavf-analyzeduration"], "0.25");
         let hls = live_options("http://example.test/live.m3u8", true, false, &[]);
         assert_eq!(hls["demuxer-lavf-analyzeduration"], "0.5");
+        assert_eq!(hls["ytdl"], "no");
+        for arg in ["--ytdl=yes", "--no-ytdl", "--ytdl-format=best", "--ytdl-raw-options=verbose=",
+                    "--script-opts-append=ytdl_hook-try_ytdl_first=yes"] {
+            assert!(!live_options(ts, true, true, &[arg.into()]).contains_key("ytdl"));
+        }
+        assert!(live_options("https://example.test/watch?v=clip.ts", true, true, &[]).is_empty());
         assert_eq!(hls["demuxer-max-back-bytes"], "0");
         assert!(!live_options(ts, true, false, &["--demuxer-max-back-bytes=4MiB".into()])
             .contains_key("demuxer-max-back-bytes"));

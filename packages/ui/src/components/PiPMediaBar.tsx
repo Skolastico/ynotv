@@ -1,17 +1,11 @@
-import { type ChangeEvent, useRef, useState, useCallback, useEffect } from 'react';
+import { type ChangeEvent, useRef, useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AspectRatioMode } from '../services/tauri-bridge';
 import { getAspectRatioLabel } from '../services/tauri-bridge';
 import { useSettingsStore } from '../stores/settingsStore';
+import { useTimeshift, type TimeshiftClock } from '../hooks/useTimeshift';
+import { useSeekBar } from '../hooks/useSeekBar';
 import './PiPMediaBar.css';
-
-interface TimeshiftState {
-  cacheStart: number;
-  cacheEnd: number;
-  timePos: number;
-  behindLive: number;
-  cachedDuration: number;
-}
 
 interface PiPMediaBarProps {
   visible: boolean;
@@ -21,7 +15,7 @@ interface PiPMediaBarProps {
   position: number;
   duration: number;
   isVod?: boolean;
-  timeshiftState?: TimeshiftState | null;
+  timeshiftClock: TimeshiftClock;
   aspectRatio?: AspectRatioMode;
   onTogglePlay: () => void;
   onToggleMute: () => void;
@@ -50,7 +44,7 @@ export function PiPMediaBar({
   position,
   duration,
   isVod,
-  timeshiftState,
+  timeshiftClock,
   aspectRatio = 'fit',
   onTogglePlay,
   onToggleMute,
@@ -59,64 +53,24 @@ export function PiPMediaBar({
   onExitPip,
   onSetAspectRatio,
 }: PiPMediaBarProps) {
+  const timeshiftState = useTimeshift(timeshiftClock, visible && !isVod);
   const { t } = useTranslation('player');
   const maxVolume = useSettingsStore((s) => s.subtitleSettings?.audioMaxVolume || 100);
-  const [seekHover, setSeekHover] = useState(false);
-  const [seekDrag, setSeekDrag] = useState(false);
-  const [hoverPos, setHoverPos] = useState(0);
   const [showAr, setShowAr] = useState(false);
-  const barRef = useRef<HTMLDivElement>(null);
   const arRef = useRef<HTMLDivElement>(null);
 
   const hasTimeshift = timeshiftState && timeshiftState.cachedDuration > 1;
   const showSeek = ((isVod && duration > 0) || !!hasTimeshift) && !!onSeek;
-
-  const getRatio = useCallback((clientX: number): number => {
-    if (!barRef.current) return 0;
-    const rect = barRef.current.getBoundingClientRect();
-    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-  }, []);
 
   const vodProgress = duration > 0 ? (position / duration) * 100 : 0;
   const ts = hasTimeshift ? timeshiftState! : null;
   const tsPlayheadPct = ts ? ((ts.timePos - ts.cacheStart) / ts.cachedDuration) * 100 : 0;
   const seekFillPct = ts ? tsPlayheadPct : vodProgress;
 
-  const handleClick = useCallback((e: React.MouseEvent) => {
-    if (!showSeek || !onSeek) return;
-    const ratio = getRatio(e.clientX);
-    if (ts) {
-      onSeek(ts.cacheStart + ratio * ts.cachedDuration);
-    } else {
-      onSeek(ratio * duration);
-    }
-  }, [showSeek, onSeek, getRatio, ts, duration]);
-
-  const handleDragStart = useCallback((e: React.MouseEvent) => {
-    if (!showSeek || !onSeek) return;
-    e.preventDefault();
-    setSeekDrag(true);
-    const ratio = getRatio(e.clientX);
-    setHoverPos(ts ? ts.cacheStart + ratio * ts.cachedDuration : ratio * duration);
-  }, [showSeek, onSeek, getRatio, ts, duration]);
-
-  useEffect(() => {
-    if (!seekDrag) return;
-    const onMove = (e: MouseEvent) => {
-      const ratio = getRatio(e.clientX);
-      setHoverPos(ts ? ts.cacheStart + ratio * ts.cachedDuration : ratio * duration);
-    };
-    const onUp = (e: MouseEvent) => {
-      setSeekDrag(false);
-      if (onSeek) {
-        const ratio = getRatio(e.clientX);
-        onSeek(ts ? ts.cacheStart + ratio * ts.cachedDuration : ratio * duration);
-      }
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    return () => { document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); };
-  }, [seekDrag, duration, onSeek, getRatio, ts]);
+  const { hover, dragging: seekDrag, handlers } = useSeekBar(showSeek && onSeek
+    ? fraction => onSeek(ts ? ts.cacheStart + fraction * ts.cachedDuration : fraction * duration)
+    : undefined);
+  const seekHover = hover !== null;
 
   // Close aspect menu on outside click
   useEffect(() => {
@@ -156,18 +110,14 @@ export function PiPMediaBar({
           <>
             <span className="pip-time">{formatTime(ts ? ts.timePos - ts.cacheStart : position)}</span>
             <div
-              ref={barRef}
               className={`pip-seek-bar ${seekHover || seekDrag ? 'active' : ''}`}
-              onClick={handleClick}
-              onMouseEnter={() => setSeekHover(true)}
-              onMouseLeave={() => setSeekHover(false)}
-              onMouseDown={handleDragStart}
+              {...handlers}
             >
               <div className="pip-seek-fill" style={{ width: `${seekFillPct}%` }} />
               <div className={`pip-scrubber ${seekDrag ? 'dragging' : ''}`} style={{ left: `${seekFillPct}%` }} />
               {seekHover && !seekDrag && (
-                <div className="pip-time-tip" style={{ left: `${ts ? ((hoverPos - ts.cacheStart) / ts.cachedDuration) * 100 : (hoverPos / duration) * 100}%` }}>
-                  {formatTime(hoverPos)}
+                <div className="pip-time-tip" style={{ left: `${(hover ?? 0) * 100}%` }}>
+                  {formatTime((hover ?? 0) * (ts?.cachedDuration ?? duration))}
                 </div>
               )}
             </div>
