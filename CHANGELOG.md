@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.8.1
+
+- The TV guide and radio visualizer use less CPU on Windows.
+- Live TV can keep playing when an HLS segment is missing.
+- The player detects unavailable channels sooner and avoids starting a second copy during a restart.
+
 ## v2.8.0
 
 - Find Android TVs, phones and tablets on your local network from Windows.

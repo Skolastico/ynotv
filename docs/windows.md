@@ -7,10 +7,10 @@
 3. Run the installer and open **Settings → Sources** to add your playlist or account.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\ynoTV-2.6.0-windows-x64-setup.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\ynoTV-2.8.1-windows-x64-setup.exe'
 ```
 
-Windows may show **Unknown publisher** for 2.6.0 because the installer has no Authenticode signature. A matching checksum confirms that your file matches the release. It does not establish the publisher's identity. [Microsoft explains publisher verification and SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
+Windows may show **Unknown publisher** for 2.8.1 because the installer has no Authenticode signature. A matching checksum confirms that your file matches the release. It does not establish the publisher's identity. [Microsoft explains publisher verification and SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
 
 Install this edition once to switch from the original project's updates. The app checks [Skolastico/ynotv](https://github.com/Skolastico/ynotv/releases/latest) on startup, asks before installing and verifies the Tauri update signature. The `.sig` and `latest.json` files are for the updater.
 

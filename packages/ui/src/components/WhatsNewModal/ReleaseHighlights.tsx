@@ -5,9 +5,9 @@ export function ReleaseHighlights() {
   const { t } = useTranslation('updates');
   return (
     <ul className="release-highlights">
-      <li>{t('gameAlerts')}</li>
-      <li>{t('tvTransfer')}</li>
-      <li>{t('forkUpdates')}</li>
+      <li>{t('guideAndRadioCpu')}</li>
+      <li>{t('missingHlsSegment')}</li>
+      <li>{t('unavailableChannels')}</li>
     </ul>
   );
 }

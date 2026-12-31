@@ -4,14 +4,14 @@ An open-source IPTV player for **Windows, Android TV, phones and tablets**. Send
 
 Bring your own M3U playlist, Xtream Codes account or Stalker portal (MAC address). No channels or subscriptions are included.
 
-**[Download the latest release](https://github.com/Skolastico/ynotv/releases/latest)** · [Release notes](CHANGELOG.md)
+**[Latest Windows release](https://github.com/Skolastico/ynotv/releases/latest)** · [Android 2.8.0](https://github.com/Skolastico/ynotv/releases/tag/v2.8.0) · [Release notes](CHANGELOG.md)
 
 | Device | File to download | Guide |
 | --- | --- | --- |
-| Windows x64 | `*-windows-x64-setup.exe` | [Install and verify](docs/windows.md) |
-| Android TV, Google TV, phones and tablets (Android 6+) | `*-android-tv.apk` | [Install on Android](android-tv/README.md#install-and-try-it) |
+| Windows x64 | [2.8.1 installer](https://github.com/Skolastico/ynotv/releases/download/v2.8.1/ynoTV-2.8.1-windows-x64-setup.exe) | [Install and verify](docs/windows.md) |
+| Android TV, Google TV, phones and tablets (Android 6+) | [2.8.0 universal APK](https://github.com/Skolastico/ynotv/releases/download/v2.8.0/ynoTV-2.8.0-android-tv.apk) | [Install on Android](android-tv/README.md#install-and-try-it) |
 
-**One APK for all Android devices.** The filename keeps the `android-tv` suffix so existing TVs can find the update.
+**2.8.1 is a Windows update.** Android stays on 2.8.0. If you have an older Android version, install the APK above over your existing app to keep your data.
 
 ## What Skolastico added
 
