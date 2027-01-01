@@ -609,6 +609,29 @@ fn sample_due(last: &mut Option<std::time::Instant>, now: std::time::Instant, in
     true
 }
 
+// A sliding live cache often starts well after zero. mpv reports individual
+// seekable ranges, which can be disjoint after a discontinuity or a seek.
+// Keep the range containing the playhead (or the nearest one at a GOP edge).
+fn timeshift_window(cache: &Value, position: f64) -> Option<Value> {
+    let bounds = |start: &Value, end: &Value| {
+        let start = start.as_f64()?.max(0.0);
+        let end = end.as_f64()?;
+        (end > start).then_some((start, end))
+    };
+    let (start, end) = if let Some(ranges) = cache["seekable-ranges"].as_array() {
+        let distance = |&(a, b): &(f64, f64)| (position - position.clamp(a, b)).abs();
+        ranges.iter().filter_map(|r| bounds(&r["start"], &r["end"]))
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))?
+    } else {
+        bounds(&cache["cache-start"], &cache["cache-end"])?
+    };
+    let time = position.clamp(start, end);
+    Some(json!({
+        "cacheStart": start, "cacheEnd": end, "timePos": time,
+        "behindLive": end - time, "cachedDuration": end - start,
+    }))
+}
+
 // Submit subscriptions together. The mpv client ID for cache observation is
 // also used by mpv_timeshift_observation when the setting changes at runtime.
 async fn observe_playback(state: &MpvState, timeshift: bool) -> Result<(), String> {
@@ -827,23 +850,8 @@ async fn connect_ipc<R: Runtime>(
                                                 if !sample_due(&mut last_cache, std::time::Instant::now(), if status.playing { 1000 } else { 500 }) {
                                                     continue;
                                                 }
-                                                // Emit timeshift-update event for frontend scrubber
-                                                if let Some(obj) = data.as_object() {
-                                                    let cache_start = obj.get("cache-start").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                                                    let cache_end = obj.get("cache-end").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                                                    let cached_duration = (cache_end - cache_start).max(0.0);
-                                                    let behind_live = (cache_end - status.position).max(0.0);
-                                                    if cached_duration > 0.0 {
-                                                        let ts_state = serde_json::json!({
-                                                            "cacheStart": cache_start,
-                                                            "cacheEnd": cache_end,
-                                                            "timePos": status.position,
-                                                            "behindLive": behind_live,
-                                                            "cachedDuration": cached_duration,
-                                                        });
-                                                        let _ = app_handle.emit("timeshift-update", ts_state);
-                                                    }
-                                                }
+                                                let window = timeshift_window(&data, status.position);
+                                                let _ = app_handle.emit("timeshift-update", window);
                                             }
                                             _ => {}
                                         }
@@ -1073,11 +1081,19 @@ fn live_options(url: &str, live: bool, timeshift: bool, args: &[String]) -> serd
         options.insert("demuxer-lavf-analyzeduration".into(), json!(if ts { "0.25" } else { "0.5" }));
         // A failed direct tune should reach the backup channel immediately.
         // Otherwise mpv may start yt-dlp and fetch the same broken URL again.
-        // Keep explicit extractor settings and non-live/recovery loads intact.
+        // Keep explicit extractor settings and non-live loads intact.
         if !custom("ytdl") && !custom("no-ytdl") && !custom("ytdl-format")
             && !custom("ytdl-raw-options") && !args.iter().any(|arg| arg.contains("ytdl_hook-try_ytdl_first")) {
             options.insert("ytdl".into(), json!("no"));
         }
+    }
+    // mpv normally donates unused read-ahead space to the rewind history.
+    // Keep the configured history limit while letting the forward buffer grow
+    // independently when playback pauses. Per-file only, never VOD.
+    if timeshift && !custom("demuxer-donate-buffer") && !custom("no-demuxer-donate-buffer")
+        && !custom("no-cache") && !args.iter().any(|a| a.trim_start_matches('-') == "cache=no")
+    {
+        options.insert("demuxer-donate-buffer".into(), json!("no"));
     }
     if !timeshift && !custom("cache-secs") && !custom("demuxer-readahead-secs")
         && !custom("demuxer-max-bytes") && !custom("cache-pause-wait") {
@@ -1147,10 +1163,35 @@ fn tune_resources(
     }
 }
 
-pub async fn load_file<R: Runtime>(
-    app: &AppHandle<R>, url: String, live: bool, timeshift: bool, reconnect: bool,
-    user_agent: Option<String>, quality: &str, local_source: bool,
+pub(crate) struct Tune {
+    pub live: bool,
+    pub quality: String,
+    pub custom: Option<String>,
+    pub full_probe: bool,
+    pub timeshift: bool,
+    pub reconnect: bool,
+}
+
+// Apply the selected profile in the same IPC message as a live tune. A slow
+// property reply from the previous stream must not hold up the next one.
+fn add_live_profile(opts: &mut serde_json::Map<String, Value>, quality: &str, custom: &str) {
+    for entry in crate::mpv_quality_profile_args_live(quality) {
+        let Some((key, value)) = entry.split_once('=') else { continue };
+        // The spawn arguments also include the original profile. Only the
+        // user's own flags should take precedence after switching profiles.
+        if custom.lines().any(|arg| {
+            let option = arg.trim().trim_start_matches('-').split(['=', ' ']).next().unwrap_or("");
+            option == key || option.strip_prefix("no-") == Some(key)
+        }) { continue; }
+        opts.insert(key.into(), json!(value));
+    }
+}
+
+pub(crate) async fn load_file<R: Runtime>(
+    app: &AppHandle<R>, url: String, user_agent: Option<String>, tune: Tune,
 ) -> Result<(), String> {
+    let Tune { live, timeshift, reconnect, full_probe, quality, custom } = tune;
+    let quality = quality.as_str();
     let state = app.state::<MpvState>();
     let mut options = {
         let args = state.last_spawn_args.lock().unwrap();
@@ -1166,9 +1207,12 @@ pub async fn load_file<R: Runtime>(
         } else { None };
         let recovering = state.buffering.lock().unwrap().tune(origin, std::time::Instant::now());
         tune_resources(&mut opts, quality, recovering, &args);
-        // NAS tuners often send the audio track before the first video keyframe.
-        // Leave the probe window at the same default as the popout, keeping rewind.
-        if local_source { opts.remove("demuxer-lavf-analyzeduration"); }
+        if live && !opts.is_empty() {
+            add_live_profile(&mut opts, quality, custom.as_deref().unwrap_or_default());
+        }
+        // Local tuners and retries need a full probe for late tracks. Apply it
+        // after transport selection so a slow tune still keeps live TS reconnects.
+        if full_probe { opts.remove("demuxer-lavf-analyzeduration"); }
         if recovering {
             opts.insert("cache-pause-initial".into(), json!("yes"));
             opts.insert("cache-pause-wait".into(), json!("3.75"));
@@ -1188,6 +1232,9 @@ pub async fn load_file<R: Runtime>(
             Err(error) if error == "invalid parameter" => {}
             result => return result.map(|_| ()),
         }
+    }
+    if live && !crate::mpv_quality_profile_args_live(quality).is_empty() {
+        crate::apply_quality_profile_on_load(app, crate::PlayerEngine::Sidecar).await;
     }
     if let Some(agent) = user_agent {
         let _ = set_property(app, "user-agent".into(), json!(agent)).await;
@@ -1688,6 +1735,21 @@ mod playback_tests {
     }
 
     #[test]
+    fn live_profiles_preserve_custom_properties_and_the_default_path() {
+        let mut opts = serde_json::Map::new();
+        add_live_profile(&mut opts, "balanced", "");
+        assert!(opts.is_empty());
+        add_live_profile(&mut opts, "quality", "  --no-deband\n--scale=spline36\n# --cscale=bilinear");
+        assert!(!opts.contains_key("scale"));
+        assert!(!opts.contains_key("deband"));
+        assert_eq!(opts["cscale"], "ewa_lanczossharp");
+        let mut perf = serde_json::Map::new();
+        add_live_profile(&mut perf, "performance", "");
+        assert_eq!(perf.len(), crate::mpv_quality_profile_args_live("performance").len());
+        assert_eq!(perf["scale"], "bilinear");
+    }
+
+    #[test]
     fn resource_limits_respect_user_tuning_and_recovery() {
         let url = "https://example.test/live.ts";
         let args = ["--vo=gpu".into(), "--hwdec=auto".into()];
@@ -1742,6 +1804,54 @@ mod playback_tests {
         assert_eq!(sent, [0, 250, 500, 750]);
         last = None; // a seek or a new file
         assert!(sample_due(&mut last, start + Duration::from_millis(751), 250));
+    }
+
+    #[test]
+    fn rewind_follows_the_playable_range_even_across_gaps_and_eviction() {
+        let cache = json!({
+            "cache-end": 646.0,
+            "seekable-ranges": [
+                {"start": 540.0, "end": 644.0},
+                {"start": 80.0, "end": 79.0},
+                {"start": 300.5, "end": 510.0}
+            ]
+        });
+        let paused = timeshift_window(&cache, 411.0).unwrap();
+        assert_eq!(paused["cacheStart"], 300.5);
+        assert_eq!(paused["cachedDuration"], 209.5);
+        assert_eq!(paused["behindLive"], 99.0);
+        let playing = timeshift_window(&cache, 645.0).unwrap();
+        assert_eq!(playing["cacheStart"], 540.0);
+        assert_eq!(playing["timePos"], 644.0);
+        assert_eq!(playing["behindLive"], 0.0);
+        assert_eq!(timeshift_window(&cache, 1.0).unwrap()["timePos"], 300.5);
+
+        let old = json!({"cache-start": 17, "cache-end": 45});
+        assert_eq!(timeshift_window(&old, 30.0).unwrap()["cachedDuration"], 28.0);
+        for empty in [
+            json!({"cache-end": 60000}), json!({"seekable-ranges": []}),
+            json!({"seekable-ranges": [{"start": "invalid", "end": 200}]}), Value::Null,
+        ] {
+            assert!(timeshift_window(&empty, 4.0).is_none());
+        }
+    }
+
+    #[test]
+    fn rewind_caps_history_without_cutting_the_pause_reserve() {
+        let key = "demuxer-donate-buffer";
+        for url in ["https://tv.test/live.m3u8", "http://tv.test/1.ts?token=x"] {
+            let args = ["--demuxer-max-bytes=268435456".into(), "--demuxer-max-back-bytes=268435456".into()];
+            let opts = live_options(url, true, true, &args);
+            assert_eq!(opts[key], "no");
+            for untouched in ["demuxer-max-bytes", "demuxer-max-back-bytes", "cache-secs"] {
+                assert!(!opts.contains_key(untouched));
+            }
+            assert!(!live_options(url, false, true, &args).contains_key(key));
+            assert!(!live_options(url, true, false, &args).contains_key(key));
+            for arg in ["--demuxer-donate-buffer=yes", "--no-demuxer-donate-buffer", "--cache=no", "--no-cache"] {
+                assert!(!live_options(url, true, true, &[arg.into()]).contains_key(key));
+            }
+        }
     }
 
     #[test]

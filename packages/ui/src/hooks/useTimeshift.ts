@@ -17,6 +17,9 @@ export function createTimeshiftClock() {
     return {
         read: () => latest,
         available: () => latest !== null,
+        seekTarget: (seconds: number) => latest
+            ? Math.max(latest.cacheStart, Math.min(latest.cacheEnd - 1, seconds))
+            : seconds,
         publish(next: TimeshiftState | null) {
             if (next === latest) return;
             if (next) {

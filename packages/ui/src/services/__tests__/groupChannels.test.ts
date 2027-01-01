@@ -20,7 +20,7 @@ import { moveCustomGroup } from '../custom-groups';
 import { undoGroupChanges } from '../failover-groups';
 import { parseChannelInfo } from '../failoverMatcher';
 import { applyFilterWords } from '../../hooks/useFilterWords';
-import { channelChoices, presentChannels, representsStream, stripQualityTags } from '../../utils/channelQuality';
+import { adjacentChannel, channelChoices, presentChannels, representsStream, stripQualityTags } from '../../utils/channelQuality';
 
 sqlite('channel groups', () => {
   it('filters before LIMIT and respects manual assignments, unknown categories and aliases at 26k channels', async () => {
@@ -100,6 +100,21 @@ describe('guide quality options', () => {
     expect(stripQualityTags('HDNet 4K • 2')).toContain('HDNet');
     expect(stripQualityTags('HD')).toBe('HD');
     expect(parseChannelInfo('PT | RTP 1 (Full HD) HEVC').cleanName).toBe(parseChannelInfo('PT | RTP 1 [4K]').cleanName);
+  });
+
+  it('steps through the guide order, wrapping from grouped variants and remembered picks', () => {
+    const channels = ['c','b','a','d'].map(stream_id => ({ stream_id, name: stream_id } as StoredChannel));
+    const members = ['a','b'].map((stream_id, priority) => ({ stream_id, group_id: 'news', priority }));
+    const rows = presentChannels(channels, members, false, false);
+    expect(rows.map(row => row.stream_id)).toEqual(['c','a','d']);
+    expect(adjacentChannel(rows, 'b', -1)).toBe(rows[0]);
+    expect(adjacentChannel(rows, 'b', 1)).toBe(rows[2]);
+    expect(adjacentChannel(rows, 'c', -1)).toBe(rows[2]);
+    expect(adjacentChannel(rows, 'd', 1)).toBe(rows[0]);
+    expect(adjacentChannel(rows, 'd', 1, 'b')).toBe(rows[2]);
+    expect(adjacentChannel(rows, 'c', 1, 'missing')).toBe(rows[1]);
+    expect(adjacentChannel(rows, 'missing', 1)).toBeUndefined();
+    expect(adjacentChannel([], 'c', -1)).toBeUndefined();
   });
 
   it('keeps one row, scores actual measurements before labels and preserves manual access', () => {

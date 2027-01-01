@@ -8,10 +8,10 @@ Bring your own M3U playlist, Xtream Codes account or Stalker portal (MAC address
 
 | Device | File to download | Guide |
 | --- | --- | --- |
-| Windows x64 | [2.9.0 installer](https://github.com/Skolastico/ynotv/releases/download/v2.9.0/ynoTV-2.9.0-windows-x64-setup.exe) | [Install and verify](docs/windows.md) |
+| Windows x64 | [2.9.1 installer](https://github.com/Skolastico/ynotv/releases/download/v2.9.1/ynoTV-2.9.1-windows-x64-setup.exe) | [Install and verify](docs/windows.md) |
 | Android TV, Google TV, phones and tablets (Android 6+) | [2.8.0 universal APK](https://github.com/Skolastico/ynotv/releases/download/v2.8.0/ynoTV-2.8.0-android-tv.apk) | [Install on Android](android-tv/README.md#install-and-try-it) |
 
-**2.9.0 is a Windows update.** Android stays on 2.8.0. Install over your existing version to keep your accounts and favorites.
+**2.9.1 is a Windows update.** Android stays on 2.8.0. Install over your existing version to keep your accounts and favorites.
 
 ## What Skolastico added
 
@@ -25,7 +25,7 @@ This fork builds on [tbeezy’s ynoTV 2.5.7](https://github.com/tbeezy/ynotv/tre
 - **[Channels and radio](docs/windows.md#channels-and-radio)** — Pick a quality from one channel row, import RTP multicast, browse internet radio or export favorites as M3U.
 - **Windows navigation** — The main menu adapts to narrow windows. Settings use grouped tabs, and the release dialog shows three highlights with the full history available in **About**.
 - **Startup, search and channel switching** — Windows loads screens on demand, searches large guides in batches and keeps your latest channel choice when requests finish out of order.
-- **Playback and memory** — Both apps skip redraws for hidden controls. Windows limits how much live video it reads ahead when timeshift is off. Android uses a smaller buffer on low-memory devices.
+- **Playback and memory** — Both apps skip redraws for hidden controls. Windows [keeps rewind history within its own limit](docs/windows.md#rewinding-live-tv) and leaves space for buffering. Android uses a smaller buffer on low-memory devices.
 
 Install this edition once on each device. Both apps check **Skolastico/ynotv** for updates and ask before installing.
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.9.1
+
+- Live TV uses less memory for rewind. The seek bar shows the part you can still replay.
+- Up and Down follow the guide order after you close All Channels, including grouped channels.
+- Channel changes send fewer player commands. Slow connections keep live recovery enabled.
+
 ## v2.9.0
 
 - Save and restore layouts with up to 16 live channels. Swap the picture-in-picture view in fullscreen.

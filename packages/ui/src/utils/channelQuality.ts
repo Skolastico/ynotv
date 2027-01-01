@@ -47,6 +47,15 @@ export function representsStream(row: StoredChannel, id?: string) {
   return row.stream_id === id || !!choices.get(row)?.some(entry => entry.channel.stream_id === id);
 }
 
+/** Navigate by displayed row, including when a different quality is playing. */
+export function adjacentChannel(
+  rows: StoredChannel[], playing: string, step: -1 | 1, anchor?: string,
+): StoredChannel | undefined {
+  let index = anchor ? rows.findIndex(row => representsStream(row, anchor)) : -1;
+  if (index < 0) index = rows.findIndex(row => representsStream(row, playing));
+  return index < 0 ? undefined : rows[(index + step + rows.length) % rows.length];
+}
+
 export function presentChannels(
   channels: StoredChannel[],
   members: QualityMember[],

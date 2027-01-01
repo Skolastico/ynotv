@@ -137,7 +137,7 @@ async function tryLoadWithFallbacks(
   isLive: boolean,
   userAgent?: string,
   isCurrent: () => boolean = () => true,
-  useLiveTuning = isLive
+  tuning?: 'live' | 'recovery'
 ): Promise<{ success: boolean; url: string; error?: string }> {
 
 
@@ -152,7 +152,7 @@ async function tryLoadWithFallbacks(
   }
 
   if (!isCurrent()) return { success: false, url: primaryUrl };
-  const result = await Bridge.loadVideo(primaryUrl, userAgent, useLiveTuning);
+  const result = await Bridge.loadVideo(primaryUrl, userAgent, tuning);
 
   if (result.success) {
 
@@ -170,7 +170,7 @@ async function tryLoadWithFallbacks(
   for (const fallbackUrl of fallbacks) {
 
     if (!isCurrent()) break;
-    const fallbackResult = await Bridge.loadVideo(fallbackUrl, userAgent);
+    const fallbackResult = await Bridge.loadVideo(fallbackUrl, userAgent, tuning && 'recovery');
     if (fallbackResult.success) {
 
       return { success: true, url: fallbackUrl };
@@ -999,8 +999,8 @@ export function usePlayback(options: UsePlaybackOptions): PlaybackState {
         true,
         resolved.userAgent,
         isCurrent,
-        // Let recovery use the player's full analysis window for slow tracks.
-        !options.recoveryMode && !isTrailer
+        // A retry needs the full track probe but is still a live stream.
+        isTrailer ? undefined : options.recoveryMode ? 'recovery' : 'live'
       );
       if (!isCurrent()) return;
 

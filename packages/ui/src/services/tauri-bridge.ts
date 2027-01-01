@@ -361,7 +361,7 @@ export const Bridge = {
         }
     },
 
-    async loadVideo(url: string, userAgent?: string, live = false) {
+    async loadVideo(url: string, userAgent?: string, tuning?: 'live' | 'recovery') {
         if (REDIRECT_CONTROLS_TO_CAST && isCasting) {
             const isLocal = url.startsWith('file://') || (!url.startsWith('http://') && !url.startsWith('https://'));
             if (isLocal) {
@@ -443,7 +443,9 @@ export const Bridge = {
         }
         try {
             activeSubtitleTrackId = null;
-            await invoke('mpv_load', { url, live, userAgent, localSource: live && isLocalUrl(url) });
+            const live = tuning !== undefined;
+            const fullProbe = tuning === 'recovery' || (live && isLocalUrl(url));
+            await invoke('mpv_load', { url, live, userAgent, fullProbe });
             return { success: true };
         } catch (e: any) {
             return { success: false, error: typeof e === 'string' ? e : translateNativeError(e.message) || i18n.t('player:unknownError') };

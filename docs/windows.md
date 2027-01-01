@@ -7,14 +7,14 @@
 3. Run the installer and open **Settings → Sources** to add your playlist or account.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\ynoTV-2.9.0-windows-x64-setup.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\ynoTV-2.9.1-windows-x64-setup.exe'
 ```
 
-Windows may show **Unknown publisher** for 2.9.0 because the installer has no Authenticode signature. A matching checksum confirms that your file matches the release. It does not establish the publisher's identity. [Microsoft explains publisher verification and SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
+Windows may show **Unknown publisher** for 2.9.1 because the installer has no Authenticode signature. A matching checksum confirms that your file matches the release. It does not establish the publisher's identity. [Microsoft explains publisher verification and SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
 
 Install this edition once to switch from the original project's updates. The app checks [Skolastico/ynotv](https://github.com/Skolastico/ynotv/releases/latest) on startup, asks before installing and verifies the Tauri update signature. The `.sig` and `latest.json` files are for the updater.
 
-See [Windows 2.9.0 changes and test coverage](windows-2.9.md) for the reports addressed in this version.
+See [the changelog](../CHANGELOG.md) for recent updates and [the Windows 2.9.0 test report](windows-2.9.md) for earlier fixes.
 
 ## Watching TV
 
@@ -26,6 +26,14 @@ See [Windows 2.9.0 changes and test coverage](windows-2.9.md) for the reports ad
 - A 4×4 grid can open 16 streams. Check your provider's connection limit and your PC's decoding capacity first. If HLS cannot play a stream in a secondary cell, the app can use MPV.
 - [Follow a game](match-alerts.md) for score alerts or [pair an Android TV](../android-tv/README.md#receive-accounts-from-windows) to send accounts from your PC.
 - Organize sources, edit guide entries and group duplicate channels for automatic fallback. The Windows app also supports VOD, local libraries, Stremio, Nuvio and Jellyfin.
+
+## Rewinding live TV
+
+The default Windows MPV player now limits rewind history on live HTTP streams ending in `.m3u8` or `.ts`. With a 256 MiB cache, it keeps about 256 MiB of past video and can still buffer ahead when you pause. The limit covers cached packets only. The decoder and the rest of the app use additional memory.
+
+Higher bitrates fill the history faster. The seek bar shows the playable window as old video drops out. To keep more history, increase the size in **Settings → Cache**. To reuse spare forward capacity for extra history as in 2.9.0, add [`--demuxer-donate-buffer=yes`](https://mpv.io/manual/stable/#options-demuxer-donate-buffer) to your MPV parameters and restart the player.
+
+Use **Up** and **Down** to follow the same channel order after closing **All Channels**. Alternate quality options grouped on one row count as one channel.
 
 ## Channels and radio
 

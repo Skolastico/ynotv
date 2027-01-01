@@ -280,15 +280,14 @@ pub(crate) async fn get_player_engine<R: Runtime>(app: &AppHandle<R>) -> PlayerE
     }
     #[cfg(not(target_os = "macos"))]
     {
-        if let Some(val) = read_store_setting(app, "playerEngine") {
-            if let Some(s) = val.as_str() {
-                if s.eq_ignore_ascii_case("libmpv") {
-                    return PlayerEngine::LibMpv;
-                } else if s.eq_ignore_ascii_case("sidecar") {
-                    return PlayerEngine::Sidecar;
-                }
-            }
-        }
+        player_engine_from_setting(read_store_setting(app, "playerEngine"))
+    }
+}
+
+fn player_engine_from_setting(setting: Option<serde_json::Value>) -> PlayerEngine {
+    if setting.as_ref().and_then(|v| v.as_str()).is_some_and(|s| s.eq_ignore_ascii_case("libmpv")) {
+        PlayerEngine::LibMpv
+    } else {
         PlayerEngine::Sidecar
     }
 }
@@ -1327,9 +1326,9 @@ async fn init_mpv<R: Runtime>(app: AppHandle<R>, args: Vec<String>) -> Result<()
 }
 
 #[tauri::command]
-async fn mpv_load<R: Runtime>(app: AppHandle<R>, url: String, live: Option<bool>, user_agent: Option<String>, local_source: Option<bool>) -> Result<(), String> {
+async fn mpv_load<R: Runtime>(app: AppHandle<R>, url: String, live: Option<bool>, user_agent: Option<String>, full_probe: Option<bool>) -> Result<(), String> {
     #[cfg(not(target_os = "windows"))]
-    let _ = (live, user_agent, local_source);
+    let _ = (live, user_agent, full_probe);
     #[cfg(target_os = "macos")]
     {
         apply_quality_profile_on_load(&app, PlayerEngine::LibMpv).await;
@@ -1338,7 +1337,29 @@ async fn mpv_load<R: Runtime>(app: AppHandle<R>, url: String, live: Option<bool>
     }
     #[cfg(target_os = "windows")]
     {
-        let engine = get_player_engine(&app).await;
+        // Store::get clones the complete settings tree. Read it once per tune,
+        // keeping the legacy root keys as fallbacks. Drop it before awaiting IPC.
+        let live = live.unwrap_or(false);
+        let (engine, tune) = {
+            use tauri_plugin_store::StoreExt;
+            let store = app.store(".settings.dat").ok();
+            let settings = store.as_ref().and_then(|s| s.get("settings"));
+            let get = |key: &str| settings.as_ref().and_then(|v| v.get(key)).cloned()
+                .or_else(|| store.as_ref()?.get(key));
+            let flag = |key: &str, default| get(key).and_then(|v| v.as_bool()).unwrap_or(default);
+            let engine = player_engine_from_setting(get("playerEngine"));
+            let quality = get("mpvQuality").and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_else(|| "balanced".into());
+            let custom = if live && !mpv_quality_profile_args_live(&quality).is_empty() {
+                get("mpvParams").and_then(|v| v.as_str().map(str::to_owned))
+            } else { None };
+            (engine, mpv_windows::Tune {
+                live, quality, custom,
+                full_probe: full_probe.unwrap_or(false),
+                timeshift: !live || flag("timeshiftEnabled", true),
+                reconnect: live && (flag("stallDetectionEnabled", true) || flag("useEventBasedReconnect", false)),
+            })
+        };
         log::info!("[MPV] mpv_load engine selected: {:?}", engine);
         if engine == PlayerEngine::LibMpv {
             apply_quality_profile_on_load(&app, PlayerEngine::LibMpv).await;
@@ -1348,24 +1369,10 @@ async fn mpv_load<R: Runtime>(app: AppHandle<R>, url: String, live: Option<bool>
             let _ = mpv_core::set_property(&app, "audio-delay".to_string(), serde_json::json!(0.0)).await;
             mpv_core::load_file(&app, url).await
         } else {
-            let quality = apply_quality_profile_on_load(&app, PlayerEngine::Sidecar).await;
-            // A paused timeshift session must be able to keep reading up to
-            // its configured byte limit. Bound read-ahead only without it.
-            let live = live.unwrap_or(false);
-            let (timeshift, reconnect) = if live {
-                use tauri_plugin_store::StoreExt;
-                let store = app.store(".settings.dat").ok();
-                let settings = store.as_ref().and_then(|s| s.get("settings"));
-                let setting = |key: &str, default| {
-                    settings.as_ref().and_then(|v| v.get(key)).and_then(|v| v.as_bool())
-                        .or_else(|| store.as_ref()?.get(key)?.as_bool()).unwrap_or(default)
-                };
-                (setting("timeshiftEnabled", true),
-                 setting("stallDetectionEnabled", true) || setting("useEventBasedReconnect", false))
-            } else {
-                (true, false)
-            };
-            mpv_windows::load_file(&app, url, live, timeshift, reconnect, user_agent, &quality, local_source.unwrap_or(false)).await
+            if !live {
+                apply_quality_profile_on_load(&app, PlayerEngine::Sidecar).await;
+            }
+            mpv_windows::load_file(&app, url, user_agent, tune).await
         }
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]

@@ -29,7 +29,7 @@ export interface UseKeyboardShortcutsOptions {
     categoriesHidden: boolean;
     categoriesHiddenTransparent: boolean;
     position: number;
-    currentChannels: StoredChannel[];
+    stepLiveChannel?: (step: -1 | 1) => Promise<boolean>;
     currentChannel: StoredChannel | null;
     categoryId?: string | null;
     setCategoryId?: (id: string | null) => void;
@@ -120,7 +120,7 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): void
                 categoriesHidden,
                 categoriesHiddenTransparent,
                 position,
-                currentChannels,
+                stepLiveChannel,
                 currentChannel,
                 switchLayout,
                 titleBarSearchRef,
@@ -331,40 +331,14 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): void
             } else if (matches('layout2x2', key, code)) {
                 e.preventDefault();
                 switchLayout?.('2x2');
-            } else if (matches('channelUp', key, code)) {
+            } else if (matches('channelUp', key, code) || matches('channelDown', key, code)) {
                 e.preventDefault();
-                if (currentChannels.length > 0 && currentChannel) {
-                    const currentIndex = currentChannels.findIndex((ch) => ch.stream_id === currentChannel.stream_id);
-                    if (currentIndex > 0) {
-                        handlePlayChannel(currentChannels[currentIndex - 1]);
-                    } else if (currentIndex === 0) {
-                        // Wrap to last channel
-                        handlePlayChannel(currentChannels[currentChannels.length - 1]);
-                    }
-                    // Flash channel info overlay when changing channels outside guide/sports (or during transparent guide overlay zap)
-                    if (activeView !== 'guide' && activeView !== 'sports') {
-                        onChannelChangeFlash?.();
-                        onTransparentGuideZapFlash?.();
-                    } else if (activeView === 'guide' && guideTransparent && isTransparentGuideZapActive) {
-                        onChannelChangeFlash?.();
-                        onTransparentGuideZapFlash?.();
-                    }
-                }
-            } else if (matches('channelDown', key, code)) {
-                e.preventDefault();
-                if (currentChannels.length > 0 && currentChannel) {
-                    const currentIndex = currentChannels.findIndex((ch) => ch.stream_id === currentChannel.stream_id);
-                    if (currentIndex >= 0 && currentIndex < currentChannels.length - 1) {
-                        handlePlayChannel(currentChannels[currentIndex + 1]);
-                    } else if (currentIndex === currentChannels.length - 1) {
-                        // Wrap to first channel
-                        handlePlayChannel(currentChannels[0]);
-                    }
-                    // Flash channel info overlay when changing channels outside guide/sports (or during transparent guide overlay zap)
-                    if (activeView !== 'guide' && activeView !== 'sports') {
-                        onChannelChangeFlash?.();
-                        onTransparentGuideZapFlash?.();
-                    } else if (activeView === 'guide' && guideTransparent && isTransparentGuideZapActive) {
+                const step = matches('channelUp', key, code) ? -1 : 1;
+                if (await stepLiveChannel?.(step)) {
+                    const flash = activeView === 'guide'
+                        ? guideTransparent && isTransparentGuideZapActive
+                        : activeView !== 'sports';
+                    if (flash) {
                         onChannelChangeFlash?.();
                         onTransparentGuideZapFlash?.();
                     }

@@ -18,6 +18,19 @@ describe('timeshift clock', () => {
     expect(clock.read()).toBe(next);
   });
 
+  it('keeps keyboard and remote seeks inside a moving rewind window', () => {
+    const clock = createTimeshiftClock();
+    expect(clock.seekTarget(5)).toBe(5);
+    clock.publish(frame);
+    expect(clock.seekTarget(5)).toBe(10);
+    expect(clock.seekTarget(70)).toBe(70);
+    expect(clock.seekTarget(115)).toBe(109);
+    clock.publish({ ...frame, cacheStart: 55, cachedDuration: 55 });
+    expect(clock.seekTarget(18)).toBe(55);
+    clock.publish(null);
+    expect(clock.seekTarget(4)).toBe(4);
+  });
+
   it('ignores repeated or incomplete packets and resets on replacement', () => {
     const clock = createTimeshiftClock();
     const notify = vi.fn();

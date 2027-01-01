@@ -2,7 +2,7 @@ import { PlaybackTimer } from './components/PlaybackTimer';
 import type { TimerTarget } from './stores/playbackTimerStore';
 import { gridSide, slotCount } from './utils/multiview';
 import { WatchlistMarks } from './components/WatchlistMark';
-import { representsStream } from './utils/channelQuality';
+import { adjacentChannel, representsStream } from './utils/channelQuality';
 import { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
 
 // Auto-sync check interval: 10 minutes
@@ -292,58 +292,34 @@ async function fetchJellyfinItemIds(
   }
 }
 
-// Resolve the ordered channel list + current index for ch up/down navigation.
-// Prefers the in-memory list for the active category; when the playing channel
-// isn't in it (tuned via phone remote, sports, or search), falls back to the
-// channel's own category from the DB, then to all channels of its source.
-// resolvedCategoryId is set when the fallback resolved a category, so the
-// caller can sync the guide to it. Returns index -1 when the channel can't be
-// found anywhere — callers should then do nothing.
-async function resolveChannelNavList(
-  currentChannel: StoredChannel,
-  currentChannels: StoredChannel[]
-): Promise<{ list: StoredChannel[]; index: number; resolvedCategoryId: string | null }> {
-  let list = currentChannels;
-  let index = list.findIndex(ch => representsStream(ch, currentChannel.stream_id));
-  let resolvedCategoryId: string | null = null;
-
-  if (index === -1) {
-    const catId = parseCategoryIds(currentChannel.category_ids)[0];
-    if (catId) {
-      try {
-        const catChannels = await db.channels.whereRaw(
-          `source_id = ? AND EXISTS (SELECT 1 FROM json_each(category_ids) WHERE value = ?) AND (enabled IS NULL OR enabled NOT IN (0, '0', 'false'))`,
-          [currentChannel.source_id, catId]
-        ).toArray();
-        if (catChannels.length > 0) {
-          catChannels.sort(sortByChannelNumThenName);
-          list = catChannels;
-          index = list.findIndex((ch) => ch.stream_id === currentChannel.stream_id);
-          resolvedCategoryId = catId;
-        }
-      } catch (e) {
-        console.warn('[App] Failed to load adjacent channels for category:', e);
-      }
-    }
-    if (index === -1 && currentChannel.source_id) {
-      try {
-        const srcChannels = await db.channels
-          .where('source_id')
-          .equals(currentChannel.source_id)
-          .filter((c) => c.enabled !== false)
-          .toArray();
-        if (srcChannels.length > 0) {
-          srcChannels.sort(sortByChannelNumThenName);
-          list = srcChannels;
-          index = list.findIndex((ch) => ch.stream_id === currentChannel.stream_id);
-        }
-      } catch (e) {
-        console.warn('[App] Failed to load adjacent channels for source:', e);
-      }
+// A remote, search or sports shortcut can tune a channel outside the guide.
+// Look up its category first, then its source, only on that cold path.
+async function adjacentOutsideGuide(channel: StoredChannel, step: -1 | 1) {
+  const catId = parseCategoryIds(channel.category_ids)[0];
+  if (catId) {
+    try {
+      const rows = await db.channels.whereRaw(
+        `source_id = ? AND EXISTS (SELECT 1 FROM json_each(category_ids) WHERE value = ?) AND (enabled IS NULL OR enabled NOT IN (0, '0', 'false'))`,
+        [channel.source_id, catId]
+      ).toArray();
+      const next = adjacentChannel(rows.sort(sortByChannelNumThenName), channel.stream_id, step);
+      if (next) return { next, category: catId };
+    } catch (e) {
+      console.warn('[App] Failed to load adjacent channels for category:', e);
     }
   }
-
-  return { list, index, resolvedCategoryId };
+  if (channel.source_id) {
+    try {
+      const rows = await db.channels.whereRaw(
+        "source_id = ? AND (enabled IS NULL OR enabled NOT IN (0, '0', 'false'))",
+        [channel.source_id]
+      ).toArray();
+      const next = adjacentChannel(rows.sort(sortByChannelNumThenName), channel.stream_id, step);
+      if (next) return { next };
+    } catch (e) {
+      console.warn('[App] Failed to load adjacent channels for source:', e);
+    }
+  }
 }
 
 // ============================================================================
@@ -1017,7 +993,7 @@ function App() {
     patchVodInfo,
     handlePlayRecording,
     handleStop: handleStopRaw,
-    handleSeek,
+    handleSeek: seekPlayer,
     handleTogglePlay,
     handleVolumeChange,
     handleToggleMute,
@@ -1028,6 +1004,16 @@ function App() {
     autoSelectSubtitle,
     userPausedRef,
   } = playback;
+
+  const watchingLive = !!currentChannel && !vodInfo && !catchupInfo && !isCatchup
+    && currentChannel.stream_id !== 'vod' && !currentChannel.stream_id?.startsWith('recording_')
+    && currentChannel.source_id !== 'trailer';
+  const timeshiftClock = useTimeshiftClock(timeshiftEnabled, currentChannel?.source_id, currentChannel?.stream_id);
+  const handleSeek = useCallback((seconds: number) => {
+    // Keyboard and remote seeks can go past the packets still held in RAM.
+    const target = watchingLive && timeshiftEnabled ? timeshiftClock.seekTarget(seconds) : seconds;
+    return seekPlayer(target);
+  }, [watchingLive, timeshiftEnabled, timeshiftClock, seekPlayer]);
 
   // Keep handlePlayChannel ref updated for onLoadMainChannel callback
   useEffect(() => {
@@ -3246,7 +3232,6 @@ function useTmdbPresencePoster(
   // Live bars use the cache window and the broadcast schedule. Keep the
   // precise mpv clock available to seeks and stall detection without
   // rendering the whole app on each tick.
-  const timeshiftClock = useTimeshiftClock(timeshiftEnabled, currentChannel?.source_id, currentChannel?.stream_id);
   const cacheAvailable = useSyncExternalStore(timeshiftClock.subscribe, timeshiftClock.available);
   const hideLiveClock = !!currentChannel && multiviewLayout === 'main'
     && (cacheAvailable || (!pipMode && (activeView === 'guide' || (activeView === 'none' && !showControls))))
@@ -3270,11 +3255,17 @@ function useTmdbPresencePoster(
   // simultaneously issues program queries for every channel — causing the 1.4 GB
   // WebView2 memory spike. Also keeps the skip while on the hero with nothing
   // selected; channels load on-demand once a view or category is chosen.
+  // Keep the guide's ordering and grouped rows when closing All Channels
+  // during live playback. Restoring a stream at startup must not fetch all rows.
+  const [allChannelsOpened, setAllChannelsOpened] = useState(false);
+  useEffect(() => {
+    if (categoryLoading || categoryId !== null) setAllChannelsOpened(false);
+    else if (activeView === 'guide') setAllChannelsOpened(true);
+    else if (!watchingLive) setAllChannelsOpened(false);
+  }, [categoryLoading, categoryId, activeView, watchingLive]);
   const currentChannels = useChannels(categoryId, channelSortOrder, {
-    skip: categoryLoading || (activeView === 'none' && categoryId === null),
+    skip: categoryLoading || (activeView === 'none' && categoryId === null && !(allChannelsOpened && watchingLive)),
   });
-  const currentChannelsRef = useRef(currentChannels);
-  useEffect(() => { currentChannelsRef.current = currentChannels; }, [currentChannels]);
 
   // ==========================================================================
   // Active Recordings
@@ -4691,6 +4682,21 @@ function useTmdbPresencePoster(
   // ==========================================================================
   // Handle Channel Navigation (Up/Down) - with Series Episode Support
   // ==========================================================================
+  const stepLiveChannel = useCallback(async (step: -1 | 1) => {
+    if (!currentChannel) return false;
+    const anchor = useSettingsStore.getState().failoverKeepView ? failoverNavAnchorRef.current : null;
+    let next = adjacentChannel(currentChannels, currentChannel.stream_id, step, anchor?.stream_id);
+    if (!next) {
+      const sequence = ++playChannelSeqRef.current;
+      const fallback = await adjacentOutsideGuide(currentChannel, step);
+      if (!fallback || sequence !== playChannelSeqRef.current) return false;
+      if (fallback.category) setCategoryId(fallback.category);
+      next = fallback.next;
+    }
+    void handlePlayChannelWrapper(next);
+    return true;
+  }, [currentChannels, currentChannel, handlePlayChannelWrapper, setCategoryId]);
+
   const handleChannelUp = useCallback(async () => {
     // Jellyfin: while the page's own play queue drives playback (a Jellyfin
     // playlist can mix series, movies and episodes) prev/next walk THAT queue.
@@ -4876,33 +4882,8 @@ function useTmdbPresencePoster(
       }
     }
     
-    // Default: navigate channels
-    if (currentChannel) {
-      // With failoverKeepView, navigate from the channel the user last picked
-      // (which may differ from the actually-playing failover primary) so zapping
-      // stays inside the category they were browsing.
-      const keepView = useSettingsStore.getState().failoverKeepView;
-      const navChannel =
-        keepView && failoverNavAnchorRef.current &&
-        currentChannels.some((c) => c.stream_id === failoverNavAnchorRef.current?.stream_id)
-          ? failoverNavAnchorRef.current
-          : currentChannel;
-      const { list: channelsList, index: currentIndex, resolvedCategoryId } = await resolveChannelNavList(navChannel, currentChannels);
-      if (resolvedCategoryId) {
-        setCategoryId(resolvedCategoryId);
-      }
-      if (currentIndex >= 0 && channelsList.length > 0) {
-        const nextChannel = currentIndex > 0
-          ? channelsList[currentIndex - 1]
-          : channelsList[channelsList.length - 1]; // Wrap to last channel
-        if (keepView) {
-          failoverNavAnchorRef.current = nextChannel;
-          setFailoverNavAnchor(nextChannel);
-        }
-        handlePlayChannelWrapper(nextChannel);
-      }
-    }
-  }, [currentChannels, currentChannel, handlePlayChannelWrapper, vodInfo, handlePlayVod, handleStop, setCategoryId, playJellyfinTarget]);
+    await stepLiveChannel(-1);
+  }, [stepLiveChannel, vodInfo, handlePlayVod, handleStop, playJellyfinTarget]);
 
   const handleChannelDown = useCallback(async () => {
     // Jellyfin play queue first (see handleChannelUp): next/previous follow the
@@ -5103,33 +5084,8 @@ function useTmdbPresencePoster(
       }
     }
     
-    // Default: navigate channels
-    if (currentChannel) {
-      // With failoverKeepView, navigate from the channel the user last picked
-      // (which may differ from the actually-playing failover primary) so zapping
-      // stays inside the category they were browsing.
-      const keepView = useSettingsStore.getState().failoverKeepView;
-      const navChannel =
-        keepView && failoverNavAnchorRef.current &&
-        currentChannels.some((c) => c.stream_id === failoverNavAnchorRef.current?.stream_id)
-          ? failoverNavAnchorRef.current
-          : currentChannel;
-      const { list: channelsList, index: currentIndex, resolvedCategoryId } = await resolveChannelNavList(navChannel, currentChannels);
-      if (resolvedCategoryId) {
-        setCategoryId(resolvedCategoryId);
-      }
-      if (currentIndex >= 0 && channelsList.length > 0) {
-        const nextChannel = currentIndex < channelsList.length - 1
-          ? channelsList[currentIndex + 1]
-          : channelsList[0]; // Wrap to first channel
-        if (keepView) {
-          failoverNavAnchorRef.current = nextChannel;
-          setFailoverNavAnchor(nextChannel);
-        }
-        handlePlayChannelWrapper(nextChannel);
-      }
-    }
-  }, [currentChannels, currentChannel, handlePlayChannelWrapper, vodInfo, handlePlayVod, handleStop, setCategoryId, playJellyfinTarget]);
+    await stepLiveChannel(1);
+  }, [stepLiveChannel, vodInfo, handlePlayVod, handleStop, playJellyfinTarget]);
 
   // The channel the guide grid should highlight and scroll to. With
   // failoverKeepView, the row the user picked stays visually selected even
@@ -5140,7 +5096,7 @@ function useTmdbPresencePoster(
     if (
       failoverKeepViewSetting &&
       failoverNavAnchor &&
-      currentChannels.some((c) => c.stream_id === failoverNavAnchor.stream_id)
+      currentChannels.some((c) => representsStream(c, failoverNavAnchor.stream_id))
     ) {
       return failoverNavAnchor;
     }
@@ -5162,7 +5118,7 @@ function useTmdbPresencePoster(
     categoriesHidden,
     categoriesHiddenTransparent,
     get position() { return mpv.pendingLiveClock.current?.position ?? position; },
-    currentChannels,
+    stepLiveChannel: watchingLive ? stepLiveChannel : undefined,
     currentChannel,
     categoryId,
     setCategoryId,
